@@ -1,0 +1,167 @@
+import { isAbsolute } from 'node:path';
+
+import { z } from 'zod';
+
+import { PermanentError } from '../domain/errors.ts';
+
+// Environment settings from ARCHITECTURE.md §11. Every message below is written here and names
+// what is expected; none of them repeats the value that was given, so secrets never leak.
+
+const SEVERITIES = ['INFO', 'MINOR', 'MAJOR', 'CRITICAL', 'BLOCKER'] as const;
+const WHOLE_NUMBER = /^\d+$/;
+const MODEL_ID = /^[\w.-]+:\S+$/;
+const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/;
+const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+const POSITIVE = z.number().positive('must be greater than 0');
+const SEVERITY = z.enum(SEVERITIES, { error: `must be one of ${SEVERITIES.join(', ')}` });
+const TRUE_OR_FALSE = z.enum(['true', 'false'], { error: 'must be true or false' });
+
+function text() {
+  return z.string({ error: 'is required' });
+}
+
+function positiveWholeNumber() {
+  return text().regex(WHOLE_NUMBER, 'must be a whole number').transform(Number).pipe(POSITIVE);
+}
+
+// Whole digits with at most one decimal point, e.g. 2 or 1.5. Split instead of one regex with a
+// nested optional group, which would risk catastrophic backtracking.
+function isPlainDecimal(value: string): boolean {
+  const parts = value.split('.');
+  return parts.length <= 2 && parts.every((part) => WHOLE_NUMBER.test(part));
+}
+
+function positiveNumber() {
+  return text().refine(isPlainDecimal, 'must be a number').transform(Number).pipe(POSITIVE);
+}
+
+function splitList(value: string): string[] {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+function list() {
+  return text().transform(splitList);
+}
+
+function modelId() {
+  return text().regex(MODEL_ID, 'must be vendor:model');
+}
+
+function isHttpsUrl(value: string): boolean {
+  return URL.canParse(value) && new URL(value).protocol === 'https:';
+}
+
+const ConfigSchema = z.object({
+  TARGET_REPO_PATH: text().refine(isAbsolute, 'must be an absolute path'),
+  TARGET_REPO_SLUG: text().regex(REPO_SLUG, 'must be owner/repo'),
+  TARGET_DEFAULT_BRANCH: text().default('main'),
+  SONAR_TOKEN: text(),
+  SONAR_ORGANIZATION: text(),
+  SONAR_PROJECT_KEY: text(),
+  ALLOWED_RULES: list().pipe(z.array(z.string()).min(1, 'must list at least one rule')),
+  MAX_SEVERITY: SEVERITY.default('MINOR'),
+  MAX_EFFORT_MINUTES: positiveWholeNumber().default(30),
+  MAX_FILES_PER_FIX: positiveWholeNumber().default(3),
+  MAX_LINES_PER_FIX: positiveWholeNumber().default(50),
+  EXCLUDED_PATHS: list().default([]),
+  MAX_TASKS_PER_NIGHT: positiveWholeNumber().default(10),
+  MAX_ATTEMPTS_PER_TASK: positiveWholeNumber().default(2),
+  TIRION_TIMEOUT_SECONDS: positiveWholeNumber().default(900),
+  TIRION_MAX_MODEL_REQUESTS: positiveWholeNumber().default(50),
+  MAX_RUN_USD: positiveNumber().default(2),
+  GATE_TIMEOUT_MINUTES: positiveWholeNumber().default(10),
+  MAX_CONSECUTIVE_FAILURES: positiveWholeNumber().default(3),
+  MAX_UNTRUSTED_TEXT_CHARS: positiveWholeNumber().default(4000),
+  SHIFT_END_TIME: text().regex(CLOCK_TIME, 'must be HH:MM (24-hour)').default('06:00'),
+  SCOUT_INTERVAL_MINUTES: positiveWholeNumber().default(30),
+  AUTO_MERGE: TRUE_OR_FALSE.transform((value) => value === 'true').default(false),
+  DISCORD_WEBHOOK_URL: text().refine(isHttpsUrl, 'must be an https URL').optional(),
+  SCOUT_MODEL: modelId(),
+  FIXER_MODEL: modelId(),
+  VERIFIER_MODEL: modelId(),
+  REPORTER_MODEL: modelId(),
+  OMEGA_STORE_KEY: text(),
+});
+
+type ParsedConfig = z.output<typeof ConfigSchema>;
+
+export type ConfigKey = keyof ParsedConfig;
+
+/**
+ * The validated settings. Frozen, lists included. Mapping over `keyof ParsedConfig` keeps optional
+ * keys such as DISCORD_WEBHOOK_URL optional under exactOptionalPropertyTypes.
+ */
+export type Config = {
+  readonly [K in keyof ParsedConfig]: ParsedConfig[K] extends string[]
+    ? readonly string[]
+    : ParsedConfig[K];
+};
+
+/** Every environment variable the crew reads, in .env.example order. */
+export const CONFIG_KEYS: readonly ConfigKey[] = Object.freeze(
+  Object.keys(ConfigSchema.shape) as ConfigKey[],
+);
+
+/** Variables whose values must never appear in a log, prompt, report or error. */
+export const SECRET_KEYS: readonly ConfigKey[] = Object.freeze([
+  'SONAR_TOKEN',
+  'OMEGA_STORE_KEY',
+  'DISCORD_WEBHOOK_URL',
+]);
+
+/** Invalid or missing settings. The message names each variable and what it expects, no values. */
+export class InvalidConfigError extends PermanentError {
+  public constructor(problems: ReadonlyMap<string, readonly string[]>) {
+    const lines = [...problems].map(([key, reasons]) => `  ${key}: ${reasons.join('; ')}`);
+    super('CONFIG_INVALID', `Invalid configuration:\n${lines.join('\n')}`, {
+      context: { variables: [...problems.keys()] },
+    });
+  }
+}
+
+/**
+ * Validates the environment once at start-up and fails fast with every problem in one error.
+ * Empty or blank values count as unset; unknown variables are ignored.
+ *
+ * @throws InvalidConfigError when any setting is missing or invalid.
+ */
+export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
+  const result = ConfigSchema.safeParse(pickKnownVariables(env));
+  if (!result.success) {
+    throw new InvalidConfigError(groupProblems(result.error.issues));
+  }
+  return freezeConfig(result.data);
+}
+
+function pickKnownVariables(env: Readonly<Record<string, string | undefined>>): object {
+  const known: ReadonlySet<string> = new Set(CONFIG_KEYS);
+  const picked = new Map<string, string>();
+  for (const [key, value] of Object.entries(env)) {
+    const trimmed = value?.trim() ?? '';
+    if (known.has(key) && trimmed !== '') {
+      picked.set(key, trimmed);
+    }
+  }
+  return Object.fromEntries(picked);
+}
+
+function groupProblems(issues: z.ZodError['issues']): ReadonlyMap<string, readonly string[]> {
+  const problems = new Map<string, string[]>();
+  for (const issue of issues) {
+    const key = String(issue.path[0] ?? 'config');
+    problems.set(key, [...(problems.get(key) ?? []), issue.message]);
+  }
+  return problems;
+}
+
+function freezeConfig(parsed: ParsedConfig): Config {
+  return Object.freeze({
+    ...parsed,
+    ALLOWED_RULES: Object.freeze([...parsed.ALLOWED_RULES]),
+    EXCLUDED_PATHS: Object.freeze([...parsed.EXCLUDED_PATHS]),
+  });
+}

@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+
+import { CONFIG_KEYS, SECRET_KEYS, loadConfig } from '../../../src/config/schema.ts';
+import { configErrorFor, validConfigEnv } from '../../support/config-env.ts';
+
+const REQUIRED_KEYS = [
+  'TARGET_REPO_PATH',
+  'TARGET_REPO_SLUG',
+  'SONAR_TOKEN',
+  'SONAR_ORGANIZATION',
+  'SONAR_PROJECT_KEY',
+  'ALLOWED_RULES',
+  'SCOUT_MODEL',
+  'FIXER_MODEL',
+  'VERIFIER_MODEL',
+  'REPORTER_MODEL',
+  'OMEGA_STORE_KEY',
+];
+
+describe('loadConfig', () => {
+  it('fills in the default for every optional variable', () => {
+    const config = loadConfig(validConfigEnv());
+
+    expect(config).toMatchObject({
+      TARGET_DEFAULT_BRANCH: 'main',
+      MAX_SEVERITY: 'MINOR',
+      MAX_EFFORT_MINUTES: 30,
+      MAX_FILES_PER_FIX: 3,
+      MAX_LINES_PER_FIX: 50,
+      EXCLUDED_PATHS: [],
+      MAX_TASKS_PER_NIGHT: 10,
+      MAX_ATTEMPTS_PER_TASK: 2,
+      TIRION_TIMEOUT_SECONDS: 900,
+      TIRION_MAX_MODEL_REQUESTS: 50,
+      MAX_RUN_USD: 2,
+      GATE_TIMEOUT_MINUTES: 10,
+      MAX_CONSECUTIVE_FAILURES: 3,
+      MAX_UNTRUSTED_TEXT_CHARS: 4000,
+      SHIFT_END_TIME: '06:00',
+      SCOUT_INTERVAL_MINUTES: 30,
+      AUTO_MERGE: false,
+    });
+    expect(config.DISCORD_WEBHOOK_URL).toBeUndefined();
+  });
+
+  it('reads the values that are set', () => {
+    const config = loadConfig(
+      validConfigEnv({
+        MAX_TASKS_PER_NIGHT: '5',
+        MAX_RUN_USD: '1.5',
+        MAX_SEVERITY: 'MAJOR',
+        AUTO_MERGE: 'true',
+        SHIFT_END_TIME: '23:59',
+        DISCORD_WEBHOOK_URL: 'https://discord.example/hook',
+      }),
+    );
+
+    expect(config).toMatchObject({
+      MAX_TASKS_PER_NIGHT: 5,
+      MAX_RUN_USD: 1.5,
+      MAX_SEVERITY: 'MAJOR',
+      AUTO_MERGE: true,
+      SHIFT_END_TIME: '23:59',
+      DISCORD_WEBHOOK_URL: 'https://discord.example/hook',
+    });
+  });
+
+  it('reads AUTO_MERGE=false as false', () => {
+    expect(loadConfig(validConfigEnv({ AUTO_MERGE: 'false' })).AUTO_MERGE).toBe(false);
+  });
+
+  it('trims comma-separated lists and drops empty entries', () => {
+    const config = loadConfig(
+      validConfigEnv({
+        ALLOWED_RULES: ' java:S1118 , ,java:S1481 ',
+        EXCLUDED_PATHS: 'gen/, ,lib/',
+      }),
+    );
+
+    expect(config.ALLOWED_RULES).toEqual(['java:S1118', 'java:S1481']);
+    expect(config.EXCLUDED_PATHS).toEqual(['gen/', 'lib/']);
+  });
+
+  it('treats empty and blank values as unset', () => {
+    const config = loadConfig(
+      validConfigEnv({
+        MAX_TASKS_PER_NIGHT: '   ',
+        DISCORD_WEBHOOK_URL: '',
+        TARGET_DEFAULT_BRANCH: undefined,
+      }),
+    );
+
+    expect(config.MAX_TASKS_PER_NIGHT).toBe(10);
+    expect(config.DISCORD_WEBHOOK_URL).toBeUndefined();
+    expect(config.TARGET_DEFAULT_BRANCH).toBe('main');
+  });
+
+  it('ignores variables it does not know', () => {
+    expect(loadConfig(validConfigEnv({ PATH: '/usr/bin' }))).not.toHaveProperty('PATH');
+  });
+
+  it('returns a frozen config, lists included', () => {
+    const config = loadConfig(validConfigEnv());
+
+    expect(Object.isFrozen(config)).toBe(true);
+    expect(Object.isFrozen(config.ALLOWED_RULES)).toBe(true);
+    expect(Object.isFrozen(config.EXCLUDED_PATHS)).toBe(true);
+  });
+});
+
+describe('loadConfig with invalid settings', () => {
+  it('lists every missing required variable in one error', () => {
+    const error = configErrorFor({});
+
+    for (const key of REQUIRED_KEYS) {
+      expect(error.message).toContain(`${key}: is required`);
+    }
+    expect(error.context).toEqual({ variables: REQUIRED_KEYS });
+  });
+
+  it('uses the stable CONFIG_INVALID code', () => {
+    expect(configErrorFor({}).code).toBe('CONFIG_INVALID');
+  });
+
+  it('names only the invalid variables in its context', () => {
+    const error = configErrorFor(validConfigEnv({ MAX_TASKS_PER_NIGHT: '0', AUTO_MERGE: 'yes' }));
+
+    expect(error.context).toEqual({ variables: ['MAX_TASKS_PER_NIGHT', 'AUTO_MERGE'] });
+  });
+
+  it.each(['0', '-1', '2.5', 'ten'])('rejects %j as a limit', (value) => {
+    const error = configErrorFor(validConfigEnv({ MAX_TASKS_PER_NIGHT: value }));
+
+    expect(error.message).toContain('MAX_TASKS_PER_NIGHT:');
+  });
+
+  it.each(['0', 'cheap', '1.2.3', '.5', '1.', '1e3', '0x10', '-1.5'])(
+    'rejects %j as the spend cap',
+    (value) => {
+      const error = configErrorFor(validConfigEnv({ MAX_RUN_USD: value }));
+
+      expect(error.message).toContain('MAX_RUN_USD:');
+    },
+  );
+
+  it('rejects an AUTO_MERGE value other than true or false', () => {
+    expect(configErrorFor(validConfigEnv({ AUTO_MERGE: 'yes' })).message).toContain(
+      'AUTO_MERGE: must be true or false',
+    );
+  });
+
+  it('rejects an allow-list with no rules', () => {
+    expect(configErrorFor(validConfigEnv({ ALLOWED_RULES: ' , ' })).message).toContain(
+      'ALLOWED_RULES: must list at least one rule',
+    );
+  });
+
+  it('rejects an unknown severity', () => {
+    expect(configErrorFor(validConfigEnv({ MAX_SEVERITY: 'HUGE' })).message).toContain(
+      'MAX_SEVERITY: must be one of',
+    );
+  });
+
+  it('rejects a model id without a vendor', () => {
+    expect(configErrorFor(validConfigEnv({ FIXER_MODEL: 'gpt-4.1' })).message).toContain(
+      'FIXER_MODEL: must be vendor:model',
+    );
+  });
+
+  it.each(['http://discord.example/hook', 'not a url'])('rejects %j as the webhook', (value) => {
+    expect(configErrorFor(validConfigEnv({ DISCORD_WEBHOOK_URL: value })).message).toContain(
+      'DISCORD_WEBHOOK_URL: must be an https URL',
+    );
+  });
+
+  it('rejects a relative target repo path', () => {
+    expect(configErrorFor(validConfigEnv({ TARGET_REPO_PATH: 'repos/sample' })).message).toContain(
+      'TARGET_REPO_PATH: must be an absolute path',
+    );
+  });
+
+  it('rejects a repo slug without an owner', () => {
+    expect(configErrorFor(validConfigEnv({ TARGET_REPO_SLUG: 'sample-java' })).message).toContain(
+      'TARGET_REPO_SLUG: must be owner/repo',
+    );
+  });
+
+  it.each(['25:00', '6:00', '06:60'])('rejects %j as the shift end time', (value) => {
+    expect(configErrorFor(validConfigEnv({ SHIFT_END_TIME: value })).message).toContain(
+      'SHIFT_END_TIME: must be HH:MM (24-hour)',
+    );
+  });
+});
+
+describe('SECRET_KEYS', () => {
+  it('lists only known config variables', () => {
+    expect(CONFIG_KEYS).toEqual(expect.arrayContaining([...SECRET_KEYS]));
+  });
+});
