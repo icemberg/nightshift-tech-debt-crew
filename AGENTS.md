@@ -95,13 +95,20 @@ Work through `docs/BUILD_PLAN.md` one step at a time.
 - Never log or commit tokens, webhook URLs or `.env`. Keep `.env.example` up to date with every
   new variable.
 
-## Tests
+## Tests (full strategy: docs/TESTING.md)
 
-- Every new module comes with tests in the same change.
-- Unit tests use the in-memory fakes in `tests/fakes`; they do no network, disk or child
-  processes.
-- Test names describe behaviour: `it('skips issues already in the ledger')`.
-- Keep coverage of new code at 80% or more (the SonarQube quality gate).
+- Every change ships with its tests in the same commit: unit for logic, integration for
+  adapters, guardrail tests for every safety rule, and a contract test when a port or fake changes.
+- A bug fix starts with a failing test that reproduces it.
+- Unit tests use the fakes in `tests/support/fakes`; they do no network, disk or child processes.
+  Only the live smoke and eval suites may call a real model, GitHub or SonarQube.
+- Every new tool or input path gets red-team cases in `tests/security` (assume the model obeys
+  the injection; prove the code still holds).
+- Test names describe behaviour: `it('refuses to push the default branch')`. Arrange–act–assert,
+  one behaviour per test, no sleeps, no order dependence.
+- Coverage floors (docs/TESTING.md §3): domain 95%, application 90%, everything else 80%; never
+  lower them.
+- A flaky test is a bug. Never add silent retries to tests.
 
 ## How to work on a task
 

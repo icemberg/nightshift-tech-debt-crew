@@ -286,6 +286,14 @@ Only where they remove a real problem:
 | Adapter | each CLI wrapper | uniform interface over Tirion, git, gh, mvn |
 | Command (use case objects) | `application/use-cases` | one job per class, easy to wrap as an agent tool |
 | Composition Root / Dependency Injection | `bootstrap/container.ts` | the only place that knows concrete classes |
+| Anti-Corruption Layer | Sonar, Tirion and gh adapters | outside data models are translated into domain types at the edge, so API changes stay in one adapter |
+| Retry with exponential backoff + jitter | `RetryingHttpClient`, transient step retries | outages and rate limits are normal overnight |
+| Circuit Breaker | shift loop (`MAX_CONSECUTIVE_FAILURES`) | stop spending money and time while a dependency is down |
+| Bulkhead | one task at a time, per-call timeouts, child processes | one hung or failing task cannot take down the night |
+| Scheduler Agent Supervisor | `shift.ts` (scheduler), durable worker (agent), stale-run recovery (supervisor) | long-running work that must recover from crashes |
+| Compensating Transaction | abandoned task: reset branch, close its PR with a note | undo partial work instead of leaving a mess |
+| Evaluator-Optimizer | Fixer → Verifier → (feedback) → Fixer | generate, check against hard criteria, improve once |
+| Quarantine | untrusted text is validated, truncated and labelled before any prompt | outside content cannot act as instructions |
 
 Not used on purpose (YAGNI): event bus, plugin system, generic workflow engine (Omega is the
 workflow engine), multiple build tools (Maven only until a target needs Gradle), database server.
@@ -416,6 +424,14 @@ The crew is only trustworthy if we can measure it before trusting it overnight.
   - *skip precision*: issues the Scout skipped that a human agrees should be skipped
 - **When to run:** before the first overnight run, and again after any change to prompts,
   models or policy. Compare with the last result; do not ship a regression.
+- **Grading methods**, from most to least trusted:
+  1. *Outcome-based* (fixes): did tests pass, did the gate pass, is the diff within limits. Code
+     decides, no model involved.
+  2. *Rubric-based* (Scout briefs, Verifier diagnoses): a fixed checklist, for example "names the
+     rule", "names the file and line", "states the expected change", scored by a person on the
+     eval set.
+  3. *LLM-as-judge* (morning report readability only): a separate model scores against a written
+     rubric; spot-checked by a person, never used for safety decisions.
 - Evals use the dry-run mode (no push, no PR) against a throwaway branch.
 
 ## 20. Error handling and retries

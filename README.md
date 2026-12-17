@@ -31,6 +31,7 @@ Work in progress. Setup steps, configuration (`.env.example`) and run logs
 (`runs/`) will be added as the crew is built.
 
 - [Architecture](docs/ARCHITECTURE.md): layers, agents, crash recovery
+- [Test strategy](docs/TESTING.md): unit to chaos and red-team testing, coverage and CI gates
 - [Build plan](docs/BUILD_PLAN.md): the steps Tirion builds, in order
 - [AGENTS.md](AGENTS.md): coding rules every coding agent follows
 

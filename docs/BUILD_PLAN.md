@@ -2,133 +2,137 @@
 
 Tirion builds the project one step at a time. For each step: open Tirion in the repo folder,
 paste the prompt into `/plan`, review the plan, accept it with Build, run `npm run check`,
-then `/review`, then commit. `AGENTS.md` applies to every step.
-
-Do not start a step until the previous one passes `npm run check` and SonarQube.
+then `/review`, then commit. `AGENTS.md` and `docs/TESTING.md` apply to every step: **every step
+ships with its tests**, and a step is not done until its tests and SonarQube pass.
 
 ---
 
-## Step 0: Project skeleton and tooling
+## Step 0: Project skeleton, tooling and CI
 
-**Goal:** an empty but fully checked project.
+**Goal:** an empty project with every quality gate already switched on.
 
-> Set up this repo as a TypeScript Node.js project following AGENTS.md and docs/ARCHITECTURE.md §4.
-> Create package.json (type module, engines node >= 22.18), tsconfig.json with the strict options
-> listed in AGENTS.md, ESLint flat config with typescript-eslint strict-type-checked, Prettier,
-> Vitest with v8 coverage and an 80% threshold on lines, branches, functions and statements, and
-> these npm scripts: build, lint, typecheck, test, check (lint + typecheck + test with coverage).
-> Add ESLint no-restricted-imports overrides that enforce the layer rules in AGENTS.md for
-> src/domain, src/application, src/infrastructure and src/agents. Create the empty folder layout
-> from ARCHITECTURE.md §4 with a .gitkeep where needed. Add a .gitattributes forcing LF line
-> endings. Add src/config/schema.ts with a zod schema for the variables in ARCHITECTURE.md §11 and
-> a loadConfig function that fails fast with one clear message, plus tests for it. Add
-> .env.example documenting every variable. Do not add any other code.
+> Set up this repo as a TypeScript Node.js project following AGENTS.md, docs/ARCHITECTURE.md §4
+> and docs/TESTING.md. Create package.json (type module, engines node >= 22.18), tsconfig.json with
+> the strict options in AGENTS.md, ESLint flat config (typescript-eslint strict-type-checked,
+> eslint-plugin-security, and no-restricted-imports overrides enforcing the layer rules for
+> src/domain, src/application, src/infrastructure and src/agents), Prettier, and Vitest with v8
+> coverage and per-folder thresholds from TESTING.md §3. Use Vitest projects so these scripts run
+> separately: test:unit, test:integration, test:contract, test:agents, test:security, test:e2e,
+> test:chaos, plus lint, typecheck, format:check, and check (all of them except e2e and chaos,
+> with coverage). Create the folder layout from ARCHITECTURE.md §4 and the tests/ layout from
+> TESTING.md §4. Add .gitattributes forcing LF. Add a GitHub Actions workflow with the static,
+> test and security stages from TESTING.md §6 on ubuntu-latest and windows-latest, including
+> gitleaks and npm audit --audit-level=high, plus a Dependabot config for npm and actions. Add
+> src/config/schema.ts (zod schema for ARCHITECTURE.md §11) with loadConfig that fails fast and
+> never prints secret values, plus its tests. Add .env.example documenting every variable.
 
-**Done when:** `npm run check` passes; a deliberate wrong import (domain → infrastructure)
-fails lint.
+**Done when:** `npm run check` passes locally and in CI on both OSes; a deliberate wrong import
+(domain → infrastructure) fails lint; a test committing a fake secret fails gitleaks.
 
 ## Step 1: Domain model and policies
 
-> Implement the domain layer from ARCHITECTURE.md §5: SonarIssue, FixTask, Attempt, TaskStatus,
-> NightSummary, the DomainError hierarchy, TaskStateMachine with the transition table in §5.2,
-> the IssueSpecification pattern with and/or/not and the concrete specs RuleAllowList,
-> SeverityAtMost, TypeIn, EffortAtMost and PathNotExcluded, and FixLimits. Pure TypeScript, no
-> I/O. Full unit tests, including every illegal transition.
+> Implement the domain layer from ARCHITECTURE.md §5 and the error hierarchy from §20: SonarIssue,
+> FixTask, Attempt, TaskStatus, NightSummary, TaskStateMachine (§5.2), the IssueSpecification
+> pattern with and/or/not and the concrete specs, FixLimits, and the untrusted-text truncation
+> helper. Pure TypeScript, no I/O. Tests: unit tests for every rule and every illegal transition,
+> fast-check property tests from TESTING.md §5.2, and guardrail tests for FixLimits from §5.3.
 
-## Step 2: Ports and test fakes
+## Step 2: Ports and the test harness
 
-> Add the port interfaces in ARCHITECTURE.md §6 to src/domain/ports, each small and focused.
-> Add in-memory fakes for every port in tests/fakes (InMemoryTaskLedger, FakeCodeFixer with
-> scripted outcomes, FakeWorkspace, FakePullRequestHost, FakeQualityGate with scripted gate
-> results, FakeTestRunner, MemoryRunLog, FixedClock). Test the fakes only where they hold logic.
+> Add the port interfaces from ARCHITECTURE.md §6, each with a doc comment stating its errors,
+> idempotency and timeouts. Build the test infrastructure from TESTING.md §4: in-memory fakes for
+> every port, shared port contract suites (for example workspaceContract(factory)) run against
+> each fake, fake-tirion/fake-gh/fake-mvn scripts driven by scenario files that record their calls,
+> StubSonarServer, ScriptedModelServer (OpenAI-compatible, scripted tool calls), TempGitRepo with a
+> local bare origin, CanarySecrets, fixtures/sample-java, and the injection corpus structure from
+> TESTING.md §5.8. Test the harness pieces that hold logic.
 
 ## Step 3: Use cases
 
-> Implement the use cases in ARCHITECTURE.md §7 in src/application/use-cases, each a class with
-> one execute method and constructor-injected ports. Each must be idempotent as described in the
-> table. Unit-test every path with the fakes from tests/fakes, including: re-running a finished
-> step does nothing, a fix over FixLimits is rejected, a failed gate makes the task RETRYABLE, and
-> attempts beyond MAX_ATTEMPTS_PER_TASK make it NEEDS_HUMAN.
+> Implement the use cases from ARCHITECTURE.md §7, each a class with one execute method,
+> constructor-injected ports, and idempotent behaviour. Tests from TESTING.md §5.1–5.3: every path
+> with the fakes, a property test that running each use case twice equals running it once, and
+> guardrail tests for retry caps, budget and task caps.
 
 ## Step 4: Infrastructure adapters
 
-Split into small commits, one adapter each, in this order:
+One adapter per commit, in this order. Each commit adds integration tests (TESTING.md §5.4) and
+runs the port's contract suite against the real adapter (§5.5).
 
-1. `ProcessRunner` (execFile, args array, cwd, timeout, env allow-list, captured stdout/stderr,
-   exit code) and `HttpClient` + `RetryingHttpClient` decorator.
-2. `FileTaskLedger` (atomic write: temp file + rename) and `JsonlRunLog`.
-3. `SonarCloudIssueSource` and `SonarCloudQualityGate` (SonarQube Cloud Web API, token from
-   config, zod-validated responses).
-4. `GitCliWorkspace` (refuses to push the default branch) and `GhCliPullRequestHost`.
+1. `ProcessRunner` (execFile, args array, cwd, timeout with kill, allow-listed env) and
+   `HttpClient` + `RetryingHttpClient`.
+2. `FileTaskLedger` (atomic write) and `JsonlRunLog` (secret redaction).
+3. `SonarCloudIssueSource` and `SonarCloudQualityGate`, with recorded-response schema contracts.
+4. `GitCliWorkspace` (refuses the default branch in every spelling) and `GhCliPullRequestHost`.
 5. `MavenTestRunner`.
-6. `TirionCliCodeFixer`: the command in ARCHITECTURE.md §8.1, brief written to a temp file,
-   exit codes mapped to outcomes, result JSON validated with zod.
+6. `TirionCliCodeFixer` (ARCHITECTURE.md §8.1), with a recorded result-json contract.
 
-> Implement adapter N from docs/BUILD_PLAN.md Step 4 following ARCHITECTURE.md and AGENTS.md.
-> Use ProcessRunner/HttpClient, never call child_process or fetch directly elsewhere. Add
-> integration tests with a fake executable or mocked fetch covering argument building, parsing,
-> and each error and exit-code path.
+> Implement adapter N from docs/BUILD_PLAN.md Step 4 following ARCHITECTURE.md, AGENTS.md and
+> TESTING.md. Use ProcessRunner/HttpClient only. Add integration tests for argument building,
+> parsing, each error and exit-code path and timeouts, run the port contract suite against it, and
+> add red-team cases for any outside text this adapter passes on.
 
 ## Step 5: Composition root and CLI
 
-> Implement src/bootstrap/container.ts (builds every adapter and use case from the loaded config)
-> and src/bootstrap/main.ts with the commands `doctor` (checks tirion, git, gh, mvn, Sonar token
-> and Omega config, and prints what is missing), `scout --dry-run`, and `report`. `doctor` must
-> pass before anything else runs.
+> Implement src/bootstrap/container.ts and src/bootstrap/main.ts with `doctor`,
+> `scout --dry-run` and `report`. Tests: doctor reports each missing binary, token and config
+> value with exit code 1; config errors never show secrets.
 
-**Done when:** `doctor` passes on this machine and `scout --dry-run` lists safe candidate issues
-from the target project without changing anything.
+**Done when:** `doctor` passes on this machine and `scout --dry-run` lists safe candidates from
+the target project without changing anything.
 
 ## Step 6: Omega agents and crew
 
-Study cookbook recipes 39 (crash-safe workflow), 41 (nightly agent), 45 (handoffs), 46 (team)
-and 52 (CLI worker) in github.com/future-agi/omega before this step.
+Study Omega cookbook recipes 39, 41, 45, 46 and 52 first.
 
-> Implement src/agents following ARCHITECTURE.md §8 and Part B (§16–18: model vs code
-> decisions, prompt-injection defences, versioned prompts in src/agents/prompts, strict tool
-> schemas, refusal handling) and the circuit breaker in §20: Omega tools that wrap the use cases, the
-> Scout, Fixer, Verifier and Reporter agents with clear instructions, the per-issue durable run
-> (Fixer → Verifier with at most one handoff back), and shift.ts (the loop in §8). Use Omega's
-> SqliteDurableRunStore under .omega/, recoverStaleAfterMs for crash recovery, spendBudget for
-> MAX_RUN_USD, and OMEGA_TRACE_FILE under runs/<date>/. Add the `shift` command to main.ts.
-> Test the tools and the loop's scheduling logic with fakes; do not call a real model in tests.
+> Implement src/agents following ARCHITECTURE.md §8 and Part B (§16–18 and the circuit breaker in
+> §20): Omega tools wrapping the use cases with strict zod schemas, versioned prompts in
+> src/agents/prompts with untrusted text in labelled, truncated blocks, the Scout, Fixer,
+> Verifier and Reporter agents, the per-issue durable run (Fixer → Verifier, one handoff back),
+> and shift.ts. Use SqliteDurableRunStore under .omega/, recoverStaleAfterMs, spendBudget and
+> OMEGA_TRACE_FILE. Add the `shift` command. Tests: agent tests with ScriptedModelServer
+> (TESTING.md §5.6) and the full red-team suite with a malicious scripted model (§5.8).
 
 ## Step 7: Morning report
 
-> Implement BuildNightSummary output rendering: an HTML page and a Markdown copy in
-> runs/<date>/, and an optional Discord webhook message, via the ReportPublisher port. The report
-> must be short, honest about failures, list what needs a human with links, and show any crash
-> the shift recovered from. Test rendering with a fixed NightSummary.
+> Implement report rendering (HTML + Markdown in runs/<date>/) and the optional Discord webhook
+> via ReportPublisher. Numbers come only from NightSummary. Tests: snapshot tests, HTML escaping of
+> hostile issue text, Discord length limits, and "report numbers ignore what the model claims".
 
-## Step 8: CI and SonarQube coverage
+## Step 8: End-to-end and chaos
 
-> Add a GitHub Actions workflow that runs npm ci and npm run check on pushes and pull requests,
-> then runs the SonarQube Cloud scan with the lcov coverage report. Add sonar-project.properties.
+> Implement the hermetic E2E suite (TESTING.md §5.7) and the automated pull-the-plug chaos suite
+> (§5.10) that kills the shift process at every event boundary on both Linux and Windows and
+> checks the final state equals an uninterrupted run. Add both to CI.
 
-Then, in SonarQube Cloud: Administration → Analysis Method → turn off Automatic Analysis
-(automatic and CI analysis cannot run together), and add `SONAR_TOKEN` as a GitHub Actions
-secret.
+## Step 9: SonarQube CI analysis and nightly jobs
 
-## Step 9: Evaluation
+> Add the sonar stage (SonarQube Cloud scan with lcov coverage) and sonar-project.properties, and
+> a scheduled nightly workflow for Stryker mutation testing on src/domain and src/application,
+> the long-run test (§5.11) and the live red-team run.
 
-> Implement the eval described in ARCHITECTURE.md §19: an `eval` command that runs the crew in
-> dry-run mode over a labelled set in evals/cases.json (issue key, expected: fix or skip) and
-> writes evals/results/<date>.json with fix rate, first-attempt gate pass rate, skip precision,
-> and cost and time per completed task, plus a comparison with the previous result.
+Then in SonarQube Cloud: Administration → Analysis Method → turn off Automatic Analysis, and add
+`SONAR_TOKEN` as a GitHub Actions secret.
 
-Label 15–25 issues from the target repo by hand. Run the eval before the first night and after
-every prompt, model or policy change.
+## Step 10: Security audit and evaluation
 
-## Step 10: Dry run, real run, proof
+1. Write `docs/SECURITY_AUDIT.md` (TESTING.md §5.8.1) and fix every finding.
+2. > Implement the `eval` command (ARCHITECTURE.md §19): dry-run the crew over evals/cases.json
+   > and write evals/results/<date>.json with fix rate, first-attempt gate pass rate, skip
+   > precision, injection-follow rate from the live red-team run, and cost and time per completed
+   > task, compared with the previous result.
+3. Label 15–25 real issues from the target repo by hand.
 
-1. `shift --dry-run` against the target repo for 30 minutes.
-2. Pull-the-plug rehearsal: kill the process during a fix, restart, check the log shows
-   `shift.resumed` and no duplicate commit or PR.
-3. The real night: start `shift`, leave it alone for 6+ hours.
-4. Commit `runs/<date>/` (events, Omega trace, morning report).
+## Step 11: Dry run, real run, proof
 
-## Step 11: README and submission
+1. Pre-flight checklist (TESTING.md §7).
+2. 30-minute `shift --dry-run` against the target repo.
+3. Manual pull-the-plug rehearsal for the demo.
+4. The real night: start `shift`, leave it alone for 6+ hours.
+5. Commit `runs/<date>/` (events, Omega trace, morning report).
 
-README: what the crew does, architecture diagram, setup, how to run, the pull-the-plug test,
-tools used (Tirion as the main build tool; any other AI assistance listed). Then record the demo
-(3 minutes or less) and submit.
+## Step 12: README and submission
+
+README: what the crew does, architecture diagram, setup, how to run, test strategy summary, the
+pull-the-plug test, security model, tools used (Tirion as the main build tool; any other AI
+assistance listed). Record the demo (3 minutes or less) and submit.
