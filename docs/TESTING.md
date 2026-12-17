@@ -108,6 +108,11 @@ One test per rule, each proving a refusal:
 - Merge refused unless the gate is `PASSED` **and** tests passed **and** `AUTO_MERGE=true`.
 - Diff touching `pom.xml`, `.github/`, `.env` or a path outside the repo is rejected.
 - Too many files or lines changed: rejected, working tree reset.
+- Gaming the checks is rejected (`NoGamingPolicy`): an added `NOSONAR` (any case, in `//`, `/* */`
+  or at line end), `@SuppressWarnings` / `@SuppressFBWarnings`, `@Disabled` / `@Ignore`, a removed
+  `@Test`, an edit to `sonar-project.properties` or `.sonarcloud.properties`, a symlink or a
+  submodule change. Text that only mentions these words in a string or an unrelated comment is
+  still flagged (strict on purpose; a human can review it).
 - Budget reached: no new task starts; current task finishes; report written.
 - Circuit breaker opens after `MAX_CONSECUTIVE_FAILURES` infrastructure failures.
 - `MAX_TASKS_PER_NIGHT` is never exceeded, including across a restart.

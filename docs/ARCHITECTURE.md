@@ -147,8 +147,14 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
   `EffortAtMost`, `PathNotExcluded`. The safe-issue policy is a composition of these, built from
   config. The Scout agent only ever sees issues that already pass it.
 - **`FixLimits`**: maximum changed files and changed lines per fix, forbidden paths (build files,
-  CI config, secrets). Checked against the real diff after Tirion runs; a fix over the limits is
-  rejected, not trimmed.
+  CI config, secrets, SonarQube config such as `sonar-project.properties` and
+  `.sonarcloud.properties`). Checked against the real diff after Tirion runs; a fix over the
+  limits is rejected, not trimmed.
+- **`NoGamingPolicy`**: a fix must remove the problem, not hide it from the checks. Checked against
+  the added and removed lines of the real diff; any hit rejects the fix:
+  - added suppressions: `NOSONAR`, `@SuppressWarnings`, `@SuppressFBWarnings`;
+  - weakened tests: added `@Disabled` / `@Ignore`, or fewer `@Test` annotations than before;
+  - symlinks and submodule changes in the diff (they can point outside the repository).
 
 ## 6. Ports (interfaces in `domain/ports`)
 
@@ -399,7 +405,7 @@ Defences, in layers:
 |---|---|
 | Before | `IssueSpecification`, `MAX_TASKS_PER_NIGHT`, budget check |
 | During | Tirion: Workspace access, `fail-on-ask`, `--timeout`, `--max-model-requests`, Vortex checks |
-| After | `FixLimits` on the real diff, tests, SonarQube PR gate, retry cap |
+| After | `FixLimits` and `NoGamingPolicy` on the real diff, tests, SonarQube PR gate, retry cap |
 | Always | default branch protected in code, no auto-merge unless `AUTO_MERGE=true` |
 
 ## 18. Models and prompts

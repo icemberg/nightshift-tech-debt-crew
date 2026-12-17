@@ -37,6 +37,16 @@ ships with its tests**, and a step is not done until its tests and SonarQube pas
 > helper. Pure TypeScript, no I/O. Tests: unit tests for every rule and every illegal transition,
 > fast-check property tests from TESTING.md §5.2, and guardrail tests for FixLimits from §5.3.
 
+## Step 1b: No-gaming policy
+
+> Add NoGamingPolicy to src/domain/policies as described in ARCHITECTURE.md §5.3, and extend
+> DiffStats so each changed file can carry its added and removed lines and its kind (regular,
+> symlink, submodule). Add sonar-project.properties and .sonarcloud.properties to FixLimits'
+> forbidden files. NoGamingPolicy.check returns every violation; assertWithin throws a DomainError
+> subclass (FixGamingError, code FIX_GAMING). Pure domain code. Tests: unit tests, the guardrail
+> cases in TESTING.md §5.3, and a fast-check property that adding any suppression marker to any
+> added line is always rejected.
+
 ## Step 2: Ports and the test harness
 
 > Add the port interfaces from ARCHITECTURE.md §6, each with a doc comment stating its errors,
