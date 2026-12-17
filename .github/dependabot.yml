@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint supports only TypeScript <6.1, so newer versions would break lint.
+      - dependency-name: typescript
+        versions: ['>=6.1']
     groups:
       minor-and-patch:
         update-types: [minor, patch]
