@@ -30,6 +30,15 @@ morning you get a short report of what was fixed and what needs you.
 Work in progress. Setup steps, configuration (`.env.example`) and run logs
 (`runs/`) will be added as the crew is built.
 
+- [Architecture](docs/ARCHITECTURE.md): layers, agents, crash recovery
+- [Build plan](docs/BUILD_PLAN.md): the steps Tirion builds, in order
+- [AGENTS.md](AGENTS.md): coding rules every coding agent follows
+
+## Tools used
+
+- **Tirion** is the main tool used to build this project.
+- **Claude** (Anthropic) helped plan the architecture and write the design documents.
+
 ## License
 
 [MIT](LICENSE)
