@@ -1,13 +1,25 @@
 import { FixLimitsExceededError } from '../errors.ts';
 import { canonicalSegments, isOutsideRepo, isUnderPrefix } from './repo-path.ts';
 
-/** One file in the real diff after Tirion ran. */
+export const CHANGED_FILE_KINDS = ['regular', 'symlink', 'submodule'] as const;
+
+export type ChangedFileKind = (typeof CHANGED_FILE_KINDS)[number];
+
+/**
+ * One file in the real diff after Tirion ran. The line texts are required, not optional, so an
+ * adapter that leaves them out fails to compile instead of letting NoGamingPolicy pass unchecked.
+ */
 export interface ChangedFile {
   readonly path: string;
   /** The old path when the file was renamed or moved. */
   readonly previousPath?: string | undefined;
+  readonly kind: ChangedFileKind;
   readonly linesAdded: number;
   readonly linesDeleted: number;
+  /** Text of each added line, without the diff's `+`. Empty for a binary file. */
+  readonly addedLines: readonly string[];
+  /** Text of each removed line, without the diff's `-`. Empty for a binary file. */
+  readonly removedLines: readonly string[];
   readonly binary: boolean;
 }
 
@@ -37,9 +49,12 @@ export interface FixLimitsOptions {
   readonly excludedPaths: readonly string[];
 }
 
-// Build files, CI config, git internals and secrets: never changed by a fix, in any directory.
+// Build files, CI config, git internals, SonarQube config and secrets: never changed by a fix,
+// in any directory. Names are lower case; paths compare without case.
 const FORBIDDEN_FILE_NAMES: ReadonlySet<string> = new Set([
   'pom.xml',
+  'sonar-project.properties',
+  '.sonarcloud.properties',
   'mvnw',
   'mvnw.cmd',
   '.gitlab-ci.yml',
@@ -109,7 +124,8 @@ export class FixLimits {
       return [{ rule: 'OUTSIDE_REPO', detail: `${quoted} is outside the repository` }];
     }
     if (isForbiddenPath(path)) {
-      return [{ rule: 'FORBIDDEN_PATH', detail: `${quoted} is a build, CI, git or secret file` }];
+      const detail = `${quoted} is a build, CI, git, SonarQube or secret file`;
+      return [{ rule: 'FORBIDDEN_PATH', detail }];
     }
     if (this.#options.excludedPaths.some((prefix) => isUnderPrefix(path, prefix))) {
       return [{ rule: 'EXCLUDED_PATH', detail: `${quoted} is under EXCLUDED_PATHS` }];

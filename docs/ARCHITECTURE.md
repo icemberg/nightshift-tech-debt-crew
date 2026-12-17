@@ -153,7 +153,8 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 - **`NoGamingPolicy`**: a fix must remove the problem, not hide it from the checks. Checked against
   the added and removed lines of the real diff; any hit rejects the fix:
   - added suppressions: `NOSONAR`, `@SuppressWarnings`, `@SuppressFBWarnings`;
-  - weakened tests: added `@Disabled` / `@Ignore`, or fewer `@Test` annotations than before;
+  - weakened tests: added `@Disabled` / `@Ignore`, or fewer `@Test` annotations or fewer
+    assertion calls (`assert…(`, `fail(`, `verify(`) than before, counted per file;
   - symlinks and submodule changes in the diff (they can point outside the repository).
 
 ## 6. Ports (interfaces in `domain/ports`)

@@ -10,7 +10,16 @@ import {
 const limits = new FixLimits({ maxFiles: 3, maxLines: 50, excludedPaths: ['src/generated'] });
 
 function change(path: string, extra: Partial<ChangedFile> = {}): ChangedFile {
-  return { path, linesAdded: 1, linesDeleted: 0, binary: false, ...extra };
+  return {
+    path,
+    kind: 'regular',
+    linesAdded: 1,
+    linesDeleted: 0,
+    addedLines: [],
+    removedLines: [],
+    binary: false,
+    ...extra,
+  };
 }
 
 function rulesFor(files: readonly ChangedFile[]): readonly FixLimitRule[] {
@@ -37,6 +46,11 @@ describe('FixLimits refuses forbidden paths', () => {
     '.env',
     'config/.env.local',
     '.ENV.production',
+    'sonar-project.properties',
+    'module/sonar-project.properties',
+    'SONAR-PROJECT.PROPERTIES',
+    '.sonarcloud.properties',
+    'module\\.sonarcloud.properties',
   ])('refuses %j', (path) => {
     expect(rulesFor([change(path)])).toEqual(['FORBIDDEN_PATH']);
   });
@@ -105,12 +119,14 @@ describe('FixLimits accepts fixes within the limits', () => {
     }).not.toThrow();
   });
 
-  it.each(['src/main/java/EnvironmentConfig.java', 'docs/github.md', 'src/pom.xml.txt'])(
-    'accepts %j, which only looks like a forbidden path',
-    (path) => {
-      expect(rulesFor([change(path)])).toEqual([]);
-    },
-  );
+  it.each([
+    'src/main/java/EnvironmentConfig.java',
+    'docs/github.md',
+    'src/pom.xml.txt',
+    'docs/sonar-project.properties.md',
+  ])('accepts %j, which only looks like a forbidden path', (path) => {
+    expect(rulesFor([change(path)])).toEqual([]);
+  });
 });
 
 describe('FixLimits.assertWithin', () => {

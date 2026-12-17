@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DomainError,
+  FixGamingError,
   FixLimitsExceededError,
   IllegalTransitionError,
   InfrastructureError,
@@ -12,6 +13,7 @@ import {
   TruncationLimitError,
 } from '../../../src/domain/errors.ts';
 import type { FixLimitViolation } from '../../../src/domain/policies/fix-limits.ts';
+import type { NoGamingViolation } from '../../../src/domain/policies/no-gaming-policy.ts';
 
 describe('PermanentError', () => {
   it('keeps its stable code and message', () => {
@@ -71,6 +73,7 @@ describe('domain errors', () => {
   it.each([
     ['ILLEGAL_TRANSITION', new IllegalTransitionError('refused', { taskKey: 'AX-1' })],
     ['FIX_LIMITS_EXCEEDED', new FixLimitsExceededError([])],
+    ['FIX_GAMING', new FixGamingError([])],
     ['ISSUE_REJECTED', new IssueRejectedError('rejected')],
     ['TRUNCATION_LIMIT_TOO_SMALL', new TruncationLimitError(10, 100)],
   ] as const)('%s is a DomainError, never an InfrastructureError', (code, error) => {
@@ -99,6 +102,24 @@ describe('domain errors', () => {
     expect(error.context).toEqual({ violations });
   });
 
+  it('FixGamingError lists every violation and keeps a frozen copy', () => {
+    const violations: NoGamingViolation[] = [
+      {
+        rule: 'SUPPRESSION_ADDED',
+        path: 'A.java',
+        detail: '"A.java" adds NOSONAR on added line 1',
+      },
+    ];
+    const error = new FixGamingError(violations);
+
+    violations.push({ rule: 'SYMLINK', path: 'lib', detail: '"lib" is a symlink' });
+
+    expect(error.message).toContain('"A.java" adds NOSONAR on added line 1');
+    expect(error.violations).toHaveLength(1);
+    expect(Object.isFrozen(error.violations)).toBe(true);
+    expect(error.context).toEqual({ violations: [violations[0]] });
+  });
+
   it('FixLimitsExceededError keeps a frozen copy of the violations', () => {
     const violations: FixLimitViolation[] = [{ rule: 'BINARY_FILE', detail: 'binary' }];
     const error = new FixLimitsExceededError(violations);
@@ -107,6 +128,7 @@ describe('domain errors', () => {
 
     expect(error.violations).toHaveLength(1);
     expect(Object.isFrozen(error.violations)).toBe(true);
+    expect(error.context).toEqual({ violations: [violations[0]] });
   });
 
   it('IssueRejectedError keeps the context it is given', () => {

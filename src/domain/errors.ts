@@ -1,4 +1,5 @@
 import type { FixLimitViolation } from './policies/fix-limits.ts';
+import type { NoGamingViolation } from './policies/no-gaming-policy.ts';
 
 /** Structured, non-secret data that explains an error. Never put secret values here. */
 export type ErrorContext = Readonly<Record<string, unknown>>;
@@ -39,11 +40,26 @@ export class FixLimitsExceededError extends DomainError {
   public readonly violations: readonly FixLimitViolation[];
 
   public constructor(violations: readonly FixLimitViolation[]) {
-    const details = violations.map((violation) => violation.detail).join('; ');
+    const copy = Object.freeze([...violations]);
+    const details = copy.map((violation) => violation.detail).join('; ');
     super('FIX_LIMITS_EXCEEDED', `Fix rejected by FixLimits: ${details}`, {
-      context: { violations },
+      context: { violations: copy },
     });
-    this.violations = Object.freeze([...violations]);
+    this.violations = copy;
+  }
+}
+
+/** A fix that hides a problem from the checks instead of fixing it (NoGamingPolicy). */
+export class FixGamingError extends DomainError {
+  public readonly violations: readonly NoGamingViolation[];
+
+  public constructor(violations: readonly NoGamingViolation[]) {
+    const copy = Object.freeze([...violations]);
+    const details = copy.map((violation) => violation.detail).join('; ');
+    super('FIX_GAMING', `Fix rejected by NoGamingPolicy: ${details}`, {
+      context: { violations: copy },
+    });
+    this.violations = copy;
   }
 }
 
