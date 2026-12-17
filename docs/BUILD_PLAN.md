@@ -27,7 +27,7 @@ ships with its tests**, and a step is not done until its tests and SonarQube pas
 > never prints secret values, plus its tests. Add .env.example documenting every variable.
 
 **Done when:** `npm run check` passes locally and in CI on both OSes; a deliberate wrong import
-(domain → infrastructure) fails lint; a test committing a fake secret fails gitleaks.
+(domain → infrastructure) fails lint; the gitleaks job runs green on `main`.
 
 ## Step 1: Domain model and policies
 

@@ -222,8 +222,16 @@ tirion --cd <targetRepo> --mode build --prompt @<brief-file>
 ```
 
 It maps exit codes to outcomes: `0` completed, `1` failed, `75` transient (retry safe),
-`143`/`130` cancelled or timed out. Tirion's Vortex connection checks every change against
-SonarQube before Tirion finishes.
+`143`/`130` cancelled or timed out.
+
+**SonarQube in the loop.** Vortex (Tirion's built-in SonarQube check) needs a paid Sonar
+subscription; our organization is on the Free plan, so the design does not depend on it:
+- Tirion is connected to the **SonarQube MCP server** (included in the Free plan), so it can read
+  the issue and rule details while it fixes.
+- The **Verifier enforces SonarQube in code**: every fix goes through a pull request, SonarQube
+  analyses it, and nothing is marked ready (or merged) until the PR's quality gate passes.
+- If Vortex becomes available, turning it on adds an extra check inside Tirion; nothing else
+  changes.
 
 ## 9. Durability and the pull-the-plug test
 
