@@ -9,6 +9,10 @@ updates:
       - dependency-name: typescript
         versions: ['>=6.1']
     groups:
+      # Listed first: Dependabot puts each dependency in the first group it matches. No
+      # update-types, so eslint and @eslint/js move together on major updates too.
+      eslint:
+        patterns: [eslint, '@eslint/js']
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
