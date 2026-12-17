@@ -109,7 +109,7 @@ src/
 tests/
   unit/             domain + application with in-memory fakes
   integration/      adapters against fake executables / mocked fetch
-  fakes/            in-memory implementations of every port (shared by tests)
+  support/          fakes for every port, fake binaries, stub servers, fixtures (TESTING.md §4)
 runs/               run logs and morning reports (committed as proof)
 ```
 
@@ -301,7 +301,7 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 ## 13. Testing strategy
 
 - **Unit** (`tests/unit`): domain policies, state machine, every use case with in-memory fakes
-  from `tests/fakes`. No network, no disk, no child processes. Fast.
+  from `tests/support/fakes`. No network, no disk, no child processes. Fast.
 - **Integration** (`tests/integration`): each adapter against a fake executable or mocked
   `fetch`, checking argument building, exit-code mapping and parsing.
 - **End-to-end dry run:** `main.ts shift --dry-run` against a small sample repo: no push, no PR.
