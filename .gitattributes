@@ -1,0 +1,7 @@
+# Same line endings on Windows and Linux, whatever core.autocrlf says.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jar binary
+*.zip binary

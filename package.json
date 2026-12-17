@@ -1,0 +1,42 @@
+{
+  "name": "nightshift-tech-debt-crew",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A crew of AI agents that pays down SonarQube tech debt overnight.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:unit": "vitest run --project unit",
+    "test:guardrails": "vitest run --project guardrails",
+    "test:integration": "vitest run --project integration",
+    "test:contract": "vitest run --project contract --passWithNoTests",
+    "test:agents": "vitest run --project agents --passWithNoTests",
+    "test:security": "vitest run --project security",
+    "test:e2e": "vitest run --project e2e --passWithNoTests",
+    "test:chaos": "vitest run --project chaos --passWithNoTests",
+    "test:coverage": "vitest run --coverage --project unit --project guardrails --project integration --project contract --project agents --project security",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.18.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^9.30.0",
+    "eslint-config-prettier": "^10.1.0",
+    "eslint-plugin-security": "^3.0.1",
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.40.0",
+    "vitest": "^5.1.2"
+  }
+}

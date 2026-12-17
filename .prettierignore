@@ -1,0 +1,9 @@
+# Markdown keeps its exact bytes: docs stay as written and prompt files keep a stable prefix.
+*.md
+coverage/
+runs/
+package-lock.json
+.tirion/
+.agents/
+.claude/
+.omega/
