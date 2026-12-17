@@ -3,11 +3,12 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import { PermanentError } from '../domain/errors.ts';
+import { SEVERITIES } from '../domain/model/sonar-issue.ts';
+import { MIN_UNTRUSTED_TEXT_CHARS } from '../domain/policies/untrusted-text.ts';
 
 // Environment settings from ARCHITECTURE.md §11. Every message below is written here and names
 // what is expected; none of them repeats the value that was given, so secrets never leak.
 
-const SEVERITIES = ['INFO', 'MINOR', 'MAJOR', 'CRITICAL', 'BLOCKER'] as const;
 const WHOLE_NUMBER = /^\d+$/;
 const MODEL_ID = /^[\w.-]+:\S+$/;
 const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/;
@@ -30,6 +31,13 @@ function positiveWholeNumber() {
 function isPlainDecimal(value: string): boolean {
   const parts = value.split('.');
   return parts.length <= 2 && parts.every((part) => WHOLE_NUMBER.test(part));
+}
+
+function wholeNumberAtLeast(minimum: number) {
+  return text()
+    .regex(WHOLE_NUMBER, 'must be a whole number')
+    .transform(Number)
+    .pipe(z.number().min(minimum, `must be at least ${String(minimum)}`));
 }
 
 function positiveNumber() {
@@ -75,7 +83,7 @@ const ConfigSchema = z.object({
   MAX_RUN_USD: positiveNumber().default(2),
   GATE_TIMEOUT_MINUTES: positiveWholeNumber().default(10),
   MAX_CONSECUTIVE_FAILURES: positiveWholeNumber().default(3),
-  MAX_UNTRUSTED_TEXT_CHARS: positiveWholeNumber().default(4000),
+  MAX_UNTRUSTED_TEXT_CHARS: wholeNumberAtLeast(MIN_UNTRUSTED_TEXT_CHARS).default(4000),
   SHIFT_END_TIME: text().regex(CLOCK_TIME, 'must be HH:MM (24-hour)').default('06:00'),
   SCOUT_INTERVAL_MINUTES: positiveWholeNumber().default(30),
   AUTO_MERGE: TRUE_OR_FALSE.transform((value) => value === 'true').default(false),

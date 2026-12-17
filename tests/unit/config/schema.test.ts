@@ -134,6 +134,18 @@ describe('loadConfig with invalid settings', () => {
     expect(error.message).toContain('MAX_TASKS_PER_NIGHT:');
   });
 
+  it.each(['99', '0', 'many'])('rejects %j as the untrusted text budget', (value) => {
+    const error = configErrorFor(validConfigEnv({ MAX_UNTRUSTED_TEXT_CHARS: value }));
+
+    expect(error.message).toContain('MAX_UNTRUSTED_TEXT_CHARS:');
+  });
+
+  it('accepts 100 as the smallest untrusted text budget', () => {
+    const config = loadConfig(validConfigEnv({ MAX_UNTRUSTED_TEXT_CHARS: '100' }));
+
+    expect(config.MAX_UNTRUSTED_TEXT_CHARS).toBe(100);
+  });
+
   it.each(['0', 'cheap', '1.2.3', '.5', '1.', '1e3', '0x10', '-1.5'])(
     'rejects %j as the spend cap',
     (value) => {

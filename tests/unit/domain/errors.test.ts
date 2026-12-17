@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DomainError,
+  FixLimitsExceededError,
+  IllegalTransitionError,
   InfrastructureError,
+  IssueRejectedError,
   NightShiftError,
   PermanentError,
+  TransientError,
+  TruncationLimitError,
 } from '../../../src/domain/errors.ts';
+import type { FixLimitViolation } from '../../../src/domain/policies/fix-limits.ts';
 
 describe('PermanentError', () => {
   it('keeps its stable code and message', () => {
@@ -47,5 +54,75 @@ describe('PermanentError', () => {
 
     expect(error.context).toEqual({});
     expect(error.cause).toBeUndefined();
+  });
+});
+
+describe('TransientError', () => {
+  it('is an InfrastructureError and not a DomainError', () => {
+    const error = new TransientError('SONAR_UNAVAILABLE', 'HTTP 503');
+
+    expect(error).toBeInstanceOf(InfrastructureError);
+    expect(error).not.toBeInstanceOf(DomainError);
+    expect(error.code).toBe('SONAR_UNAVAILABLE');
+  });
+});
+
+describe('domain errors', () => {
+  it.each([
+    ['ILLEGAL_TRANSITION', new IllegalTransitionError('refused', { taskKey: 'AX-1' })],
+    ['FIX_LIMITS_EXCEEDED', new FixLimitsExceededError([])],
+    ['ISSUE_REJECTED', new IssueRejectedError('rejected')],
+    ['TRUNCATION_LIMIT_TOO_SMALL', new TruncationLimitError(10, 100)],
+  ] as const)('%s is a DomainError, never an InfrastructureError', (code, error) => {
+    expect(error.code).toBe(code);
+    expect(error).toBeInstanceOf(DomainError);
+    expect(error).toBeInstanceOf(NightShiftError);
+    expect(error).not.toBeInstanceOf(InfrastructureError);
+  });
+
+  it('IllegalTransitionError keeps its context', () => {
+    const error = new IllegalTransitionError('refused', { taskKey: 'AX-1', from: 'QUEUED' });
+
+    expect(error.context).toEqual({ taskKey: 'AX-1', from: 'QUEUED' });
+  });
+
+  it('FixLimitsExceededError lists every violation', () => {
+    const violations: FixLimitViolation[] = [
+      { rule: 'TOO_MANY_FILES', detail: '4 files changed; the limit is 3' },
+      { rule: 'BINARY_FILE', detail: '"logo.png" is binary' },
+    ];
+    const error = new FixLimitsExceededError(violations);
+
+    expect(error.message).toContain('4 files changed; the limit is 3');
+    expect(error.message).toContain('"logo.png" is binary');
+    expect(error.violations).toEqual(violations);
+    expect(error.context).toEqual({ violations });
+  });
+
+  it('FixLimitsExceededError keeps a frozen copy of the violations', () => {
+    const violations: FixLimitViolation[] = [{ rule: 'BINARY_FILE', detail: 'binary' }];
+    const error = new FixLimitsExceededError(violations);
+
+    violations.push({ rule: 'TOO_MANY_LINES', detail: 'more' });
+
+    expect(error.violations).toHaveLength(1);
+    expect(Object.isFrozen(error.violations)).toBe(true);
+  });
+
+  it('IssueRejectedError keeps the context it is given', () => {
+    const error = new IssueRejectedError('rejected', { rule: 'java:S106' });
+
+    expect(error.context).toEqual({ rule: 'java:S106' });
+  });
+
+  it('IssueRejectedError has an empty context when none is given', () => {
+    expect(new IssueRejectedError('rejected').context).toEqual({});
+  });
+
+  it('TruncationLimitError names the limit and the minimum', () => {
+    const error = new TruncationLimitError(10, 100);
+
+    expect(error.message).toContain('at least 100');
+    expect(error.context).toEqual({ maxChars: 10, minimum: 100 });
   });
 });

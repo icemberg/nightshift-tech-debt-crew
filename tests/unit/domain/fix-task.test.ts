@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+
+import { IllegalTransitionError, IssueRejectedError } from '../../../src/domain/errors.ts';
+import { FixTask } from '../../../src/domain/model/fix-task.ts';
+import { LATER, NOW, anIssue, drive, eventOf, taskIn } from '../../support/domain.ts';
+
+describe('FixTask.queue', () => {
+  it('creates a QUEUED task on the nightshift branch for its issue', () => {
+    const task = FixTask.queue(anIssue({ key: 'AX-1' }), { maxAttempts: 2, now: NOW });
+
+    expect(task.key).toBe('AX-1');
+    expect(task.status).toBe('QUEUED');
+    expect(task.branch).toBe('nightshift/AX-1');
+    expect(task.attempts).toEqual([]);
+    expect(task.maxAttempts).toBe(2);
+    expect(task.updatedAt).toBe(NOW.toISOString());
+    expect(task.pullRequestUrl).toBeUndefined();
+  });
+
+  it('is frozen, with a frozen copy of the issue', () => {
+    const issue = anIssue();
+    const task = FixTask.queue(issue, { maxAttempts: 2, now: NOW });
+
+    expect(Object.isFrozen(task)).toBe(true);
+    expect(Object.isFrozen(task.issue)).toBe(true);
+    expect(task.issue).not.toBe(issue);
+  });
+
+  it.each(['', 'a/b', '../main', 'a b', 'a..b', 'main;rm', 'ключ', 'a~1', 'refs:heads'])(
+    'rejects %j as an issue key',
+    (key) => {
+      expect(() => FixTask.queue(anIssue({ key }), { maxAttempts: 2, now: NOW })).toThrow(
+        IssueRejectedError,
+      );
+    },
+  );
+});
+
+describe('FixTask.transition', () => {
+  it('returns a new task and leaves the original unchanged', () => {
+    const queued = taskIn('QUEUED');
+    const fixing = queued.transition(eventOf('start_fix'), LATER);
+
+    expect(queued.status).toBe('QUEUED');
+    expect(fixing.status).toBe('FIXING');
+    expect(fixing.updatedAt).toBe(LATER.toISOString());
+  });
+
+  it('starts attempt 1 on start_fix', () => {
+    const task = taskIn('QUEUED').transition(eventOf('start_fix'), LATER);
+
+    expect(task.attempts).toEqual([
+      { number: 1, startedAt: LATER.toISOString(), outcome: 'IN_PROGRESS', changedFiles: [] },
+    ]);
+  });
+
+  it('records the changed files when the fix is committed', () => {
+    const task = taskIn('FIXING').transition(
+      { type: 'fix_committed', changedFiles: ['src/A.java', 'src/B.java'] },
+      NOW,
+    );
+
+    expect(task.attempts.at(-1)?.changedFiles).toEqual(['src/A.java', 'src/B.java']);
+    expect(task.attempts.at(-1)?.outcome).toBe('IN_PROGRESS');
+  });
+
+  it('records the pull request URL', () => {
+    const task = taskIn('FIXED').transition(
+      { type: 'pr_opened', pullRequestUrl: 'https://github.com/o/r/pull/7' },
+      NOW,
+    );
+
+    expect(task.pullRequestUrl).toBe('https://github.com/o/r/pull/7');
+  });
+
+  it('marks the attempt SUCCEEDED when the gate passes', () => {
+    const task = taskIn('READY');
+
+    expect(task.attempts.at(-1)?.outcome).toBe('SUCCEEDED');
+    expect(task.pullRequestUrl).toBe('https://github.com/icemberg/sample-java/pull/1');
+  });
+
+  it.each([
+    ['fix_failed', 'FIXING'],
+    ['tests_failed', 'FIXED'],
+    ['gate_failed', 'AWAITING_GATE'],
+  ] as const)('marks the attempt FAILED with feedback on %s from %s', (type, from) => {
+    const task = taskIn(from).transition({ type, feedback: 'NPE in AppTest' }, NOW);
+
+    expect(task.status).toBe('RETRYABLE');
+    expect(task.attempts.at(-1)).toMatchObject({ outcome: 'FAILED', feedback: 'NPE in AppTest' });
+    expect(task.lastFeedback).toBe('NPE in AppTest');
+  });
+
+  it('marks the attempt REJECTED and skips the task when limits are exceeded', () => {
+    const task = taskIn('FIXING').transition(
+      { type: 'limits_exceeded', feedback: 'touched pom.xml' },
+      NOW,
+    );
+
+    expect(task.status).toBe('SKIPPED');
+    expect(task.attempts.at(-1)?.outcome).toBe('REJECTED');
+  });
+
+  it('marks the attempt ESCALATED when the gate times out', () => {
+    const task = taskIn('AWAITING_GATE').transition(eventOf('gate_timed_out'), NOW);
+
+    expect(task.status).toBe('NEEDS_HUMAN');
+    expect(task.attempts.at(-1)?.outcome).toBe('ESCALATED');
+  });
+
+  it('marks the attempt ESCALATED when a fix in progress is escalated', () => {
+    const task = taskIn('FIXING').transition({ type: 'escalate', reason: 'model refused' }, NOW);
+
+    expect(task.attempts.at(-1)).toMatchObject({ outcome: 'ESCALATED', feedback: 'model refused' });
+  });
+
+  it('escalates READY to NEEDS_HUMAN and keeps the last attempt SUCCEEDED', () => {
+    const task = taskIn('READY').transition({ type: 'escalate', reason: 'merge conflict' }, NOW);
+
+    expect(task.status).toBe('NEEDS_HUMAN');
+    expect(task.lastFeedback).toBe('merge conflict');
+    expect(task.attempts.at(-1)?.outcome).toBe('SUCCEEDED');
+  });
+
+  it('escalates a QUEUED task with no attempts', () => {
+    const task = taskIn('QUEUED').transition({ type: 'escalate', reason: 'stale issue' }, NOW);
+
+    expect(task.status).toBe('NEEDS_HUMAN');
+    expect(task.attempts).toEqual([]);
+  });
+
+  it('records the skip reason', () => {
+    expect(taskIn('SKIPPED').lastFeedback).toBe('skipped by Scout');
+  });
+
+  it('numbers the attempt after a retry as 2 and keeps the first one', () => {
+    const task = drive(taskIn('RETRYABLE'), ['retry', 'start_fix']);
+
+    expect(task.attempts.map((attempt) => [attempt.number, attempt.outcome])).toEqual([
+      [1, 'FAILED'],
+      [2, 'IN_PROGRESS'],
+    ]);
+    expect(task.lastFeedback).toBe('feedback for fix_failed');
+  });
+
+  it('refuses a retry once every attempt is used, and escalation still works', () => {
+    const exhausted = drive(taskIn('RETRYABLE', 2), ['retry', 'start_fix', 'fix_failed']);
+
+    expect(() => exhausted.transition(eventOf('retry'), NOW)).toThrow(IllegalTransitionError);
+    expect(exhausted.transition(eventOf('escalate'), NOW).status).toBe('NEEDS_HUMAN');
+  });
+
+  it('refuses an event the table does not allow', () => {
+    expect(() => taskIn('QUEUED').transition(eventOf('merged'), NOW)).toThrow(
+      IllegalTransitionError,
+    );
+  });
+
+  it('keeps a finished attempt unchanged on later events', () => {
+    const ready = taskIn('READY');
+    const merged = ready.transition(eventOf('merged'), NOW);
+
+    expect(merged.status).toBe('MERGED');
+    expect(merged.attempts).toBe(ready.attempts);
+  });
+});

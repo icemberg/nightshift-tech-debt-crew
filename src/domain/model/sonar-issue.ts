@@ -1,0 +1,24 @@
+/** SonarQube severities, lowest first. */
+export const SEVERITIES = ['INFO', 'MINOR', 'MAJOR', 'CRITICAL', 'BLOCKER'] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export const ISSUE_TYPES = ['BUG', 'VULNERABILITY', 'CODE_SMELL'] as const;
+export type IssueType = (typeof ISSUE_TYPES)[number];
+
+/** Immutable snapshot of one SonarQube issue, already translated into domain terms. */
+export interface SonarIssue {
+  readonly key: string;
+  readonly rule: string;
+  readonly type: IssueType;
+  readonly severity: Severity;
+  /** File path relative to the target repository root. */
+  readonly component: string;
+  readonly line?: number | undefined;
+  readonly message: string;
+  readonly effortMinutes: number;
+}
+
+/** Position of a severity in SEVERITIES: a higher rank is more severe. */
+export function severityRank(severity: Severity): number {
+  return SEVERITIES.indexOf(severity);
+}

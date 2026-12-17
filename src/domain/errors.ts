@@ -1,3 +1,5 @@
+import type { FixLimitViolation } from './policies/fix-limits.ts';
+
 /** Structured, non-secret data that explains an error. Never put secret values here. */
 export type ErrorContext = Readonly<Record<string, unknown>>;
 
@@ -22,8 +24,53 @@ export abstract class NightShiftError extends Error {
   }
 }
 
+/** A policy or state rule refused something. Never retried: the same input fails the same way. */
+export abstract class DomainError extends NightShiftError {}
+
+/** A task event that the transition table does not allow from the task's current status. */
+export class IllegalTransitionError extends DomainError {
+  public constructor(message: string, context: ErrorContext) {
+    super('ILLEGAL_TRANSITION', message, { context });
+  }
+}
+
+/** A fix whose real diff breaks FixLimits. The fix is rejected, never trimmed. */
+export class FixLimitsExceededError extends DomainError {
+  public readonly violations: readonly FixLimitViolation[];
+
+  public constructor(violations: readonly FixLimitViolation[]) {
+    const details = violations.map((violation) => violation.detail).join('; ');
+    super('FIX_LIMITS_EXCEEDED', `Fix rejected by FixLimits: ${details}`, {
+      context: { violations },
+    });
+    this.violations = Object.freeze([...violations]);
+  }
+}
+
+/** An issue the crew must not work on. */
+export class IssueRejectedError extends DomainError {
+  public constructor(message: string, context?: ErrorContext) {
+    super('ISSUE_REJECTED', message, context === undefined ? {} : { context });
+  }
+}
+
+/** A truncation budget too small to hold any text next to the truncation marker. */
+export class TruncationLimitError extends DomainError {
+  public constructor(maxChars: number, minimum: number) {
+    const message = `maxChars must be a whole number of at least ${String(minimum)}`;
+    super('TRUNCATION_LIMIT_TOO_SMALL', message, { context: { maxChars, minimum } });
+  }
+}
+
 /** Something outside the crew failed: a CLI, an HTTP API, the file system or the config. */
 export abstract class InfrastructureError extends NightShiftError {}
+
+/** An outside failure that may pass on a later try (timeout, HTTP 429/5xx, Tirion exit 75). */
+export class TransientError extends InfrastructureError {
+  public constructor(code: string, message: string, options?: NightShiftErrorOptions) {
+    super(code, message, options);
+  }
+}
 
 /** An outside failure that retrying cannot fix (auth, missing binary, invalid config). */
 export class PermanentError extends InfrastructureError {
