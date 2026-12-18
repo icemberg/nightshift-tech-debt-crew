@@ -1,4 +1,9 @@
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
 import { TransientError } from '../../src/domain/errors.ts';
+import { compareCodeUnits } from '../support/compare-code-units.ts';
 import { FakeCodeFixer } from '../support/fakes/fake-code-fixer.ts';
 import { FakeIssueSource } from '../support/fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from '../support/fakes/fake-pull-request-host.ts';
@@ -9,6 +14,7 @@ import { FakeWorkspace } from '../support/fakes/fake-workspace.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from '../support/fakes/in-memory-task-ledger.ts';
+import { listFileNames } from '../support/harness-fs.ts';
 import { clockContract } from './suites/clock-contract.ts';
 import { codeFixerContract } from './suites/code-fixer-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
@@ -23,114 +29,160 @@ import { workspaceContract } from './suites/workspace-contract.ts';
 // Every in-memory fake must behave like its port promises; Step 4 runs the same suites against the
 // real adapters, so a use case tested with a fake behaves the same in production.
 
+const PORTS_DIR = fileURLToPath(new URL('../../src/domain/ports/', import.meta.url));
+
 function done(): Promise<void> {
   return Promise.resolve();
 }
 
-issueSourceContract('FakeIssueSource', () => {
-  const port = new FakeIssueSource();
-  const seed = (issues: Parameters<FakeIssueSource['setIssues']>[0]): Promise<void> => {
-    port.setIssues(issues);
-    return done();
-  };
-  return Promise.resolve({ port, driver: { seed } });
-});
+/** One entry per file in src/domain/ports, keyed by its name without `.ts`. */
+const CONTRACTS: Readonly<Record<string, () => void>> = {
+  'issue-source': registerIssueSource,
+  'code-fixer': registerCodeFixer,
+  workspace: registerWorkspace,
+  'pull-request-host': registerPullRequestHost,
+  'quality-gate': registerQualityGate,
+  'test-runner': registerTestRunner,
+  'task-ledger': () => {
+    taskLedgerContract('InMemoryTaskLedger', () =>
+      Promise.resolve({ port: new InMemoryTaskLedger(), driver: undefined }),
+    );
+  },
+  'run-log': () => {
+    runLogContract('InMemoryRunLog', (clock) =>
+      Promise.resolve({ port: new InMemoryRunLog(clock), driver: undefined }),
+    );
+  },
+  'report-publisher': registerReportPublisher,
+  clock: () => {
+    clockContract('FixedClock', () =>
+      Promise.resolve({ port: new FixedClock(), driver: undefined }),
+    );
+  },
+};
 
-codeFixerContract('FakeCodeFixer', () => {
-  const port = new FakeCodeFixer();
-  return Promise.resolve({
-    port,
-    driver: {
-      willReturn: (outcome) => {
-        port.willRun({ outcome });
-        return done();
-      },
-      willFailTransiently: () => {
-        port.willRun({ error: new TransientError('FIXER_RETRY', 'The fixer asked for a retry') });
-        return done();
-      },
-      promptsSeen: () =>
-        Promise.resolve(
-          port.requests().map((request) => [request.brief, request.feedback ?? ''].join('\n\n')),
-        ),
-    },
+describe('port contracts against the in-memory fakes', () => {
+  it('has a contract suite for every port in src/domain/ports', () => {
+    const ports = listFileNames(PORTS_DIR)
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => name.slice(0, -'.ts'.length));
+
+    expect(Object.keys(CONTRACTS).sort(compareCodeUnits)).toEqual(ports);
   });
+
+  for (const register of Object.values(CONTRACTS)) {
+    register();
+  }
 });
 
-workspaceContract('FakeWorkspace', (setup) => {
-  const port = new FakeWorkspace(setup);
-  return Promise.resolve({
-    port,
-    driver: {
-      writeFile: (path, content) => {
-        port.writeFile(path, content);
-        return done();
-      },
-      deleteFile: (path) => {
-        port.deleteFile(path);
-        return done();
-      },
-      commitCount: (branch) => Promise.resolve(port.commitsOn(branch).length),
-      remoteSha: (branch) => Promise.resolve(port.remoteSha(branch)),
-    },
+function registerIssueSource(): void {
+  issueSourceContract('FakeIssueSource', () => {
+    const port = new FakeIssueSource();
+    const seed = (issues: Parameters<FakeIssueSource['setIssues']>[0]): Promise<void> => {
+      port.setIssues(issues);
+      return done();
+    };
+    return Promise.resolve({ port, driver: { seed } });
   });
-});
+}
 
-pullRequestHostContract('FakePullRequestHost', () => {
-  const port = new FakePullRequestHost();
-  return Promise.resolve({
-    port,
-    driver: {
-      conflict: (pr) => {
-        port.conflict(pr);
-        return done();
+function registerCodeFixer(): void {
+  codeFixerContract('FakeCodeFixer', () => {
+    const port = new FakeCodeFixer();
+    return Promise.resolve({
+      port,
+      driver: {
+        willReturn: (outcome) => {
+          port.willRun({ outcome });
+          return done();
+        },
+        willFailTransiently: () => {
+          port.willRun({ error: new TransientError('FIXER_RETRY', 'The fixer asked for a retry') });
+          return done();
+        },
+        promptsSeen: () =>
+          Promise.resolve(
+            port.requests().map((request) => [request.brief, request.feedback ?? ''].join('\n\n')),
+          ),
       },
-      pullRequestCount: (branch) =>
-        Promise.resolve(port.pullRequests().filter((pr) => pr.draft.branch === branch).length),
-    },
+    });
   });
-});
+}
 
-qualityGateContract('FakeQualityGate', () => {
-  const port = new FakeQualityGate();
-  return Promise.resolve({
-    port,
-    driver: {
-      analyse: (pr, ...analyses) => {
-        port.analyse(pr, ...analyses);
-        return done();
+function registerWorkspace(): void {
+  workspaceContract('FakeWorkspace', (setup) => {
+    const port = new FakeWorkspace(setup);
+    return Promise.resolve({
+      port,
+      driver: {
+        writeFile: (path, content) => {
+          port.writeFile(path, content);
+          return done();
+        },
+        deleteFile: (path) => {
+          port.deleteFile(path);
+          return done();
+        },
+        commitCount: (branch) => Promise.resolve(port.commitsOn(branch).length),
+        remoteSha: (branch) => Promise.resolve(port.remoteSha(branch)),
       },
-    },
+    });
   });
-});
+}
 
-testRunnerContract('FakeTestRunner', () => {
-  const port = new FakeTestRunner();
-  return Promise.resolve({
-    port,
-    driver: {
-      willReport: (result) => {
-        port.willReport(result);
-        return done();
+function registerPullRequestHost(): void {
+  pullRequestHostContract('FakePullRequestHost', () => {
+    const port = new FakePullRequestHost();
+    return Promise.resolve({
+      port,
+      driver: {
+        conflict: (pr) => {
+          port.conflict(pr);
+          return done();
+        },
+        pullRequestCount: (branch) =>
+          Promise.resolve(port.pullRequests().filter((pr) => pr.draft.branch === branch).length),
       },
-    },
+    });
   });
-});
+}
 
-taskLedgerContract('InMemoryTaskLedger', () =>
-  Promise.resolve({ port: new InMemoryTaskLedger(), driver: undefined }),
-);
-
-runLogContract('InMemoryRunLog', (clock) =>
-  Promise.resolve({ port: new InMemoryRunLog(clock), driver: undefined }),
-);
-
-reportPublisherContract('FakeReportPublisher', () => {
-  const port = new FakeReportPublisher();
-  return Promise.resolve({
-    port,
-    driver: { deliveries: () => Promise.resolve(port.reports().length) },
+function registerQualityGate(): void {
+  qualityGateContract('FakeQualityGate', () => {
+    const port = new FakeQualityGate();
+    return Promise.resolve({
+      port,
+      driver: {
+        analyse: (pr, ...analyses) => {
+          port.analyse(pr, ...analyses);
+          return done();
+        },
+      },
+    });
   });
-});
+}
 
-clockContract('FixedClock', () => Promise.resolve({ port: new FixedClock(), driver: undefined }));
+function registerTestRunner(): void {
+  testRunnerContract('FakeTestRunner', () => {
+    const port = new FakeTestRunner();
+    return Promise.resolve({
+      port,
+      driver: {
+        willReport: (result) => {
+          port.willReport(result);
+          return done();
+        },
+      },
+    });
+  });
+}
+
+function registerReportPublisher(): void {
+  reportPublisherContract('FakeReportPublisher', () => {
+    const port = new FakeReportPublisher();
+    return Promise.resolve({
+      port,
+      driver: { deliveries: () => Promise.resolve(port.reports().length) },
+    });
+  });
+}

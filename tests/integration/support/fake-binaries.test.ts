@@ -10,6 +10,7 @@ import {
 import type { FakeBin, FakeCliScenario } from '../../support/bin/fake-cli.ts';
 import {
   fileExists,
+  makeDirLink,
   makeTempDir,
   readText,
   realPath,
@@ -68,6 +69,19 @@ describe('fake CLIs', { timeout: 30_000 }, () => {
     expect(result).toEqual({ code: 0, stdout: '{"status":"completed"}', stderr: '' });
     expect(readText(join(target, 'src/App.java'))).toBe('class App {}\n');
     expect(fake.calls()).toEqual([{ bin: 'tirion', args, cwd: realPath(cwd) }]);
+  });
+
+  it('records the canonical working folder when run from a linked folder', async () => {
+    const fake = install({ mvn: { rules: [{ args: [], exitCode: 0 }] } });
+    const root = folder();
+    const real = join(root, 'real');
+    const linked = join(root, 'linked');
+    writeText(join(real, 'keep.txt'), 'x');
+    makeDirLink(real, linked);
+
+    await run('mvn', ['-v'], linked);
+
+    expect(fake.calls()).toEqual([{ bin: 'mvn', args: ['-v'], cwd: realPath(real) }]);
   });
 
   it('fake mvn exits with the scripted code and output, and deletes files', async () => {

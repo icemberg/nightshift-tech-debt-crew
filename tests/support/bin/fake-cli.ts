@@ -3,7 +3,14 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { isOutsideRepo } from '../../../src/domain/policies/repo-path.ts';
-import { appendText, fileExists, readText, removeFile, writeText } from '../harness-fs.ts';
+import {
+  appendText,
+  fileExists,
+  readText,
+  realPath,
+  removeFile,
+  writeText,
+} from '../harness-fs.ts';
 
 // Shared logic of fake-tirion, fake-gh and fake-mvn: each follows the rules of its scenario file,
 // in order, and records every call. They run as plain `node` scripts, so this file keeps to
@@ -73,7 +80,10 @@ export function runFakeCli(bin: FakeBin, argv: readonly string[]): number {
     return NO_RULE_EXIT_CODE;
   }
   const cwd = process.cwd();
-  appendText(join(dir, 'calls.jsonl'), `${JSON.stringify({ bin, args: argv, cwd })}\n`);
+  // Recorded in canonical form: the process reports its folder as given, which on Windows CI is
+  // an 8.3 short path (RUNNER~1), so the same folder could otherwise be recorded two ways.
+  const record = { bin, args: argv, cwd: realPath(cwd) };
+  appendText(join(dir, 'calls.jsonl'), `${JSON.stringify(record)}\n`);
   const choice = selectRule(readScenario(dir, bin), argv, readUsedCounts(dir, bin));
   if (choice === undefined) {
     process.stderr.write(`fake ${bin}: no scenario rule matches ${JSON.stringify(argv)}\n`);

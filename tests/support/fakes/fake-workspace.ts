@@ -9,6 +9,7 @@ import type {
   DiffStats,
 } from '../../../src/domain/policies/fix-limits.ts';
 import type { PublishResult, Workspace } from '../../../src/domain/ports/workspace.ts';
+import { compareCodeUnits } from '../compare-code-units.ts';
 import { settle } from './settle.ts';
 
 export interface FakeFile {
@@ -75,7 +76,7 @@ export class FakeWorkspace implements Workspace {
   public diffStats(task: FixTaskState): Promise<DiffStats> {
     return settle(() => {
       const before = this.checkedOutTip(task).files;
-      const paths = [...new Set([...before.keys(), ...this.tree.keys()])].sort();
+      const paths = [...new Set([...before.keys(), ...this.tree.keys()])].sort(compareCodeUnits);
       const files = paths.flatMap((path) =>
         changedFile(path, before.get(path), this.tree.get(path)),
       );
@@ -174,7 +175,8 @@ export class FakeWorkspace implements Workspace {
     files: ReadonlyMap<string, FakeFile>,
   ): FakeCommit {
     const identity = JSON.stringify([parent ?? '', message, this.commits.size, [...files]]);
-    const sha = createHash('sha1').update(identity).digest('hex');
+    // A 40-hex id like a git SHA-1, derived with sha256 (not a security use, but no weak hash).
+    const sha = createHash('sha256').update(identity).digest('hex').slice(0, 40);
     const commit = Object.freeze({ sha, parent, message, files });
     this.commits.set(sha, commit);
     return commit;

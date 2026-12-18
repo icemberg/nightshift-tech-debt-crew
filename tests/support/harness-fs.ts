@@ -4,13 +4,17 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+
+import { compareCodeUnits } from './compare-code-units.ts';
 
 // File access for the test harness. It touches only temp folders it creates and the fixtures
 // folder, so its paths are variables by design; that is why the fs lint rule is relaxed per call.
@@ -58,7 +62,26 @@ export function makeExecutable(path: string): void {
   chmodSync(path, 0o755);
 }
 
-/** The canonical path, as a child process reports its working folder. */
+/**
+ * The canonical path: links resolved and, on Windows, 8.3 short names expanded. A child process
+ * reports its working folder exactly as it was given, so compare recorded folders through this.
+ */
 export function realPath(path: string): string {
   return realpathSync.native(path);
+}
+
+/** Makes `link` point at the folder `target`: a junction on Windows (no admin rights needed). */
+export function makeDirLink(target: string, link: string): void {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file
+  symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
+/** The names of the plain files directly in `dir`, sorted. */
+export function listFileNames(dir: string): readonly string[] {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file
+  const entries = readdirSync(dir, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort(compareCodeUnits);
 }
