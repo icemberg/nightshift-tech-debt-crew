@@ -120,8 +120,8 @@ runs/               run logs and morning reports (committed as proof)
 | Type | Kind | Key fields | Notes |
 |---|---|---|---|
 | `SonarIssue` | value object | `key`, `rule`, `type`, `severity`, `component` (file), `line`, `message`, `effortMinutes` | Immutable snapshot from SonarQube. |
-| `FixTask` | entity (id = issue key) | `issue`, `status`, `attempts[]`, `branch`, `pullRequestUrl?`, `updatedAt` | The unit of work. Branch name is derived: `nightshift/<issue-key>`. |
-| `Attempt` | value object | `number`, `startedAt`, `outcome`, `feedback?`, `changedFiles[]` | One Tirion try. |
+| `FixTask` | entity (id = issue key) | `issue`, `status`, `attempts[]`, `branch`, `pullRequestUrl?`, `pullRequestNumber?`, `updatedAt` | The unit of work. Branch name is derived: `nightshift/<issue-key>`. |
+| `Attempt` | value object | `number`, `startedAt`, `outcome`, `feedback?`, `changedFiles[]`, `commitSha?` | One Tirion try. |
 | `TaskStatus` | enum | see 5.2 | |
 | `NightSummary` | value object | counts per status, list of tasks needing a human, recovered crashes, spend | Input to the report. |
 
@@ -164,7 +164,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 |---|---|---|
 | `IssueSource` | list open issues for the project | `SonarCloudIssueSource` |
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
-| `Workspace` | prepare branch, read diff stats, commit, push, reset | `GitCliWorkspace` |
+| `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset | `GitCliWorkspace` |
 | `PullRequestHost` | find or open a PR for a branch, merge it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
 | `TestRunner` | run the target's tests | `MavenTestRunner` |
@@ -177,8 +177,8 @@ Ports are small and role-specific (Interface Segregation). A use case depends on
 needs.
 
 Each port is a **deep module**: few methods, with the hard parts hidden behind them. For example,
-`Workspace` offers `prepareBranch(task)`, `commitFix(task, message)`, `diffStats(task)` and
-`publish(task)`; the caller never sees git commands, branch-exists checks or retries. Every port's
+`Workspace` offers `prepareBranch(task)`, `commitFix(task, message)`, `attemptCommit(task)`,
+`diffStats(task)` and `publish(task)`; the caller never sees git commands, branch-exists checks or retries. Every port's
 doc comment states its whole interface, not just its types: which errors it throws
 (`TransientError` vs `PermanentError`), whether it is idempotent, and any timeout. Each port has
 two adapters: the real one and the in-memory fake used in tests.

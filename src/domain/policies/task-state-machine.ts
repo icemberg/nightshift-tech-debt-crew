@@ -5,14 +5,22 @@ import type { TaskStatus } from '../model/task-status.ts';
 export type TaskEvent =
   | { readonly type: 'start_fix' }
   | { readonly type: 'skip'; readonly reason: string }
-  | { readonly type: 'fix_committed'; readonly changedFiles: readonly string[] }
+  | {
+      readonly type: 'fix_committed';
+      readonly changedFiles: readonly string[];
+      readonly commitSha: string;
+    }
   | { readonly type: 'fix_failed'; readonly feedback: string }
   | { readonly type: 'limits_exceeded'; readonly feedback: string }
-  | { readonly type: 'pr_opened'; readonly pullRequestUrl: string }
+  | {
+      readonly type: 'pr_opened';
+      readonly pullRequestUrl: string;
+      readonly pullRequestNumber: number;
+    }
   | { readonly type: 'tests_failed'; readonly feedback: string }
   | { readonly type: 'gate_passed' }
   | { readonly type: 'gate_failed'; readonly feedback: string }
-  | { readonly type: 'gate_timed_out' }
+  | { readonly type: 'gate_timed_out'; readonly reason: string }
   | { readonly type: 'merged' }
   | { readonly type: 'retry' }
   | { readonly type: 'escalate'; readonly reason: string };

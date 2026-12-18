@@ -147,6 +147,26 @@ export function workspaceContract(
       });
     });
 
+    describe('attemptCommit', () => {
+      it('finds the commit of the current attempt and the files it changed', async () => {
+        const { port } = subject();
+        const sha = await commitEdit(FIRST, 'class App {\n  long count;\n}\n');
+
+        expect(await port.attemptCommit(FIRST)).toEqual({ sha, changedFiles: [APP] });
+      });
+
+      it('finds nothing before the attempt commits, or for a later attempt', async () => {
+        const { port } = subject();
+        await port.prepareBranch(FIRST);
+
+        expect(await port.attemptCommit(FIRST)).toBeUndefined();
+
+        await commitEdit(FIRST, 'class App {\n  long count;\n}\n');
+
+        expect(await port.attemptCommit(SECOND)).toBeUndefined();
+      });
+    });
+
     describe('reset', () => {
       it('discards every uncommitted change', async () => {
         const { port, driver } = subject();

@@ -1,10 +1,13 @@
-import { FixTask } from '../../src/domain/model/fix-task.ts';
+import { FixTask, type FixTaskState } from '../../src/domain/model/fix-task.ts';
 import type { SonarIssue } from '../../src/domain/model/sonar-issue.ts';
 import type { TaskStatus } from '../../src/domain/model/task-status.ts';
 import type { TaskEvent, TaskEventType } from '../../src/domain/policies/task-state-machine.ts';
 
 export const NOW = new Date('2026-01-01T22:00:00.000Z');
 export const LATER = new Date('2026-01-01T22:30:00.000Z');
+
+/** A full 40-hex commit id. */
+export const A_COMMIT = 'c0ffee'.padEnd(40, '0');
 
 /** A safe, ordinary code smell; tests override only the fields they are about. */
 export function anIssue(overrides: Partial<SonarIssue> = {}): SonarIssue {
@@ -27,19 +30,30 @@ export function eventOf(type: TaskEventType): TaskEvent {
     case 'skip':
       return { type, reason: 'skipped by Scout' };
     case 'fix_committed':
-      return { type, changedFiles: ['src/main/java/App.java'] };
+      return { type, changedFiles: ['src/main/java/App.java'], commitSha: A_COMMIT };
     case 'fix_failed':
     case 'limits_exceeded':
     case 'tests_failed':
     case 'gate_failed':
       return { type, feedback: `feedback for ${type}` };
     case 'pr_opened':
-      return { type, pullRequestUrl: 'https://github.com/icemberg/sample-java/pull/1' };
+      return {
+        type,
+        pullRequestUrl: 'https://github.com/icemberg/sample-java/pull/1',
+        pullRequestNumber: 1,
+      };
     case 'escalate':
       return { type, reason: 'merge conflict' };
+    case 'gate_timed_out':
+      return { type, reason: 'gate still PENDING' };
     default:
       return { type };
   }
+}
+
+/** The task as plain data, the way the ledger stores it. */
+export function stateOf(task: FixTaskState): FixTaskState {
+  return JSON.parse(JSON.stringify(task)) as FixTaskState;
 }
 
 /** Applies the events in order, each at NOW. */

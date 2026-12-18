@@ -11,7 +11,10 @@ import {
   PermanentError,
   ProtectedBranchError,
   TransientError,
+  TaskNotFoundError,
+  TaskRecordError,
   TruncationLimitError,
+  AttemptCommitMismatchError,
 } from '../../../src/domain/errors.ts';
 import type { FixLimitViolation } from '../../../src/domain/policies/fix-limits.ts';
 import type { NoGamingViolation } from '../../../src/domain/policies/no-gaming-policy.ts';
@@ -78,6 +81,9 @@ describe('domain errors', () => {
     ['PROTECTED_BRANCH', new ProtectedBranchError('main')],
     ['ISSUE_REJECTED', new IssueRejectedError('rejected')],
     ['TRUNCATION_LIMIT_TOO_SMALL', new TruncationLimitError(10, 100)],
+    ['TASK_NOT_FOUND', new TaskNotFoundError('AX-1')],
+    ['TASK_RECORD_MISSING', new TaskRecordError('AX-1', 'FIXED', 'a commit')],
+    ['ATTEMPT_COMMIT_MISMATCH', new AttemptCommitMismatchError('AX-1', 'a', 'b')],
   ] as const)('%s is a DomainError, never an InfrastructureError', (code, error) => {
     expect(error.code).toBe(code);
     expect(error).toBeInstanceOf(DomainError);
@@ -141,6 +147,30 @@ describe('domain errors', () => {
 
   it('IssueRejectedError has an empty context when none is given', () => {
     expect(new IssueRejectedError('rejected').context).toEqual({});
+  });
+
+  it('TaskNotFoundError names the key', () => {
+    const error = new TaskNotFoundError('AX-9');
+
+    expect(error.message).toContain('"AX-9"');
+    expect(error.context).toEqual({ key: 'AX-9' });
+  });
+
+  it('TaskRecordError names the status and what is missing', () => {
+    const error = new TaskRecordError('AX-1', 'READY', 'a pull request');
+
+    expect(error.message).toBe('Task AX-1 is READY but has no recorded a pull request');
+    expect(error.context).toEqual({ key: 'AX-1', status: 'READY', missing: 'a pull request' });
+  });
+
+  it.each([
+    ['b'.repeat(40), `found ${'b'.repeat(40)}`],
+    [undefined, 'found none'],
+  ])('AttemptCommitMismatchError names both commits (found %s)', (found, text) => {
+    const error = new AttemptCommitMismatchError('AX-1', 'a'.repeat(40), found);
+
+    expect(error.message).toContain(text);
+    expect(error.context).toEqual({ key: 'AX-1', recorded: 'a'.repeat(40), found });
   });
 
   it('TruncationLimitError names the limit and the minimum', () => {

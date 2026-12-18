@@ -1,4 +1,4 @@
-import { IssueRejectedError } from '../errors.ts';
+import { IssueRejectedError, TaskRecordError } from '../errors.ts';
 import { BRANCH_PREFIX, isSafeIssueKey } from '../policies/branch-policy.ts';
 import { nextStatus, type TaskEvent, type TaskEventType } from '../policies/task-state-machine.ts';
 import { startAttempt, type Attempt, type AttemptOutcome } from './attempt.ts';
@@ -25,6 +25,7 @@ export interface FixTaskState {
   readonly attempts: readonly Attempt[];
   readonly branch: string;
   readonly pullRequestUrl?: string | undefined;
+  readonly pullRequestNumber?: number | undefined;
   /** The latest feedback or reason any event gave, for the report and the next attempt. */
   readonly lastFeedback?: string | undefined;
   readonly updatedAt: string;
@@ -46,6 +47,7 @@ export class FixTask implements FixTaskState {
   public readonly attempts: readonly Attempt[];
   public readonly branch: string;
   public readonly pullRequestUrl: string | undefined;
+  public readonly pullRequestNumber: number | undefined;
   public readonly lastFeedback: string | undefined;
   public readonly updatedAt: string;
   public readonly maxAttempts: number;
@@ -56,6 +58,7 @@ export class FixTask implements FixTaskState {
     this.attempts = state.attempts;
     this.branch = state.branch;
     this.pullRequestUrl = state.pullRequestUrl;
+    this.pullRequestNumber = state.pullRequestNumber;
     this.lastFeedback = state.lastFeedback;
     this.updatedAt = state.updatedAt;
     this.maxAttempts = state.maxAttempts;
@@ -64,6 +67,58 @@ export class FixTask implements FixTaskState {
 
   public get key(): string {
     return this.issue.key;
+  }
+
+  /** The attempt in progress or, once it has ended, the last one. */
+  public get currentAttempt(): Attempt | undefined {
+    return this.attempts.at(-1);
+  }
+
+  /**
+   * The commit of the current attempt.
+   *
+   * @throws TaskRecordError when the attempt has not recorded one.
+   */
+  public get commitSha(): string {
+    const sha = this.currentAttempt?.commitSha;
+    if (sha === undefined) {
+      throw new TaskRecordError(this.key, this.status, 'a commit');
+    }
+    return sha;
+  }
+
+  /**
+   * The number of the task's pull request.
+   *
+   * @throws TaskRecordError when no pull request has been recorded.
+   */
+  public get pullRequest(): number {
+    if (this.pullRequestNumber === undefined) {
+      throw new TaskRecordError(this.key, this.status, 'a pull request');
+    }
+    return this.pullRequestNumber;
+  }
+
+  /**
+   * A task rebuilt from what the ledger stored, frozen like any other.
+   *
+   * @throws IssueRejectedError when the key is unsafe or the branch is not the key's own branch.
+   */
+  public static restore(state: FixTaskState): FixTask {
+    if (!isSafeIssueKey(state.issue.key) || state.branch !== `${BRANCH_PREFIX}${state.issue.key}`) {
+      throw new IssueRejectedError('A stored task must use the nightshift branch of its own key.', {
+        branch: state.branch,
+      });
+    }
+    return new FixTask({
+      ...state,
+      issue: Object.freeze({ ...state.issue }),
+      attempts: Object.freeze(
+        state.attempts.map((attempt) =>
+          Object.freeze({ ...attempt, changedFiles: Object.freeze([...attempt.changedFiles]) }),
+        ),
+      ),
+    });
   }
 
   /**
@@ -108,6 +163,8 @@ export class FixTask implements FixTaskState {
       attempts: updatedAttempts(this.attempts, event, now),
       branch: this.branch,
       pullRequestUrl: event.type === 'pr_opened' ? event.pullRequestUrl : this.pullRequestUrl,
+      pullRequestNumber:
+        event.type === 'pr_opened' ? event.pullRequestNumber : this.pullRequestNumber,
       lastFeedback: feedbackOf(event) ?? this.lastFeedback,
       updatedAt: now.toISOString(),
       maxAttempts: this.maxAttempts,
@@ -138,13 +195,14 @@ function updatedAttempts(
 }
 
 function updatedAttempt(attempt: Attempt, event: TaskEvent): Attempt {
+  const committed =
+    event.type === 'fix_committed'
+      ? { changedFiles: Object.freeze([...event.changedFiles]), commitSha: event.commitSha }
+      : {};
   return Object.freeze({
     ...attempt,
     outcome: OUTCOME_AFTER.get(event.type) ?? attempt.outcome,
     feedback: feedbackOf(event) ?? attempt.feedback,
-    changedFiles:
-      event.type === 'fix_committed'
-        ? Object.freeze([...event.changedFiles])
-        : attempt.changedFiles,
+    ...committed,
   });
 }

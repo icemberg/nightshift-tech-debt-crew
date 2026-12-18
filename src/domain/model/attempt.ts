@@ -16,6 +16,8 @@ export interface Attempt {
   readonly outcome: AttemptOutcome;
   readonly feedback?: string | undefined;
   readonly changedFiles: readonly string[];
+  /** The commit this attempt made, once it is committed. */
+  readonly commitSha?: string | undefined;
 }
 
 export function startAttempt(number: number, now: Date): Attempt {

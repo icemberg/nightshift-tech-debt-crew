@@ -71,6 +71,32 @@ export class ProtectedBranchError extends DomainError {
   }
 }
 
+/** A task id the ledger does not hold. */
+export class TaskNotFoundError extends DomainError {
+  public constructor(key: string) {
+    super('TASK_NOT_FOUND', `No task for issue ${JSON.stringify(key)} in the ledger`, {
+      context: { key },
+    });
+  }
+}
+
+/** A task whose status needs a record (a commit, a pull request) that it does not have. */
+export class TaskRecordError extends DomainError {
+  public constructor(key: string, status: string, missing: string) {
+    super('TASK_RECORD_MISSING', `Task ${key} is ${status} but has no recorded ${missing}`, {
+      context: { key, status, missing },
+    });
+  }
+}
+
+/** The branch or the remote does not hold the commit the task recorded for its attempt. */
+export class AttemptCommitMismatchError extends DomainError {
+  public constructor(key: string, recorded: string, found: string | undefined) {
+    const message = `Task ${key} recorded commit ${recorded}, but found ${found ?? 'none'}`;
+    super('ATTEMPT_COMMIT_MISMATCH', message, { context: { key, recorded, found } });
+  }
+}
+
 /** An issue the crew must not work on. */
 export class IssueRejectedError extends DomainError {
   public constructor(message: string, context?: ErrorContext) {

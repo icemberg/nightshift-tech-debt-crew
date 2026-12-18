@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { IllegalTransitionError, IssueRejectedError } from '../../../src/domain/errors.ts';
-import { FixTask } from '../../../src/domain/model/fix-task.ts';
-import { LATER, NOW, anIssue, drive, eventOf, taskIn } from '../../support/domain.ts';
+import {
+  IllegalTransitionError,
+  IssueRejectedError,
+  TaskRecordError,
+} from '../../../src/domain/errors.ts';
+import { FixTask, type FixTaskState } from '../../../src/domain/model/fix-task.ts';
+import {
+  A_COMMIT,
+  LATER,
+  NOW,
+  anIssue,
+  drive,
+  eventOf,
+  stateOf,
+  taskIn,
+} from '../../support/domain.ts';
 
 describe('FixTask.queue', () => {
   it('creates a QUEUED task on the nightshift branch for its issue', () => {
@@ -36,6 +49,49 @@ describe('FixTask.queue', () => {
   );
 });
 
+describe('FixTask.restore', () => {
+  it('rebuilds an equal, frozen task from its stored state', () => {
+    const task = taskIn('AWAITING_GATE');
+
+    const restored = FixTask.restore(stateOf(task));
+
+    expect(restored).toEqual(task);
+    expect(restored).toBeInstanceOf(FixTask);
+    expect(Object.isFrozen(restored)).toBe(true);
+    expect(Object.isFrozen(restored.attempts[0])).toBe(true);
+    expect(Object.isFrozen(restored.attempts[0]?.changedFiles)).toBe(true);
+  });
+
+  it('keeps working through the state machine after a restore', () => {
+    const restored = FixTask.restore(stateOf(taskIn('AWAITING_GATE')));
+
+    expect(restored.transition(eventOf('gate_passed'), NOW).status).toBe('READY');
+  });
+
+  it.each([
+    ['a branch that is not the key', { branch: 'main' }],
+    ['an unsafe key', { issue: anIssue({ key: '../x' }), branch: 'nightshift/../x' }],
+  ])('refuses a stored task with %s', (_label, change) => {
+    const stored: FixTaskState = { ...stateOf(taskIn('QUEUED')), ...change };
+
+    expect(() => FixTask.restore(stored)).toThrow(IssueRejectedError);
+  });
+});
+
+describe('FixTask records', () => {
+  it('has no current attempt before the first fix', () => {
+    expect(taskIn('QUEUED').currentAttempt).toBeUndefined();
+  });
+
+  it('refuses to name a commit before the attempt has one', () => {
+    expect(() => taskIn('FIXING').commitSha).toThrow(TaskRecordError);
+  });
+
+  it('refuses to name a pull request before one is opened', () => {
+    expect(() => taskIn('FIXED').pullRequest).toThrow(TaskRecordError);
+  });
+});
+
 describe('FixTask.transition', () => {
   it('returns a new task and leaves the original unchanged', () => {
     const queued = taskIn('QUEUED');
@@ -54,23 +110,34 @@ describe('FixTask.transition', () => {
     ]);
   });
 
-  it('records the changed files when the fix is committed', () => {
+  it('records the changed files and the commit when the fix is committed', () => {
     const task = taskIn('FIXING').transition(
-      { type: 'fix_committed', changedFiles: ['src/A.java', 'src/B.java'] },
+      { type: 'fix_committed', changedFiles: ['src/A.java', 'src/B.java'], commitSha: A_COMMIT },
       NOW,
     );
 
     expect(task.attempts.at(-1)?.changedFiles).toEqual(['src/A.java', 'src/B.java']);
     expect(task.attempts.at(-1)?.outcome).toBe('IN_PROGRESS');
+    expect(task.commitSha).toBe(A_COMMIT);
   });
 
-  it('records the pull request URL', () => {
+  it('records the pull request URL and number', () => {
     const task = taskIn('FIXED').transition(
-      { type: 'pr_opened', pullRequestUrl: 'https://github.com/o/r/pull/7' },
+      { type: 'pr_opened', pullRequestUrl: 'https://github.com/o/r/pull/7', pullRequestNumber: 7 },
       NOW,
     );
 
     expect(task.pullRequestUrl).toBe('https://github.com/o/r/pull/7');
+    expect(task.pullRequest).toBe(7);
+  });
+
+  it('records why the gate timed out', () => {
+    const task = taskIn('AWAITING_GATE').transition(
+      { type: 'gate_timed_out', reason: 'still PENDING after 10 minutes' },
+      NOW,
+    );
+
+    expect(task.lastFeedback).toBe('still PENDING after 10 minutes');
   });
 
   it('marks the attempt SUCCEEDED when the gate passes', () => {

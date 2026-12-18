@@ -8,6 +8,13 @@ export interface PublishResult {
   readonly pushed: boolean;
 }
 
+/** A commit an attempt made, found again by its trailer. */
+export interface AttemptCommit {
+  readonly sha: string;
+  /** The paths the commit changed, sorted. */
+  readonly changedFiles: readonly string[];
+}
+
 /**
  * The target repository's working tree and its remote (adapter: GitCliWorkspace). The caller never
  * sees git commands, branch-exists checks or retries.
@@ -29,6 +36,11 @@ export interface Workspace {
   diffStats(task: FixTaskState): Promise<DiffStats>;
   /** Commits every change for the current attempt and returns its SHA; a repeat returns the same. */
   commitFix(task: FixTaskState, message: string): Promise<string>;
+  /**
+   * The current attempt's commit when it is the tip of `task.branch`, found by its trailer, else
+   * undefined. Read only: a step replayed after a crash uses it to find the commit it already made.
+   */
+  attemptCommit(task: FixTaskState): Promise<AttemptCommit | undefined>;
   /** Discards every uncommitted change on `task.branch`. */
   reset(task: FixTaskState): Promise<void>;
   /** Pushes `task.branch` (with a lease, as a retry replaces the last attempt); a no-op when done. */

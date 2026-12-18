@@ -8,7 +8,11 @@ import type {
   ChangedFileKind,
   DiffStats,
 } from '../../../src/domain/policies/fix-limits.ts';
-import type { PublishResult, Workspace } from '../../../src/domain/ports/workspace.ts';
+import type {
+  AttemptCommit,
+  PublishResult,
+  Workspace,
+} from '../../../src/domain/ports/workspace.ts';
 import { compareCodeUnits } from '../compare-code-units.ts';
 import { settle } from './settle.ts';
 
@@ -98,6 +102,20 @@ export class FakeWorkspace implements Workspace {
       const commit = this.addCommit(tip.sha, `${message}\n\n${trailer}`, new Map(this.tree));
       this.branches.set(task.branch, commit.sha);
       return commit.sha;
+    });
+  }
+
+  public attemptCommit(task: FixTaskState): Promise<AttemptCommit | undefined> {
+    return settle(() => {
+      const tip = this.branches.has(task.branch) ? this.tipOf(task.branch) : undefined;
+      if (tip === undefined || !hasTrailer(tip, attemptTrailer(task))) {
+        return undefined;
+      }
+      const before = this.commits.get(tip.parent ?? '')?.files ?? new Map<string, FakeFile>();
+      const changedFiles = [...new Set([...before.keys(), ...tip.files.keys()])]
+        .filter((path) => !sameFile(before.get(path), tip.files.get(path)))
+        .sort(compareCodeUnits);
+      return Object.freeze({ sha: tip.sha, changedFiles: Object.freeze(changedFiles) });
     });
   }
 
