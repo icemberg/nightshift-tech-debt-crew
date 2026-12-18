@@ -34,6 +34,8 @@ export const APP_SOURCE =
 export const APP_FIXED =
   'public class App {\n  private App() {}\n\n  static int twice(int x) {\n    return 2 * x;\n  }\n}\n';
 
+const DEFAULT_FILES: Readonly<Record<string, string>> = { [APP]: APP_SOURCE };
+
 export const RULES = ['java:S1118', 'java:S1481', 'java:S106'];
 
 export interface World {
@@ -50,7 +52,7 @@ export interface World {
   readonly random: () => number;
 }
 
-export function aWorld(files: Readonly<Record<string, string>> = { [APP]: APP_SOURCE }): World {
+export function aWorld(files = DEFAULT_FILES): World {
   const clock = new FixedClock();
   const workspace = new FakeWorkspace({ defaultBranch: 'main', files });
   return {
