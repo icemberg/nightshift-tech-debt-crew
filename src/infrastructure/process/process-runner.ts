@@ -30,6 +30,11 @@ export interface ProcessResult {
   readonly truncated: boolean;
 }
 
+/** What an adapter needs from ProcessRunner. */
+export interface CommandRunner {
+  run(request: ProcessRequest): Promise<ProcessResult>;
+}
+
 export interface ProcessRunnerOptions {
   /** The parent environment; childEnvironment decides what a child gets of it. */
   readonly env: Environment;
@@ -61,7 +66,7 @@ const GRACE_MS = 2_000;
  * (PROCESS_START_FAILED), cannot be killed (PROCESS_KILL_FAILED), or needs cmd.exe and has an
  * argument that is not safe there (UNSAFE_ARGUMENT, COMMAND_TOO_LONG).
  */
-export class ProcessRunner {
+export class ProcessRunner implements CommandRunner {
   readonly #env: Environment;
   readonly #maxOutputBytes: number;
 

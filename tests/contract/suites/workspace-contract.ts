@@ -4,7 +4,12 @@ import { PermanentError, ProtectedBranchError } from '../../../src/domain/errors
 import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { drive, taskIn } from '../../support/domain.ts';
-import { rejectionOf, subjectPerTest, type ContractSubject } from './contract.ts';
+import {
+  rejectionOf,
+  subjectPerTest,
+  type ContractOptions,
+  type ContractSubject,
+} from './contract.ts';
 
 export interface WorkspaceDriver {
   /** Writes a file in the working tree, as the fixer would. */
@@ -35,8 +40,9 @@ const SECOND: FixTaskState = drive(taskIn('FIXING'), ['fix_failed', 'retry', 'st
 export function workspaceContract(
   name: string,
   create: (setup: WorkspaceSetup) => Promise<ContractSubject<Workspace, WorkspaceDriver>>,
+  options: ContractOptions = {},
 ): void {
-  describe(`${name} meets the Workspace contract`, () => {
+  describe(`${name} meets the Workspace contract`, options, () => {
     const subject = subjectPerTest(() => create(WORKSPACE_SETUP));
 
     async function commitEdit(task: FixTaskState, content: string): Promise<string> {

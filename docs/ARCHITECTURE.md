@@ -372,7 +372,17 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
     environment; it does not stop a child from reading files the user's account can read.
   - **Timeout:** the whole process tree is killed (`taskkill /T` on Windows, the process group on
     Linux).
-- Agents cannot push to the default branch: `Workspace.push` refuses it.
+- Agents cannot push to the default branch: `Workspace.publish` refuses it.
+- The fixer can run git in the target repository, so `GitCliWorkspace` trusts nothing it finds there:
+  - It remembers the expected commit in memory. Before it reads or commits anything, it points HEAD,
+    the branch and a new index back at that commit, so a commit, a branch switch or a hidden-file
+    flag cannot hide a change.
+  - Git hooks and replacement objects are off. Only the tree that was checked can be committed
+    (`TREE_CHANGED`), and only that exact commit is pushed, with a lease.
+  - A remote branch holding a commit the crew did not make is never overwritten
+    (`REMOTE_BRANCH_MOVED`).
+  - The first branch of a run is refused when the clone holds uncommitted work of yours
+    (`WORKTREE_DIRTY`).
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).
 - The target's tests execute code the model changed, so they run in a sandbox: a throwaway
@@ -519,6 +529,8 @@ NightShiftError (code, message, cause, context)
   `domain/policies/backoff.ts`): 3 tries in all, each wait a random time up to 2 s × 2^(n−1),
   capped at 30 s (full jitter), waited through the `Clock`; after the last try the error is thrown
   on, and in a use case the task keeps its status.
+- **Git:** a timeout or a failed remote call is transient. A rejected login or push, a missing remote
+  and any local failure are permanent. Credentials in URLs are removed from the messages.
 - **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task

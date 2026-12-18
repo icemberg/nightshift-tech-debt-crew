@@ -7,12 +7,15 @@ import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-l
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
+import { gitWorkspace } from '../support/git-workspace.ts';
 import { makeTempDir, removeTree } from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
+import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
+import { workspaceContract } from './suites/workspace-contract.ts';
 
 // The real adapters against the same suites as the in-memory fakes (fakes.contract.test.ts).
 
@@ -34,6 +37,33 @@ describe('port contracts against the real adapters', () => {
     const port = new FileTaskLedger(join(folder.path, 'ledger.json'), new FixedClock());
     return Promise.resolve({ port, driver: undefined, cleanup: folder.cleanup });
   });
+
+  workspaceContract(
+    'GitCliWorkspace',
+    async ({ defaultBranch, files }) => {
+      const repo = await TempGitRepo.create({ defaultBranch, files });
+      return {
+        port: gitWorkspace(repo),
+        driver: {
+          writeFile: (path, content) => {
+            repo.writeFile(path, content);
+            return Promise.resolve();
+          },
+          deleteFile: (path) => {
+            repo.deleteFile(path);
+            return Promise.resolve();
+          },
+          commitCount: (branch) => repo.commitCount(`origin/${defaultBranch}..${branch}`),
+          remoteSha: (branch) => repo.originSha(branch),
+        },
+        cleanup: () => {
+          repo.cleanup();
+          return Promise.resolve();
+        },
+      };
+    },
+    { timeout: 60_000 },
+  );
 
   runLogContract('JsonlRunLog', (clock) => {
     const folder = tempFolder();

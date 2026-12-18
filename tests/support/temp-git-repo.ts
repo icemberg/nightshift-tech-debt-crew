@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { makeTempDir, removeTree, writeText } from './harness-fs.ts';
+import { makeTempDir, removeFile, removeTree, writeText } from './harness-fs.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -13,6 +13,13 @@ export const TEST_GIT_IDENTITY = {
   name: 'Night Shift Test',
   email: 'nightshift-test@example.invalid',
 } as const;
+
+const HOME_GIT_CONFIG = `[user]
+\tname = ${TEST_GIT_IDENTITY.name}
+\temail = ${TEST_GIT_IDENTITY.email}
+[core]
+\tautocrlf = false
+`;
 
 // A fixed date makes every commit SHA the same on every run.
 const COMMIT_DATE = '2026-01-01T22:00:00Z';
@@ -32,6 +39,11 @@ export class TempGitRepo {
   public readonly workDir: string;
   public readonly originDir: string;
   public readonly defaultBranch: string;
+  /**
+   * A home folder whose `.gitconfig` holds the test identity, for code under test that runs git
+   * through ProcessRunner, which drops the GIT_* variables.
+   */
+  public readonly homeDir: string;
   /** The environment every git call gets; pass it to anything that runs git in this repo. */
   public readonly env: Readonly<Record<string, string>>;
 
@@ -40,7 +52,8 @@ export class TempGitRepo {
     this.workDir = join(root, 'work');
     this.originDir = join(root, 'origin.git');
     this.defaultBranch = defaultBranch;
-    this.env = isolatedGitEnv(join(root, 'empty.gitconfig'));
+    this.homeDir = join(root, 'home');
+    this.env = isolatedGitEnv(join(root, 'empty.gitconfig'), this.homeDir);
   }
 
   public static async create(options: TempGitRepoOptions = {}): Promise<TempGitRepo> {
@@ -64,6 +77,21 @@ export class TempGitRepo {
     writeText(join(this.workDir, path), content);
   }
 
+  public deleteFile(path: string): void {
+    removeFile(join(this.workDir, path));
+  }
+
+  /** The commit a branch points at on origin, or undefined when origin has no such branch. */
+  public async originSha(branch: string): Promise<string | undefined> {
+    const format = '--format=%(objectname)';
+    const output = await this.gitIn(this.originDir, [
+      'for-each-ref',
+      format,
+      `refs/heads/${branch}`,
+    ]);
+    return output.trim() === '' ? undefined : output.trim();
+  }
+
   /** The branch names on origin. */
   public async originBranches(): Promise<readonly string[]> {
     const output = await this.gitIn(this.originDir, [
@@ -85,6 +113,7 @@ export class TempGitRepo {
 
   private async initialise(files: Readonly<Record<string, string>>): Promise<void> {
     writeText(join(this.root, 'empty.gitconfig'), '');
+    writeText(join(this.homeDir, '.gitconfig'), HOME_GIT_CONFIG);
     const branch = `--initial-branch=${this.defaultBranch}`;
     await this.gitIn(this.root, ['init', '--quiet', '--bare', branch, this.originDir]);
     await this.gitIn(this.root, ['init', '--quiet', branch, this.workDir]);
@@ -109,13 +138,20 @@ export class TempGitRepo {
   }
 }
 
-function isolatedGitEnv(globalConfig: string): Record<string, string> {
+const HOME_VARIABLES = new Set(['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'XDG_CONFIG_HOME']);
+
+function isolatedGitEnv(globalConfig: string, home: string): Record<string, string> {
   const inherited = Object.entries(process.env).filter(
     (entry): entry is [string, string] =>
-      entry[1] !== undefined && !entry[0].toUpperCase().startsWith('GIT_'),
+      entry[1] !== undefined &&
+      !entry[0].toUpperCase().startsWith('GIT_') &&
+      !HOME_VARIABLES.has(entry[0].toUpperCase()),
   );
   return {
     ...Object.fromEntries(inherited),
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: globalConfig,
     GIT_AUTHOR_NAME: TEST_GIT_IDENTITY.name,

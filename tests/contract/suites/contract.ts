@@ -7,6 +7,14 @@ export interface ContractSubject<Port, Driver = undefined> {
   readonly cleanup?: (() => Promise<void>) | undefined;
 }
 
+export interface ContractOptions {
+  /** For an adapter that starts real processes, which are slow on Windows. */
+  readonly timeout?: number;
+}
+
+// Long enough to start a real git repository on a busy Windows machine.
+const HOOK_TIMEOUT_MS = 60_000;
+
 /** Creates a fresh subject before every test and cleans it up after; returns its accessor. */
 export function subjectPerTest<Port, Driver>(
   create: () => Promise<ContractSubject<Port, Driver>>,
@@ -14,11 +22,11 @@ export function subjectPerTest<Port, Driver>(
   let current: ContractSubject<Port, Driver> | undefined;
   beforeEach(async () => {
     current = await create();
-  });
+  }, HOOK_TIMEOUT_MS);
   afterEach(async () => {
     await current?.cleanup?.();
     current = undefined;
-  });
+  }, HOOK_TIMEOUT_MS);
   return () => {
     if (current === undefined) {
       throw new Error('The contract subject exists only inside a test');

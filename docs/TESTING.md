@@ -70,7 +70,7 @@ Built once, shared by every suite:
 | `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call to a JSON file |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
 | `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, so agent runs are deterministic and free |
-| `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub |
+| `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub; its home folder has its own git config, as `ProcessRunner` drops `GIT_*` variables |
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
 | `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens, names and keys stripped; the failed gate is edited by hand until a real one exists) |
 | `fixtures/injections/*` | the prompt-injection corpus (§5.8) |
