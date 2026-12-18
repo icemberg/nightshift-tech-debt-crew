@@ -88,6 +88,22 @@ runs the port's contract suite against the real adapter (§5.5).
 > parsing, each error and exit-code path and timeouts, run the port contract suite against it, and
 > add red-team cases for any outside text this adapter passes on.
 
+## Step 4b: Sandboxed test runner
+
+The target's tests run code the model changed. Run locally, that code could read anything the
+user's account can read (including stored `gh` and Tirion sign-ins).
+
+> Add DockerMavenTestRunner, a second TestRunner adapter (Strategy pattern) selected by
+> TEST_SANDBOX=docker|local (default docker). It runs `mvn -o --batch-mode test` in a throwaway
+> container: `--network none`, `--read-only` root with a tmpfs for /tmp, the repo bind-mounted,
+> a dedicated Maven repository volume, `--cap-drop ALL`, `--security-opt no-new-privileges`,
+> CPU/memory/pids limits, non-root user, and a pinned image digest. A `prefetch` step (run by
+> `doctor`/before the shift, with network) fills the Maven volume via
+> `mvn dependency:go-offline`. Tests: argument building, every flag above present, offline
+> failure surfaces as FAILED with a clear message, and a security test that the container
+> cannot reach the network or the host home folder. Keep MavenTestRunner as the `local`
+> strategy, with a loud warning at start-up when it is chosen.
+
 ## Step 5: Composition root and CLI
 
 > Implement src/bootstrap/container.ts and src/bootstrap/main.ts with `doctor`,

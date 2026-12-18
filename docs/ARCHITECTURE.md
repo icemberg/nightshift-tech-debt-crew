@@ -375,6 +375,10 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 - Agents cannot push to the default branch: `Workspace.push` refuses it.
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).
+- The target's tests execute code the model changed, so they run in a sandbox: a throwaway
+  Docker container with no network, a read-only root, all capabilities dropped and only the
+  repository mounted (`TEST_SANDBOX=docker`, BUILD_PLAN Step 4b). Running them directly on the
+  host (`TEST_SANDBOX=local`) is allowed only with a start-up warning.
 - Prompt injection is covered in §17.
 
 ---
