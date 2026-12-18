@@ -81,7 +81,8 @@ runs the port's contract suite against the real adapter (§5.5).
    responses into `tests/support/fixtures/sonar/` here.
 4. `GitCliWorkspace` (refuses the default branch in every spelling) and `GhCliPullRequestHost`.
 5. `MavenTestRunner`.
-6. `TirionCliCodeFixer` (ARCHITECTURE.md §8.1), with a recorded result-json contract.
+6. `TirionCliCodeFixer` (ARCHITECTURE.md §8.1), with a recorded result-json contract. Its model comes
+   from `FIXER_TIRION_MODEL` and `FIXER_TIRION_PROFILE` (passed as `TIRION_BUILD_PROVIDER_PROFILE`).
 
 > Implement adapter N from docs/BUILD_PLAN.md Step 4 following ARCHITECTURE.md, AGENTS.md and
 > TESTING.md. Use ProcessRunner/HttpClient only. Add integration tests for argument building,

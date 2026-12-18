@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { TransientError } from '../../../src/domain/errors.ts';
 import type { CodeFixer, FixOutcome } from '../../../src/domain/ports/code-fixer.ts';
 import { taskIn } from '../../support/domain.ts';
-import { rejectionOf, subjectPerTest, type ContractSubject } from './contract.ts';
+import {
+  rejectionOf,
+  subjectPerTest,
+  type ContractOptions,
+  type ContractSubject,
+} from './contract.ts';
 
 export interface CodeFixerDriver {
   /** The next run ends with this outcome. */
@@ -21,8 +26,9 @@ const FEEDBACK = 'AppTest.creates failed: expected 2 but was 1.';
 export function codeFixerContract(
   name: string,
   create: () => Promise<ContractSubject<CodeFixer, CodeFixerDriver>>,
+  options: ContractOptions = {},
 ): void {
-  describe(`${name} meets the CodeFixer contract`, () => {
+  describe(`${name} meets the CodeFixer contract`, options, () => {
     const subject = subjectPerTest(create);
 
     it.each(['COMPLETED', 'FAILED', 'TIMED_OUT', 'REFUSED'] as const)(

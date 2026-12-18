@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "outcome": { "status": "failed" },
+  "exit_code": 1,
+  "exit_classification": "failure",
+  "tools": { "calls": 0, "successes": 0, "errors": 0, "denials": 0 },
+  "permissions": { "mode": "fail-on-ask", "auto_approved": 0, "denied": 0 },
+  "usage": {},
+  "model_steps": 0,
+  "sandbox_degraded": false,
+  "approval_bypass": false,
+  "error": "cli: Build Provider profile \"claude_code\" is not defined in the admitted settings; select an exact [provider_profiles.<name>] record or omit the override to inherit the configured route. The built-in \"claude_code\" profile has no record here: add [provider_profiles.claude_code] (setup or Config writes one), or select it for one launch with TIRION_BUILD_PROVIDER_PROFILE=claude_code"
+}

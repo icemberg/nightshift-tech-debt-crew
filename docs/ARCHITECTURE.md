@@ -242,18 +242,43 @@ back to Fixer (`maxHandoffs`).
 `TirionCliCodeFixer` runs Tirion headless through `ProcessRunner` (never a shell string):
 
 ```
-tirion --cd <targetRepo> --mode build --prompt @<brief-file>
+tirion --cd <targetRepo> --mode build --access workspace
+       --prompt @<temp file> --prompt-permission-mode fail-on-ask
        --format result-json --timeout <TIRION_TIMEOUT_SECONDS>
-       --max-model-requests <N> --prompt-permission-mode fail-on-ask
+       --max-model-requests <TIRION_MAX_MODEL_REQUESTS>
+       [--build-base-model <FIXER_TIRION_MODEL>]
+       --deny-tool mcp_* --deny-tool web* --deny-tool browser_* --deny-tool computer_*
+       --no-subagents --no-memory-auto-save
 ```
 
-It maps exit codes to outcomes: `0` completed, `1` failed, `75` transient (retry safe),
-`143`/`130` cancelled or timed out.
+`FIXER_TIRION_PROFILE` goes in the variable `TIRION_BUILD_PROVIDER_PROFILE`, because the flag for it
+refuses a built-in profile that has no saved record. `ProcessRunner` waits 60 s longer than
+`--timeout`, so Tirion can finish and report its cost.
+
+**Prompt.** The fixed instructions (`src/agents/prompts/tirion-fix.md`) come first. The issue, the
+brief and any feedback follow, each in its own labelled block (§17). The file is removed after the run.
+
+**Outcomes.** The result JSON is checked with zod before any field is used.
+
+| Result | Becomes |
+|---|---|
+| exit 0 | `COMPLETED` |
+| `stop_reason: refusal`, or exit 0 with an empty answer | `REFUSED` (goes to a human, no retry) |
+| exit 1 after the run started | `FAILED`, with the reason |
+| exit 1 before it started, exit 2 or 3 | `PermanentError` `TIRION_NOT_STARTED` |
+| exit 75 | `TransientError` (retry safe) |
+| exit 130 or 143, or our own timeout | `TIMED_OUT` |
+| exit 0 or 1 with an unreadable result | `PermanentError` `INVALID_RESPONSE` |
+
+**Spend.** Every run logs `spend.recorded` before its outcome is returned, with the id
+`<issue key>/<attempt>/<session id>`, so two paid runs of one attempt both count. The amount is Tirion's
+full API-price estimate, including what a subscription covers. `spend.unknown` warns of a run that may
+have cost more than was recorded, such as one that had to be killed: `MAX_RUN_USD` cannot see that part.
 
 **SonarQube in the loop.** Vortex (Tirion's built-in SonarQube check) needs a paid Sonar
 subscription; our organization is on the Free plan, so the design does not depend on it:
-- Tirion is connected to the **SonarQube MCP server** (included in the Free plan), so it can read
-  the issue and rule details while it fixes.
+- Tirion gets the issue's details in its prompt. It cannot reach SonarQube itself: MCP and web tools
+  are off during a fix, since each call would ask for approval and `fail-on-ask` would end the run.
 - The **Verifier enforces SonarQube in code**: every fix goes through a pull request, SonarQube
   analyses it, and nothing is marked ready (or merged) until the PR's quality gate passes.
 - If Vortex becomes available, turning it on adds an extra check inside Tirion; nothing else
@@ -288,7 +313,7 @@ On restart:
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
-  (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `report.published`,
+  (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
 - `runs/<date>/omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
 - `runs/<date>/morning-report.html` + `.md`: the report.
@@ -317,6 +342,8 @@ All settings come from environment variables, validated once at start-up by a zo
 - **Schedule:** `SHIFT_END_TIME`, `SCOUT_INTERVAL_MINUTES`
 - **Behaviour:** `AUTO_MERGE` (default `false`)
 - **Report:** `DISCORD_WEBHOOK_URL` (optional)
+- **Tirion:** `FIXER_TIRION_PROFILE`, `FIXER_TIRION_MODEL` (both optional; empty means the Build model
+  saved in Tirion; a profile needs a model)
 - **Omega:** `SCOUT_MODEL`, `FIXER_MODEL`, `VERIFIER_MODEL`, `REPORTER_MODEL` (`vendor:model`),
   `OMEGA_STORE_KEY`
 
@@ -358,7 +385,7 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 
 ## 14. Security
 
-- Tirion runs with Workspace access and `fail-on-ask`; no network beyond what the build needs.
+- Tirion runs with Workspace access and `fail-on-ask`, without MCP, web, browser and computer tools.
 - Child processes get an explicit argument array and an allow-listed environment (`ProcessRunner`):
   - **Program lookup:** only in the absolute folders of `PATH`, never in the working folder, so a
     `gh.exe` planted in the target repository cannot run.

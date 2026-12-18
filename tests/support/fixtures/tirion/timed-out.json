@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "session_id": "sess_edited_timeout",
+  "outcome": { "status": "cancelled" },
+  "exit_code": 143,
+  "exit_classification": "cancelled",
+  "turn_ids": ["turn-1"],
+  "final_text": "I have read the file and",
+  "tools": { "calls": 1, "successes": 1, "errors": 0, "denials": 0 },
+  "permissions": { "mode": "fail-on-ask", "auto_approved": 0, "denied": 0 },
+  "usage": {
+    "turn": { "estimated_usd_micros": 3303, "subscription_covered_usd_micros": 3303 },
+    "session_incomplete": { "reason": "last_turn_settlement_incomplete" }
+  },
+  "provider": "claude_code",
+  "configured_model": "claude-haiku-5-5",
+  "effective_model": "claude-haiku-5-5",
+  "model_steps": 2,
+  "sandbox_degraded": false,
+  "approval_bypass": false
+}

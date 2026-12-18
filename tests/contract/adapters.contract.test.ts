@@ -17,10 +17,13 @@ import {
 } from '../support/bin/fake-github.ts';
 import { runnerWith } from '../support/fake-tools.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
+import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { gitWorkspace } from '../support/git-workspace.ts';
 import { makeTempDir, removeTree } from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
+import { tirionFixer, tirionResult } from '../support/tirion.ts';
+import { codeFixerContract } from './suites/code-fixer-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
@@ -130,6 +133,40 @@ describe('port contracts against the real adapters', () => {
             fakes.setScenario('mvn', { rules: [{ args: [], exitCode, stdout: output }] });
             return Promise.resolve();
           },
+        },
+        cleanup: () => {
+          fakes.cleanup();
+          return Promise.resolve();
+        },
+      });
+    },
+    { timeout: 60_000 },
+  );
+
+  codeFixerContract(
+    'TirionCliCodeFixer',
+    () => {
+      const fakes = installFakeBinaries();
+      const next = (exitCode: number, stdout: string): Promise<void> => {
+        fakes.setScenario('tirion', { rules: [{ args: [], exitCode, stdout }] });
+        return Promise.resolve();
+      };
+      const failures = new Map([
+        ['FAILED', 1],
+        ['TIMED_OUT', 143],
+      ]);
+      return Promise.resolve({
+        port: tirionFixer(runnerWith(fakes), new InMemoryRunLog(new FixedClock()), {
+          repoPath: fakes.dir,
+        }),
+        driver: {
+          willReturn: ({ status, summary }) => {
+            const stopReason = status === 'REFUSED' ? 'refusal' : 'end_turn';
+            const result = tirionResult({ final_text: summary, stop_reason: stopReason });
+            return next(failures.get(status) ?? 0, result);
+          },
+          willFailTransiently: () => next(75, ''),
+          promptsSeen: () => Promise.resolve(fakes.calls().map((call) => call.input ?? '')),
         },
         cleanup: () => {
           fakes.cleanup();

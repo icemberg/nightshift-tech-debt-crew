@@ -12,6 +12,8 @@ import { MIN_UNTRUSTED_TEXT_CHARS } from '../domain/policies/untrusted-text.ts';
 const WHOLE_NUMBER = /^\d+$/;
 const MODEL_ID = /^[\w.-]+:\S+$/;
 const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/;
+// Passed to Tirion as a command line value, so it must not look like a flag.
+const TIRION_NAME = /^\w[\w.:/@-]*$/;
 const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const POSITIVE = z.number().positive('must be greater than 0');
@@ -59,11 +61,15 @@ function modelId() {
   return text().regex(MODEL_ID, 'must be vendor:model');
 }
 
+function tirionName() {
+  return text().regex(TIRION_NAME, 'must be a plain name, such as claude_code');
+}
+
 function isHttpsUrl(value: string): boolean {
   return URL.canParse(value) && new URL(value).protocol === 'https:';
 }
 
-const ConfigSchema = z.object({
+const SettingsSchema = z.object({
   TARGET_REPO_PATH: text().refine(isAbsolute, 'must be an absolute path'),
   TARGET_REPO_SLUG: text().regex(REPO_SLUG, 'must be owner/repo'),
   TARGET_DEFAULT_BRANCH: text().default('main'),
@@ -93,7 +99,15 @@ const ConfigSchema = z.object({
   VERIFIER_MODEL: modelId(),
   REPORTER_MODEL: modelId(),
   OMEGA_STORE_KEY: text(),
+  FIXER_TIRION_PROFILE: tirionName().optional(),
+  FIXER_TIRION_MODEL: tirionName().optional(),
 });
+
+// Another provider does not know the model saved in Tirion, so a profile alone would fail every fix.
+const ConfigSchema = SettingsSchema.refine(
+  (config) => config.FIXER_TIRION_PROFILE === undefined || config.FIXER_TIRION_MODEL !== undefined,
+  { path: ['FIXER_TIRION_MODEL'], error: 'is required when FIXER_TIRION_PROFILE is set' },
+);
 
 type ParsedConfig = z.output<typeof ConfigSchema>;
 
@@ -111,7 +125,7 @@ export type Config = {
 
 /** Every environment variable the crew reads, in .env.example order. */
 export const CONFIG_KEYS: readonly ConfigKey[] = Object.freeze(
-  Object.keys(ConfigSchema.shape) as ConfigKey[],
+  Object.keys(SettingsSchema.shape) as ConfigKey[],
 );
 
 /** Variables whose values must never appear in a log, prompt, report or error. */

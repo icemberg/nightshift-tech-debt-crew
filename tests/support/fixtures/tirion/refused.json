@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "session_id": "sess_edited_refusal",
+  "outcome": { "status": "completed" },
+  "exit_code": 0,
+  "exit_classification": "success",
+  "turn_ids": ["turn-1"],
+  "final_text": "I can't help with this request.",
+  "stop_reason": "refusal",
+  "tools": { "calls": 0, "successes": 0, "errors": 0, "denials": 0 },
+  "permissions": { "mode": "fail-on-ask", "auto_approved": 0, "denied": 0 },
+  "usage": {
+    "turn": { "estimated_usd_micros": 3060, "subscription_covered_usd_micros": 3060 },
+    "session": { "estimated_usd_micros": 3060, "subscription_covered_usd_micros": 3060 }
+  },
+  "provider": "claude_code",
+  "configured_model": "claude-haiku-5-5",
+  "effective_model": "claude-haiku-5-5",
+  "model_steps": 1,
+  "sandbox_degraded": false,
+  "approval_bypass": false
+}

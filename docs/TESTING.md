@@ -73,6 +73,7 @@ Built once, shared by every suite:
 | `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub; its home folder has its own git config, as `ProcessRunner` drops `GIT_*` variables |
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
 | `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens, names and keys stripped; the failed gate is edited by hand until a real one exists) |
+| `fixtures/tirion/*.json` | result-json of two real Tirion runs, ids replaced; the refusal and the timeout are edited by hand until real ones exist |
 | `fixtures/injections/*` | the prompt-injection corpus (§5.8) |
 | `CanarySecrets` | sets fake secrets with unique markers and scans every output for them |
 

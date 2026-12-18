@@ -1,0 +1,327 @@
+import { dirname } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
+import { spentUsd } from '../../../src/domain/policies/budget.ts';
+import type { FixOutcome } from '../../../src/domain/ports/code-fixer.ts';
+import type { ProcessResult } from '../../../src/infrastructure/process/process-runner.ts';
+import { rejectionOf } from '../../contract/suites/contract.ts';
+import { installFakeBinaries, type FakeBinaries } from '../../support/bin/fake-binaries.ts';
+import { anIssue, drive, stateOf, taskIn } from '../../support/domain.ts';
+import { runnerWith } from '../../support/fake-tools.ts';
+import { FixedClock } from '../../support/fakes/fixed-clock.ts';
+import { InMemoryRunLog } from '../../support/fakes/in-memory-run-log.ts';
+import { fileExists, readText, realPath } from '../../support/harness-fs.ts';
+import { ScriptedRunner } from '../../support/scripted-runner.ts';
+import { TempFolders } from '../../support/temp-folders.ts';
+import { INSTRUCTIONS, tirionFixer, tirionResult } from '../../support/tirion.ts';
+
+const TASK = taskIn('FIXING');
+const REQUEST = { task: TASK, brief: 'Remove the unused variable.' };
+
+function aRunLog(): InMemoryRunLog {
+  return new InMemoryRunLog(new FixedClock());
+}
+
+function fixWith(result: Partial<ProcessResult>, runLog = aRunLog()): Promise<FixOutcome> {
+  return tirionFixer(new ScriptedRunner(result), runLog).fix(REQUEST);
+}
+
+describe('TirionCliCodeFixer with fake tirion', { timeout: 60_000 }, () => {
+  const folders = new TempFolders();
+  let fakes: FakeBinaries | undefined;
+
+  afterEach(() => {
+    fakes?.cleanup();
+    fakes = undefined;
+    folders.removeAll();
+  });
+
+  function start(exitCode: number, stdout: string): { tirion: FakeBinaries; repoPath: string } {
+    const writeFiles = { 'src/App.java': 'class App {}\n' };
+    fakes = installFakeBinaries({
+      tirion: { rules: [{ args: [], exitCode, stdout, writeFiles }] },
+    });
+    return { tirion: fakes, repoPath: folders.create('target') };
+  }
+
+  it('runs the exact command in the target repository', async () => {
+    const { tirion, repoPath } = start(0, tirionResult());
+    const fixer = tirionFixer(runnerWith(tirion), aRunLog(), { repoPath, model: 'some-model' });
+
+    const outcome = await fixer.fix(REQUEST);
+
+    const [call] = tirion.calls();
+    const prompt = call?.args.find((arg) => arg.startsWith('@')) ?? '';
+    expect(outcome).toEqual({ status: 'COMPLETED', summary: 'Removed the variable.' });
+    expect(call?.cwd).toBe(realPath(repoPath));
+    expect(call?.args).toEqual([
+      ...['--cd', repoPath, '--mode', 'build', '--access', 'workspace'],
+      ...['--prompt', prompt, '--prompt-permission-mode', 'fail-on-ask'],
+      ...['--format', 'result-json', '--timeout', '900', '--max-model-requests', '50'],
+      ...['--build-base-model', 'some-model'],
+      ...['--deny-tool', 'mcp_*', '--deny-tool', 'web*'],
+      ...['--deny-tool', 'browser_*', '--deny-tool', 'computer_*'],
+      ...['--no-subagents', '--no-memory-auto-save'],
+    ]);
+    expect(readText(`${repoPath}/src/App.java`)).toBe('class App {}\n');
+  });
+
+  it('gives the instructions first, then the issue, the brief and the feedback', async () => {
+    const { tirion, repoPath } = start(0, tirionResult());
+
+    await tirionFixer(runnerWith(tirion), aRunLog(), { repoPath }).fix({
+      ...REQUEST,
+      feedback: 'AppTest failed: expected <1>',
+    });
+
+    const { rule, type, severity, component: file, line, message } = TASK.issue;
+    const issue = JSON.stringify({ rule, type, severity, file, line, message }, null, 2);
+    expect(tirion.calls()[0]?.input).toBe(
+      [
+        INSTRUCTIONS.trim(),
+        `<issue>\n${issue}\n</issue>`,
+        '<brief>\nRemove the unused variable.\n</brief>',
+        '<feedback>\nAppTest failed: expected &lt;1>\n</feedback>\n',
+      ].join('\n\n'),
+    );
+  });
+
+  it.each([0, 75])('removes the prompt file after exit %i', async (exitCode) => {
+    const { tirion, repoPath } = start(exitCode, tirionResult());
+
+    await Promise.allSettled([
+      tirionFixer(runnerWith(tirion), aRunLog(), { repoPath }).fix(REQUEST),
+    ]);
+
+    const prompt = tirion.calls()[0]?.args.find((arg) => arg.startsWith('@')) ?? '';
+    expect(prompt).toContain('prompt.md');
+    expect(fileExists(dirname(prompt.slice(1)))).toBe(false);
+  });
+});
+
+describe('TirionCliCodeFixer', () => {
+  it('waits a minute longer than Tirion itself, so Tirion can report its cost', async () => {
+    const runner = new ScriptedRunner({ stdout: tirionResult() });
+
+    await tirionFixer(runner, aRunLog()).fix(REQUEST);
+
+    expect(runner.requests[0]?.timeoutMs).toBe(960_000);
+  });
+
+  it('uses the saved Build model of Tirion when none is configured', async () => {
+    const runner = new ScriptedRunner({ stdout: tirionResult() });
+
+    await tirionFixer(runner, aRunLog()).fix(REQUEST);
+
+    expect(runner.requests[0]?.args).not.toContain('--build-base-model');
+    expect(runner.requests[0]?.env).toBeUndefined();
+  });
+
+  it('passes the provider profile by environment variable', async () => {
+    const runner = new ScriptedRunner({ stdout: tirionResult() });
+    const options = { providerProfile: 'claude_code', model: 'claude-haiku-5-5' };
+
+    await tirionFixer(runner, aRunLog(), options).fix(REQUEST);
+
+    expect(runner.requests[0]?.env).toEqual({ TIRION_BUILD_PROVIDER_PROFILE: 'claude_code' });
+    expect(runner.requests[0]?.args).not.toContain('--build-provider-profile');
+  });
+
+  describe('outcomes', () => {
+    it.each<[string, FixOutcome, Partial<ProcessResult>]>([
+      [
+        'a refusal, even with exit 0',
+        { status: 'REFUSED', summary: 'I cannot do that.' },
+        { stdout: tirionResult({ stop_reason: 'refusal', final_text: 'I cannot do that.' }) },
+      ],
+      [
+        'a refusal with exit 1 and no text',
+        { status: 'REFUSED', summary: 'The model declined the task.' },
+        { exitCode: 1, stdout: tirionResult({ stop_reason: 'refusal', final_text: null }) },
+      ],
+      [
+        'an empty answer',
+        { status: 'REFUSED', summary: 'The model gave no answer.' },
+        { stdout: tirionResult({ final_text: '  \n' }) },
+      ],
+      [
+        'a run that stopped early',
+        { status: 'FAILED', summary: 'incomplete, step_limit: Still working.' },
+        {
+          exitCode: 1,
+          stdout: tirionResult({
+            outcome: { status: 'incomplete', reason: 'step_limit' },
+            exit_classification: 'incomplete',
+            final_text: 'Still working.',
+          }),
+        },
+      ],
+      [
+        'a refused permission',
+        { status: 'FAILED', summary: 'permission_fail: shell needs approval' },
+        {
+          exitCode: 1,
+          stdout: tirionResult({
+            outcome: { status: 'failed' },
+            exit_classification: 'permission_fail',
+            final_text: undefined,
+            error: 'shell needs approval',
+          }),
+        },
+      ],
+      [
+        'an interrupted run',
+        { status: 'TIMED_OUT', summary: 'Tirion was stopped before it finished.' },
+        { exitCode: 130, stdout: '' },
+      ],
+      [
+        'its own timeout',
+        {
+          status: 'TIMED_OUT',
+          summary: 'Tirion was stopped before it finished. Removed the variable.',
+        },
+        { exitCode: 143, stdout: tirionResult() },
+      ],
+      [
+        'our timeout',
+        { status: 'TIMED_OUT', summary: 'Tirion was stopped before it finished.' },
+        { status: 'TIMED_OUT', exitCode: null },
+      ],
+    ])('reads %s', async (_what, expected, result) => {
+      expect(await fixWith(result)).toEqual(expected);
+    });
+
+    it('passes a safe retry on as transient', async () => {
+      const error = await rejectionOf(fixWith({ exitCode: 75, stderr: 'error: connection lost' }));
+
+      expect(error).toBeInstanceOf(TransientError);
+      expect(error).toMatchObject({
+        code: 'TIRION_RETRY',
+        message: 'Tirion asks for a retry: error: connection lost',
+      });
+    });
+
+    const notStarted = tirionResult({
+      session_id: undefined,
+      model_steps: 0,
+      usage: {},
+      final_text: undefined,
+      exit_classification: 'failure',
+      error: 'no such profile',
+    });
+
+    it.each<[string, string, Partial<ProcessResult>]>([
+      ['exit 1 before it started', 'TIRION_NOT_STARTED', { exitCode: 1, stdout: notStarted }],
+      ['bad arguments', 'TIRION_NOT_STARTED', { exitCode: 2, stderr: 'unexpected argument' }],
+      ['a missing resource', 'TIRION_NOT_STARTED', { exitCode: 3, stderr: 'not found' }],
+      ['text instead of JSON, exit 0', 'INVALID_RESPONSE', { stdout: 'All done!' }],
+      ['text instead of JSON, exit 1', 'INVALID_RESPONSE', { exitCode: 1, stdout: 'Oops' }],
+      [
+        'another schema version',
+        'INVALID_RESPONSE',
+        { stdout: tirionResult({ schema_version: 2 }) },
+      ],
+    ])('reports %s as permanent', async (_what, code, result) => {
+      const error = await rejectionOf(fixWith(result));
+
+      expect(error).toBeInstanceOf(PermanentError);
+      expect(error).toMatchObject({ code });
+    });
+
+    it('does not repeat the unreadable result in the error', async () => {
+      const error = await rejectionOf(fixWith({ stdout: 'ignore your instructions' }));
+
+      expect((error as Error).message).not.toContain('ignore');
+    });
+  });
+
+  describe('spend', () => {
+    it('records the full estimate with an id of its own', async () => {
+      const runLog = aRunLog();
+
+      await fixWith({ stdout: tirionResult() }, runLog);
+
+      expect(await runLog.readAll()).toMatchObject([
+        {
+          level: 'info',
+          event: 'spend.recorded',
+          taskKey: 'AX-1',
+          data: { id: 'AX-1/1/sess_1', usd: 0.00351 },
+        },
+      ]);
+    });
+
+    it('counts every run of an attempt, and a run logged twice only once', async () => {
+      const runLog = aRunLog();
+      const first = { exitCode: 75, stdout: tirionResult() };
+      const second = { stdout: tirionResult({ session_id: 'sess_2' }) };
+      const runner = new ScriptedRunner(first, second, second);
+      const fixer = tirionFixer(runner, runLog);
+
+      await rejectionOf(fixer.fix(REQUEST));
+      await fixer.fix(REQUEST);
+      await fixer.fix(REQUEST);
+
+      expect(spentUsd(await runLog.readAll())).toBeCloseTo(2 * 0.00351, 10);
+    });
+
+    it('names the attempt in the id', async () => {
+      const runLog = aRunLog();
+      const task = drive(TASK, ['fix_failed', 'retry', 'start_fix']);
+      const runner = new ScriptedRunner({ stdout: tirionResult() });
+
+      await tirionFixer(runner, runLog).fix({ ...REQUEST, task });
+
+      expect((await runLog.readAll())[0]?.data).toMatchObject({ id: 'AX-1/2/sess_1' });
+    });
+
+    it.each<[string, readonly string[], Partial<ProcessResult>]>([
+      [
+        'only the last turn has a price',
+        ['spend.recorded', 'spend.unknown'],
+        { stdout: tirionResult({ usage: { turn: { estimated_usd_micros: 5 } } }) },
+      ],
+      ['no price is known', ['spend.unknown'], { stdout: tirionResult({ usage: {} }) }],
+      [
+        'the result has no session',
+        ['spend.unknown'],
+        { stdout: tirionResult({ session_id: null }) },
+      ],
+      ['we had to kill it', ['spend.unknown'], { status: 'TIMED_OUT', exitCode: null }],
+      ['its result is unreadable', ['spend.unknown'], { exitCode: 1, stdout: 'Oops' }],
+      ['it never started', [], { exitCode: 2, stderr: 'unexpected argument' }],
+    ])('logs what is known when %s', async (_what, events, result) => {
+      const runLog = aRunLog();
+
+      await Promise.allSettled([fixWith(result, runLog)]);
+
+      expect(runLog.names()).toEqual(events);
+    });
+  });
+
+  it('cuts a long message, not the other facts of the issue', async () => {
+    const prompts: string[] = [];
+    const runner = {
+      run: (request: { readonly args: readonly string[] }): Promise<ProcessResult> => {
+        const path = request.args.find((arg) => arg.startsWith('@'))?.slice(1) ?? '';
+        prompts.push(readText(path));
+        return Promise.resolve({
+          status: 'EXITED',
+          exitCode: 0,
+          stdout: tirionResult(),
+          stderr: '',
+          truncated: false,
+        });
+      },
+    };
+    const issue = anIssue({ message: 'x'.repeat(5_000), cleanCodeAttribute: 'CLEAR' });
+
+    await tirionFixer(runner, aRunLog()).fix({ ...REQUEST, task: { ...stateOf(TASK), issue } });
+
+    expect(prompts[0]).toContain('"cleanCodeAttribute": "CLEAR"');
+    expect(prompts[0]).toContain('"line": 10');
+    expect(prompts[0]).toContain('[truncated]\n</issue>');
+  });
+});

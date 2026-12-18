@@ -65,6 +65,20 @@ describe('loadConfig', () => {
     });
   });
 
+  it.each([
+    ['neither', {}],
+    ['a model alone', { FIXER_TIRION_MODEL: 'claude-haiku-5-5' }],
+    ['both', { FIXER_TIRION_PROFILE: 'claude_code', FIXER_TIRION_MODEL: 'vendor/model:1.5' }],
+  ])('takes %s of the Tirion settings', (_what, env) => {
+    const { FIXER_TIRION_PROFILE, FIXER_TIRION_MODEL } = loadConfig(validConfigEnv(env));
+
+    expect({ FIXER_TIRION_PROFILE, FIXER_TIRION_MODEL }).toEqual({
+      FIXER_TIRION_PROFILE: undefined,
+      FIXER_TIRION_MODEL: undefined,
+      ...env,
+    });
+  });
+
   it('reads AUTO_MERGE=false as false', () => {
     expect(loadConfig(validConfigEnv({ AUTO_MERGE: 'false' })).AUTO_MERGE).toBe(false);
   });
@@ -178,6 +192,26 @@ describe('loadConfig with invalid settings', () => {
       'FIXER_MODEL: must be vendor:model',
     );
   });
+
+  it('refuses a Tirion provider profile without a model', () => {
+    const error = configErrorFor(validConfigEnv({ FIXER_TIRION_PROFILE: 'claude_code' }));
+
+    expect(error.message).toContain(
+      'FIXER_TIRION_MODEL: is required when FIXER_TIRION_PROFILE is set',
+    );
+    expect(error.context).toEqual({ variables: ['FIXER_TIRION_MODEL'] });
+  });
+
+  it.each(['--access', '-x', 'two words', 'a;b', '%PATH%'])(
+    'rejects %j as a name for Tirion',
+    (value) => {
+      const env = { FIXER_TIRION_PROFILE: value, FIXER_TIRION_MODEL: value };
+
+      expect(configErrorFor(validConfigEnv(env)).context).toEqual({
+        variables: ['FIXER_TIRION_PROFILE', 'FIXER_TIRION_MODEL'],
+      });
+    },
+  );
 
   it.each(['http://discord.example/hook', 'not a url'])('rejects %j as the webhook', (value) => {
     expect(configErrorFor(validConfigEnv({ DISCORD_WEBHOOK_URL: value })).message).toContain(
