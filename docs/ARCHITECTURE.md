@@ -277,7 +277,13 @@ On restart:
 - `runs/<date>/omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
 - `runs/<date>/morning-report.html` + `.md`: the report.
 
-Secrets (tokens, webhook URLs) are never written to any log.
+Secrets (tokens, webhook URLs) are never written to any log. `JsonlRunLog` redacts every string before
+it is written: the exact secrets it is given (also URL-encoded, JSON-escaped or in base64), known token
+shapes, and any text under a name such as `token` or `authorization`.
+
+A crash can leave an unfinished last line. Reading skips it, and the next append removes it and logs
+`log.repaired` (or completes it, when only its line break is missing). Any other bad line stops the
+shift with `RUN_LOG_CORRUPT`, because the night's spend is counted from this log.
 
 ## 11. Configuration
 
