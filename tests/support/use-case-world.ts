@@ -1,11 +1,15 @@
 import type { SonarIssue } from '../../src/domain/model/sonar-issue.ts';
 import { safeIssuePolicy } from '../../src/domain/policies/issue-specification.ts';
 import { SPEND_EVENT } from '../../src/domain/policies/budget.ts';
+import { FixLimits } from '../../src/domain/policies/fix-limits.ts';
+import { NoGamingPolicy } from '../../src/domain/policies/no-gaming-policy.ts';
+import { FixTask } from '../../src/domain/model/fix-task.ts';
+import { FixIssue, type FixIssueOptions } from '../../src/application/use-cases/fix-issue.ts';
 import {
   ScoutIssues,
   type ScoutIssuesOptions,
 } from '../../src/application/use-cases/scout-issues.ts';
-import { anIssue } from './domain.ts';
+import { NOW, anIssue } from './domain.ts';
 import { FakeCodeFixer } from './fakes/fake-code-fixer.ts';
 import { FakeIssueSource } from './fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from './fakes/fake-pull-request-host.ts';
@@ -79,6 +83,24 @@ export const SCOUT_DEFAULTS: ScoutIssuesOptions = {
 
 export function scoutIssues(world: World, options: Partial<ScoutIssuesOptions> = {}): ScoutIssues {
   return new ScoutIssues(world, { ...SCOUT_DEFAULTS, ...options });
+}
+
+export const FIX_DEFAULTS: FixIssueOptions = {
+  fixLimits: new FixLimits({ maxFiles: 3, maxLines: 40, excludedPaths: ['gen'] }),
+  noGaming: new NoGamingPolicy(),
+  maxRunUsd: 2,
+  maxUntrustedTextChars: 200,
+};
+
+export function fixIssue(world: World, options: Partial<FixIssueOptions> = {}): FixIssue {
+  return new FixIssue(world, { ...FIX_DEFAULTS, ...options });
+}
+
+/** Saves a new QUEUED task for a safe issue and returns it. */
+export async function queueTask(world: World, key = 'AX-1', maxAttempts = 2): Promise<FixTask> {
+  const task = FixTask.queue(aSafeIssue(key), { maxAttempts, now: NOW });
+  await world.ledger.save(task);
+  return task;
 }
 
 /** Logs a paid call, as the fixer and the agents will. */

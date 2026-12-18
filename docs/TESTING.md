@@ -108,7 +108,7 @@ One test per rule, each proving a refusal:
 - Merge refused unless the gate is `PASSED` **and** tests passed **and** `AUTO_MERGE=true`.
 - Diff touching `pom.xml`, `.github/`, `.env` or a path outside the repo is rejected.
 - Too many files or lines changed: rejected, working tree reset.
-- Gaming the checks is rejected (`NoGamingPolicy`): an added `NOSONAR` (any case, in `//`, `/* */`
+- Gaming the checks is rejected, reset and handed to a human (`NoGamingPolicy`): an added `NOSONAR` (any case, in `//`, `/* */`
   or at line end), `@SuppressWarnings` / `@SuppressFBWarnings`, `@Disabled` / `@Ignore`, a removed
   test annotation (`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`,
   `@TestTemplate`), a removed assertion (`assert…(`, `fail(`, `verify(`), an edit to `sonar-project.properties` or `.sonarcloud.properties`, a symlink or a

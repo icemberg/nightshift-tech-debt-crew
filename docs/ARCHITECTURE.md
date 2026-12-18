@@ -151,7 +151,8 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
   `.sonarcloud.properties`). Checked against the real diff after Tirion runs; a fix over the
   limits is rejected, not trimmed.
 - **`NoGamingPolicy`**: a fix must remove the problem, not hide it from the checks. Checked against
-  the added and removed lines of the real diff; any hit rejects the fix:
+  the added and removed lines of the real diff; any hit rejects and resets the fix and hands the
+  task to a human (`NEEDS_HUMAN`), since the fix tried to hide a problem:
   - added suppressions: `NOSONAR`, `@SuppressWarnings`, `@SuppressFBWarnings`;
   - weakened tests: added `@Disabled` / `@Ignore`, or fewer test annotations (`@Test`,
     `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`) or fewer assertion
@@ -192,7 +193,7 @@ result and no duplicate side effects.
 | Use case | Does | Idempotency check before acting |
 |---|---|---|
 | `ScoutIssues` | fetch issues, apply the safe-issue spec, create `QUEUED` tasks for new keys | skip keys already in the ledger |
-| `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits`, commit | if the branch already has a commit for this attempt, return it |
+| `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, return it |
 | `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
 | `PublishReport` | render and send the report | report id = shift date; skip if already sent |
