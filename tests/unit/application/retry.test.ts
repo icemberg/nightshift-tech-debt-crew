@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  BASE_DELAY_MS,
-  MAX_DELAY_MS,
-  MAX_TRIES,
-  backoffMs,
-  retryTransient,
-} from '../../../src/application/retry.ts';
+import { retryTransient } from '../../../src/application/retry.ts';
 import { IssueRejectedError, PermanentError, TransientError } from '../../../src/domain/errors.ts';
+import { BASE_DELAY_MS, MAX_TRIES } from '../../../src/domain/policies/backoff.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
@@ -36,25 +31,6 @@ function failing(...errors: Error[]): { work: () => Promise<string>; calls: () =
 }
 
 const transient = (): TransientError => new TransientError('HTTP_503', 'unavailable');
-
-describe('backoffMs', () => {
-  it('doubles the ceiling after each failed try, from the base delay', () => {
-    const top = (): number => 0.999_999;
-
-    expect(backoffMs(1, top)).toBe(BASE_DELAY_MS - 1);
-    expect(backoffMs(2, top)).toBe(2 * BASE_DELAY_MS - 1);
-    expect(backoffMs(3, top)).toBe(4 * BASE_DELAY_MS - 1);
-  });
-
-  it('never waits longer than the cap', () => {
-    expect(backoffMs(20, () => 0.999_999)).toBe(MAX_DELAY_MS - 1);
-  });
-
-  it('applies full jitter: anywhere from zero up to the ceiling', () => {
-    expect(backoffMs(2, () => 0)).toBe(0);
-    expect(backoffMs(2, () => 0.5)).toBe(BASE_DELAY_MS);
-  });
-});
 
 describe('retryTransient', () => {
   it('returns the result once a transient failure clears, waiting on the clock', async () => {

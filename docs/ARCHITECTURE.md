@@ -86,7 +86,8 @@ src/
                     per file; its input and output types live in the same file
   infrastructure/
     process/        ProcessRunner (spawn wrapper: args array, timeout, cwd, captured output)
-    http/           HttpClient (fetch wrapper) + RetryingHttpClient decorator
+    http/           HttpClient (FetchHttpClient, one timeout per request) + RetryingHttpClient decorator
+    json/           parseJson: zod-checked JSON whose errors never quote the text
     sonar/          SonarCloudIssueSource, SonarCloudQualityGate
     tirion/         TirionCliCodeFixer
     git/            GitCliWorkspace
@@ -484,9 +485,10 @@ NightShiftError (code, message, cause, context)
 
 - **Retries** happen in one place per mechanism: `RetryingHttpClient` for HTTP, and the use case
   for whole steps (bounded by `MAX_ATTEMPTS_PER_TASK`). Exponential backoff with jitter, a maximum
-  number of attempts, and only for `TransientError`. In the use cases (`retryTransient`): 3 tries
-  in all, each wait a random time up to 2 s × 2^(n−1), capped at 30 s (full jitter), waited
-  through the `Clock`; after the last try the error is thrown on and the task keeps its status.
+  number of attempts, and only for `TransientError`. Both use one rule (`withBackoff` in
+  `domain/policies/backoff.ts`): 3 tries in all, each wait a random time up to 2 s × 2^(n−1),
+  capped at 30 s (full jitter), waited through the `Clock`; after the last try the error is thrown
+  on, and in a use case the task keeps its status.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
   key, moves that task to `NEEDS_HUMAN` or `RETRYABLE`, and continues with the next task.
   One bad issue never stops the night.

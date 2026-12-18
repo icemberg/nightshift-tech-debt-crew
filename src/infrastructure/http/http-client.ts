@@ -1,0 +1,46 @@
+import type { z } from 'zod';
+
+import { PermanentError } from '../../domain/errors.ts';
+import { parseJson } from '../json/parse-json.ts';
+
+export interface HttpRequest {
+  /** What the request is for, e.g. `sonar.issues`. Errors show this, never the URL or headers. */
+  readonly name: string;
+  readonly url: string;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+}
+
+/**
+ * HTTP for the adapters (FetchHttpClient, and RetryingHttpClient around it).
+ *
+ * - Errors: TransientError on a timeout, a network failure, HTTP 429 or 5xx; PermanentError on
+ *   HTTP 401/403 (HTTP_AUTH), any other 4xx, a redirect or a body over the size limit. An error never
+ *   holds the URL, a header or the body, since any of them can carry a secret.
+ * - Idempotent: GET only.
+ * - Timeout: one per request, covering the whole body.
+ */
+export interface HttpClient {
+  /** The body of a 2xx response. */
+  get(request: HttpRequest): Promise<string>;
+}
+
+/**
+ * Gets and validates a JSON response.
+ *
+ * @throws PermanentError INVALID_RESPONSE when the body is not JSON of this shape.
+ */
+export async function getJson<T>(
+  client: HttpClient,
+  request: HttpRequest,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  const parsed = parseJson(await client.get(request), schema);
+  if (!parsed.ok) {
+    throw new PermanentError(
+      'INVALID_RESPONSE',
+      `${request.name}: the response cannot be used, ${parsed.problem}`,
+      { context: { request: request.name } },
+    );
+  }
+  return parsed.value;
+}
