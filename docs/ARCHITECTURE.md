@@ -82,8 +82,8 @@ src/
     ports/          interfaces the outside world must implement (see §6)
     errors.ts       DomainError hierarchy
   application/
-    use-cases/      ScoutIssues, FixIssue, VerifyFix, BuildNightSummary, PublishReport
-    dto/            plain input/output types for use cases
+    use-cases/      ScoutIssues, FixIssue, VerifyFix, BuildNightSummary, PublishReport: one class
+                    per file; its input and output types live in the same file
   infrastructure/
     process/        ProcessRunner (execFile wrapper: args array, timeout, cwd, captured output)
     http/           HttpClient (fetch wrapper) + RetryingHttpClient decorator
