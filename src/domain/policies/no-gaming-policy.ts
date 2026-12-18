@@ -35,6 +35,16 @@ const SUPPRESSION_MARKERS: readonly SuppressionMarker[] = [
 // classes do not overlap, so matching is linear.
 const ANNOTATION = /@\s*([\w.]+)/g;
 
+// JUnit 4/5 annotations that each declare a test: `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
+// `@TestFactory`, `@TestTemplate`. Lower case, as annotationNames returns them.
+const TEST_ANNOTATIONS: ReadonlySet<string> = new Set([
+  'test',
+  'parameterizedtest',
+  'repeatedtest',
+  'testfactory',
+  'testtemplate',
+]);
+
 // Assertion calls, case-sensitive and whole-word: assertEquals(, assertThat(, fail(, verify(...
 // `\w*` and `\s*` match disjoint characters, so there is no backtracking between them.
 const ASSERTION_CALLS: readonly RegExp[] = [/\bassert\w*\s*\(/g, /\bfail\s*\(/g, /\bverify\s*\(/g];
@@ -63,7 +73,7 @@ function fileViolations(file: ChangedFile): NoGamingViolation[] {
   return [
     ...kindViolations(file),
     ...file.addedLines.flatMap((line, index) => addedLineViolations(file, line, index + 1)),
-    ...countDrop(file, 'TEST_REMOVED', '@Test annotations', testAnnotationCount),
+    ...countDrop(file, 'TEST_REMOVED', 'test annotations', testAnnotationCount),
     ...countDrop(file, 'ASSERTION_REMOVED', 'assertion calls', assertionCallCount),
   ];
 }
@@ -115,7 +125,7 @@ function countDrop(
 
 function testAnnotationCount(lines: readonly string[]): number {
   return lines.reduce(
-    (sum, line) => sum + annotationNames(line).filter((name) => name === 'test').length,
+    (sum, line) => sum + annotationNames(line).filter((name) => TEST_ANNOTATIONS.has(name)).length,
     0,
   );
 }

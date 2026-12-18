@@ -110,7 +110,8 @@ One test per rule, each proving a refusal:
 - Too many files or lines changed: rejected, working tree reset.
 - Gaming the checks is rejected (`NoGamingPolicy`): an added `NOSONAR` (any case, in `//`, `/* */`
   or at line end), `@SuppressWarnings` / `@SuppressFBWarnings`, `@Disabled` / `@Ignore`, a removed
-  `@Test`, a removed assertion (`assert…(`, `fail(`, `verify(`), an edit to `sonar-project.properties` or `.sonarcloud.properties`, a symlink or a
+  test annotation (`@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`,
+  `@TestTemplate`), a removed assertion (`assert…(`, `fail(`, `verify(`), an edit to `sonar-project.properties` or `.sonarcloud.properties`, a symlink or a
   submodule change. Text that only mentions these words in a string or an unrelated comment is
   still flagged (strict on purpose; a human can review it).
 - Budget reached: no new task starts; current task finishes; report written.

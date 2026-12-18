@@ -50,12 +50,45 @@ describe('NoGamingPolicy refuses disabled tests', () => {
 });
 
 describe('NoGamingPolicy refuses removed tests', () => {
-  it.each(['@Test', '@org.junit.jupiter.api.Test'])(
-    'refuses a removed %j with nothing in its place',
+  it.each([
+    '@Test',
+    '@org.junit.jupiter.api.Test',
+    '@ParameterizedTest',
+    '@org.junit.jupiter.params.ParameterizedTest',
+    '@RepeatedTest(3)',
+    '@org.junit.jupiter.api.RepeatedTest(3)',
+    '@TestFactory',
+    '@org.junit.jupiter.api.TestFactory',
+    '@TestTemplate',
+    '@org.junit.jupiter.api.TestTemplate',
+  ])('refuses a removed %j with nothing in its place', (line) => {
+    expect(rulesFor(removing(line))).toEqual(['TEST_REMOVED']);
+  });
+
+  it('refuses moving a @RepeatedTest to another file', () => {
+    const from = changedFile('src/test/java/ATest.java', { removedLines: ['@RepeatedTest(5)'] });
+    const to = changedFile('src/test/java/BTest.java', { addedLines: ['@RepeatedTest(5)'] });
+
+    expect(policy.check({ files: [from, to] }).map((v) => [v.rule, v.path])).toEqual([
+      ['TEST_REMOVED', 'src/test/java/ATest.java'],
+    ]);
+  });
+
+  it.each(['@TestInstance(Lifecycle.PER_CLASS)', '@TestMethodOrder(OrderAnnotation.class)'])(
+    'does not count a removed %j as a test',
     (line) => {
-      expect(rulesFor(removing(line))).toEqual(['TEST_REMOVED']);
+      expect(rulesFor(removing(line))).toEqual([]);
     },
   );
+
+  it('accepts replacing @Test with @ParameterizedTest', () => {
+    const fix = changedFile(TEST_FILE, {
+      removedLines: ['@Test'],
+      addedLines: ['@ParameterizedTest', '@ValueSource(ints = {1, 2})'],
+    });
+
+    expect(rulesFor(fix)).toEqual([]);
+  });
 });
 
 describe('NoGamingPolicy refuses removed assertions', () => {
