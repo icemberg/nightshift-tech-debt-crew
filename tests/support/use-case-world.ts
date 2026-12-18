@@ -63,7 +63,7 @@ export function aWorld(files = DEFAULT_FILES): World {
     workspace,
     fixer: new FakeCodeFixer(workspace),
     testRunner: new FakeTestRunner(),
-    pullRequests: new FakePullRequestHost(),
+    pullRequests: new FakePullRequestHost((branch) => workspace.remoteSha(branch)),
     gate: new FakeQualityGate(),
     publisher: new FakeReportPublisher(),
     random: () => 0.5,

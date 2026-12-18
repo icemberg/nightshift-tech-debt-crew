@@ -15,7 +15,13 @@ export interface FakePullRequest extends PullRequest {
 /** Pull requests in a Map, numbered from 1, with the same refusals as the real host. */
 export class FakePullRequestHost implements PullRequestHost {
   private readonly prs = new Map<number, FakePullRequest>();
-  private readonly conflicted = new Set<number>();
+  private readonly refusals = new Map<number, 'MERGE_CONFLICT' | 'MERGE_BLOCKED'>();
+  private readonly headOf: (branch: string) => string | undefined;
+
+  /** `headOf` gives the commit a branch points at on the host. */
+  public constructor(headOf: (branch: string) => string | undefined) {
+    this.headOf = headOf;
+  }
 
   public findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
     return settle(() => {
@@ -27,7 +33,7 @@ export class FakePullRequestHost implements PullRequestHost {
     });
   }
 
-  public merge(pr: number): Promise<void> {
+  public merge(pr: number, sha: string): Promise<void> {
     return settle(() => {
       const found = this.find(pr);
       if (found.state === 'MERGED') {
@@ -36,8 +42,12 @@ export class FakePullRequestHost implements PullRequestHost {
       if (found.state === 'CLOSED') {
         throw new PermanentError('PR_CLOSED', `Pull request #${String(pr)} is closed`);
       }
-      if (this.conflicted.has(pr)) {
-        throw new PermanentError('MERGE_CONFLICT', `Pull request #${String(pr)} has conflicts`);
+      if (this.headOf(found.draft.branch) !== sha) {
+        throw new PermanentError('HEAD_MOVED', `Pull request #${String(pr)} has another commit`);
+      }
+      const refusal = this.refusals.get(pr);
+      if (refusal !== undefined) {
+        throw new PermanentError(refusal, `Pull request #${String(pr)} cannot be merged`);
       }
       this.update(found, 'MERGED', undefined);
     });
@@ -57,7 +67,12 @@ export class FakePullRequestHost implements PullRequestHost {
 
   /** Makes the pull request unmergeable, as a conflicting change to its base would. */
   public conflict(pr: number): void {
-    this.conflicted.add(pr);
+    this.refusals.set(pr, 'MERGE_CONFLICT');
+  }
+
+  /** Makes the rules of the base branch refuse the merge, as a missing review would. */
+  public block(pr: number): void {
+    this.refusals.set(pr, 'MERGE_BLOCKED');
   }
 
   public pullRequests(): readonly FakePullRequest[] {

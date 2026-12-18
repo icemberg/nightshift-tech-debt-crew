@@ -132,10 +132,19 @@ function registerWorkspace(): void {
 
 function registerPullRequestHost(): void {
   pullRequestHostContract('FakePullRequestHost', () => {
-    const port = new FakePullRequestHost();
+    const heads = new Map<string, string>();
+    const port = new FakePullRequestHost((branch) => heads.get(branch));
     return Promise.resolve({
       port,
       driver: {
+        push: (branch, sha) => {
+          heads.set(branch, sha);
+          return done();
+        },
+        block: (pr) => {
+          port.block(pr);
+          return done();
+        },
         conflict: (pr) => {
           port.conflict(pr);
           return done();

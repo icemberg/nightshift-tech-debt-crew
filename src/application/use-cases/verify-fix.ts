@@ -1,5 +1,6 @@
 import { AttemptCommitMismatchError, PermanentError } from '../../domain/errors.ts';
 import type { FixTask } from '../../domain/model/fix-task.ts';
+import type { SonarIssue } from '../../domain/model/sonar-issue.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
 import {
   isSameCommit,
@@ -20,7 +21,15 @@ import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts'
 export const GATE_POLL_INTERVAL_MS = 30_000;
 
 // Merge refusals that need a person; any other merge error is thrown on.
-const MERGE_REFUSALS: ReadonlySet<string> = new Set(['MERGE_CONFLICT', 'PR_CLOSED']);
+const MERGE_REFUSALS: ReadonlySet<string> = new Set([
+  'MERGE_CONFLICT',
+  'MERGE_BLOCKED',
+  'HEAD_MOVED',
+  'PR_CLOSED',
+]);
+
+// A path comes from SonarQube, so only a plain one, with no space or markdown, goes in public text.
+const PLAIN_PATH = /^[\w./$+-]+$/;
 
 export interface VerifyFixPorts extends RetryContext {
   readonly ledger: TaskLedger;
@@ -164,7 +173,9 @@ export class VerifyFix {
       return task;
     }
     try {
-      await this.#retry('pullRequests.merge', task, () => this.#ports.pullRequests.merge(query.pr));
+      await this.#retry('pullRequests.merge', task, () =>
+        this.#ports.pullRequests.merge(query.pr, query.sha),
+      );
     } catch (error) {
       return this.#mergeFailed(task, error);
     }
@@ -184,9 +195,8 @@ export class VerifyFix {
   }
 
   #draft(task: FixTask): PullRequestDraft {
-    const { issue } = task;
     const body = [
-      `Fixes SonarQube issue ${task.key} (rule ${issue.rule}) in \`${issue.component}\`, line ${String(issue.line)}.`,
+      `Fixes SonarQube issue ${task.key} (rule ${task.issue.rule})${placeOf(task.issue)}.`,
       '',
       'Opened by the Night Shift crew after the tests passed. The SonarQube quality gate on this',
       'commit decides whether it is ready.',
@@ -213,6 +223,15 @@ function assertCommit(task: FixTask, found: string | undefined): void {
   if (found === undefined || !isSameCommit(found, task.commitSha)) {
     throw new AttemptCommitMismatchError(task.key, task.commitSha, found);
   }
+}
+
+/** Where the issue is, for the pull request: as much of it as is known and plain. */
+function placeOf(issue: SonarIssue): string {
+  if (!PLAIN_PATH.test(issue.component)) {
+    return '';
+  }
+  const line = issue.line === undefined ? '' : `, line ${String(issue.line)}`;
+  return ` in \`${issue.component}\`${line}`;
 }
 
 function describeConditions(conditions: readonly GateCondition[]): string {

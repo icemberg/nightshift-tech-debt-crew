@@ -5,11 +5,20 @@ import type {
   PullRequestDraft,
   PullRequestHost,
 } from '../../../src/domain/ports/pull-request-host.ts';
-import { rejectionOf, subjectPerTest, type ContractSubject } from './contract.ts';
+import {
+  rejectionOf,
+  subjectPerTest,
+  type ContractOptions,
+  type ContractSubject,
+} from './contract.ts';
 
 export interface PullRequestHostDriver {
   /** Makes the pull request unmergeable, as a conflicting change to its base would. */
   conflict(pr: number): Promise<void>;
+  /** Makes the rules of the base branch refuse the merge, as a missing review would. */
+  block(pr: number): Promise<void>;
+  /** Makes the branch on the host point at this commit, as a push would. */
+  push(branch: string, sha: string): Promise<void>;
   /** How many pull requests the branch has, in any state. */
   pullRequestCount(branch: string): Promise<number>;
 }
@@ -21,12 +30,20 @@ const DRAFT: PullRequestDraft = {
   body: 'Fixes java:S1118 in App.java.',
 };
 
+const VERIFIED = 'a'.repeat(40);
+const PUSHED_LATER = 'b'.repeat(40);
+
 export function pullRequestHostContract(
   name: string,
   create: () => Promise<ContractSubject<PullRequestHost, PullRequestHostDriver>>,
+  options: ContractOptions = {},
 ): void {
-  describe(`${name} meets the PullRequestHost contract`, () => {
-    const subject = subjectPerTest(create);
+  describe(`${name} meets the PullRequestHost contract`, options, () => {
+    const subject = subjectPerTest(async () => {
+      const created = await create();
+      await created.driver.push(DRAFT.branch, VERIFIED);
+      return created;
+    });
 
     async function expectRefusal(promise: Promise<unknown>, code: string): Promise<void> {
       const error = await rejectionOf(promise);
@@ -60,9 +77,27 @@ export function pullRequestHostContract(
       const { port } = subject();
       const pr = await port.findOrOpen(DRAFT);
 
-      await port.merge(pr.number);
+      await port.merge(pr.number, VERIFIED);
 
-      await expect(port.merge(pr.number)).resolves.toBeUndefined();
+      await expect(port.merge(pr.number, VERIFIED)).resolves.toBeUndefined();
+    });
+
+    it('refuses to merge a commit pushed after the verified one', async () => {
+      const { port, driver } = subject();
+      const pr = await port.findOrOpen(DRAFT);
+      await driver.push(DRAFT.branch, PUSHED_LATER);
+
+      await expectRefusal(port.merge(pr.number, VERIFIED), 'HEAD_MOVED');
+
+      expect((await port.findOrOpen(DRAFT)).number).toBe(pr.number);
+    });
+
+    it('refuses to merge when the rules of the base branch block it', async () => {
+      const { port, driver } = subject();
+      const pr = await port.findOrOpen(DRAFT);
+      await driver.block(pr.number);
+
+      await expectRefusal(port.merge(pr.number, VERIFIED), 'MERGE_BLOCKED');
     });
 
     it('refuses to merge a pull request with conflicts', async () => {
@@ -70,7 +105,7 @@ export function pullRequestHostContract(
       const pr = await port.findOrOpen(DRAFT);
       await driver.conflict(pr.number);
 
-      await expectRefusal(port.merge(pr.number), 'MERGE_CONFLICT');
+      await expectRefusal(port.merge(pr.number, VERIFIED), 'MERGE_CONFLICT');
     });
 
     it('closes once when run twice', async () => {
@@ -87,13 +122,13 @@ export function pullRequestHostContract(
       const pr = await port.findOrOpen(DRAFT);
       await port.close(pr.number, 'Gate failed twice.');
 
-      await expectRefusal(port.merge(pr.number), 'PR_CLOSED');
+      await expectRefusal(port.merge(pr.number, VERIFIED), 'PR_CLOSED');
     });
 
     it('refuses to close a merged pull request', async () => {
       const { port } = subject();
       const pr = await port.findOrOpen(DRAFT);
-      await port.merge(pr.number);
+      await port.merge(pr.number, VERIFIED);
 
       await expectRefusal(port.close(pr.number, 'too late'), 'PR_MERGED');
     });

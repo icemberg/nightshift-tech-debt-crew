@@ -10,6 +10,7 @@ import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import type { QualityGate } from '../../../src/domain/ports/quality-gate.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
+import { FakePullRequestHost } from '../../support/fakes/fake-pull-request-host.ts';
 import {
   VERIFY_DEFAULTS,
   analysis,
@@ -253,7 +254,7 @@ describe('VerifyFix', () => {
     const sha = await fixedTask(world);
     world.gate.analyse(1, analysis(sha));
     await verifyFix(world).execute({ key: 'AX-1' });
-    await world.pullRequests.merge(1);
+    await world.pullRequests.merge(1, sha);
 
     const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
 
@@ -270,6 +271,53 @@ describe('VerifyFix', () => {
 
     expect(result.status).toBe('NEEDS_HUMAN');
     expect(result.reason).toBe(`The merge was refused (MERGE_CONFLICT): ${PR_URL}`);
+  });
+
+  it('hands a merge the branch rules block to a human', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    world.pullRequests.block(1);
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toBe(`The merge was refused (MERGE_BLOCKED): ${PR_URL}`);
+  });
+
+  it('merges nothing and asks a human when a commit was pushed after the verified one', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    await verifyFix(world).execute({ key: 'AX-1' });
+    const moved = new FakePullRequestHost(() => OTHER);
+    await moved.findOrOpen(world.pullRequests.pullRequests()[0]!.draft);
+
+    const verify = new VerifyFix(
+      { ...world, pullRequests: moved },
+      { ...VERIFY_DEFAULTS, autoMerge: true },
+    );
+    const result = await verify.execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toContain('(HEAD_MOVED)');
+    expect(moved.pullRequests()[0]?.state).toBe('OPEN');
+  });
+
+  it.each([
+    ['with its line', {}, ' in `src/main/java/App.java`, line 10.'],
+    ['without a line', { line: undefined }, ' in `src/main/java/App.java`.'],
+    ['without an unusual path', { component: 'src/`@org` App.java' }, '.'],
+  ])('describes the issue in the pull request %s', async (_what, overrides, ending) => {
+    const world = aWorld();
+    await fixedTask(world);
+    const stored = await storedTask(world);
+    await world.ledger.save({ ...stored, issue: { ...stored.issue, ...overrides } });
+
+    await verifyFix(world).execute({ key: 'AX-1' });
+
+    const [firstLine] = world.pullRequests.pullRequests()[0]!.draft.body.split('\n');
+    expect(firstLine).toBe(`Fixes SonarQube issue AX-1 (rule java:S1118)${ending}`);
   });
 
   it('hands a closed pull request to a human', async () => {

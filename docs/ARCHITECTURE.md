@@ -183,7 +183,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `IssueSource` | list open issues for the project | `SonarCloudIssueSource` |
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
 | `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset | `GitCliWorkspace` |
-| `PullRequestHost` | find or open a PR for a branch, merge it | `GhCliPullRequestHost` |
+| `PullRequestHost` | find or open a PR for a branch, merge its verified commit, close it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
 | `TestRunner` | run the target's tests | `MavenTestRunner` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
@@ -211,7 +211,7 @@ result and no duplicate side effects.
 |---|---|---|
 | `ScoutIssues` | fetch issues, apply the safe-issue spec, create `QUEUED` tasks for new keys | skip keys already in the ledger |
 | `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
-| `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit |
+| `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
 | `PublishReport` | render and send the report | report id = shift date; skip if already sent |
 
