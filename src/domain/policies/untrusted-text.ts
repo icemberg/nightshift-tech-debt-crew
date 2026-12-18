@@ -34,6 +34,18 @@ export function truncateUntrusted(text: string, maxChars: number): TruncatedText
   });
 }
 
+/**
+ * Untrusted text as a labelled block for a prompt. Every `<` in it becomes `&lt;`, so no text inside
+ * can close the block or open another one. `label` is a fixed name from our own code, never outside
+ * text. The text between the tags is at most `maxChars` long, marker included.
+ *
+ * @throws TruncationLimitError as truncateUntrusted does.
+ */
+export function untrustedBlock(label: string, text: string, maxChars: number): string {
+  const inner = truncateUntrusted(text.replaceAll('<', '&lt;'), maxChars).text;
+  return `<${label}>\n${inner}\n</${label}>`;
+}
+
 function cutPoint(text: string, end: number): number {
   const last = text.charCodeAt(end - 1);
   const isHighSurrogate = last >= 0xd800 && last <= 0xdbff;

@@ -285,7 +285,7 @@ On restart:
 
 - `runs/<date>/events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
   `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `fix.started`,
-  `fix.completed`, `fix.failed`, `fix.rejected`, `verify.tests_passed`, `verify.tests_failed`,
+  `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
   (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `report.published`,
@@ -454,7 +454,8 @@ Defences, in layers:
    An injected instruction cannot widen what the tools allow.
 2. **Untrusted text is quoted, never mixed into instructions.** Prompts put it inside clearly
    labelled blocks (for example `<issue_message>…</issue_message>`) after the fixed instructions,
-   and the instructions say that content inside those blocks is data.
+   and the instructions say that content inside those blocks is data. `untrustedBlock` builds every
+   block: it turns each `<` in the text into `&lt;`, so no fake closing tag survives.
 3. **Tool inputs are validated with zod** and rejected if they do not match the schema
    (strict schemas, no extra properties).
 4. **Outputs are checked by code, not by another prompt:** diff limits, forbidden paths, tests,
@@ -485,7 +486,7 @@ Defences, in layers:
 - **Structured output:** agents return results through tools with strict schemas, never through
   free text that code has to parse.
 - **Refusals and empty answers** are handled as a permanent failure for that task
-  (`NEEDS_HUMAN` with the reason), never retried in a loop.
+  (`NEEDS_HUMAN` with the reason), never retried in a loop. A `CodeFixer` reports them as `REFUSED`.
 
 ## 19. Evaluation
 

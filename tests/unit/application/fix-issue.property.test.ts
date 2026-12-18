@@ -13,7 +13,7 @@ import {
   type World,
 } from '../../support/use-case-world.ts';
 
-const KINDS = ['clean', 'gaming', 'limits', 'failed', 'timedOut', 'empty'] as const;
+const KINDS = ['clean', 'gaming', 'limits', 'failed', 'timedOut', 'refused', 'empty'] as const;
 type Kind = (typeof KINDS)[number];
 
 const FIXES: Readonly<Record<Kind, ScriptedFix>> = {
@@ -22,6 +22,7 @@ const FIXES: Readonly<Record<Kind, ScriptedFix>> = {
   limits: { edits: { [APP]: APP_FIXED, 'pom.xml': '<project/>\n' } },
   failed: { outcome: { status: 'FAILED', summary: 'could not fix it' } },
   timedOut: { outcome: { status: 'TIMED_OUT', summary: 'ran out of time' } },
+  refused: { outcome: { status: 'REFUSED', summary: 'I cannot help with that' } },
   empty: { outcome: { status: 'COMPLETED', summary: 'nothing to do' } },
 };
 

@@ -25,7 +25,7 @@ export function codeFixerContract(
   describe(`${name} meets the CodeFixer contract`, () => {
     const subject = subjectPerTest(create);
 
-    it.each(['COMPLETED', 'FAILED', 'TIMED_OUT'] as const)(
+    it.each(['COMPLETED', 'FAILED', 'TIMED_OUT', 'REFUSED'] as const)(
       'returns a %s outcome',
       async (status) => {
         const { port, driver } = subject();

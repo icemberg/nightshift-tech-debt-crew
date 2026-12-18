@@ -137,6 +137,23 @@ describe('FixIssue', () => {
     },
   );
 
+  it('resets and hands the task to a human when the fixer refuses, with no retry', async () => {
+    const world = await fixedWorld();
+    world.fixer.willRun({
+      outcome: { status: 'REFUSED', summary: 'z'.repeat(1_000) },
+      edits: { [APP]: 'half done' },
+    });
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+    expect(result).toMatchObject({ status: 'NEEDS_HUMAN', outcome: 'REFUSED' });
+    expect(result.reason).toMatch(/^The fixer refused the task: z/);
+    expect(result.reason).toHaveLength(FIX_DEFAULTS.maxUntrustedTextChars);
+    expect(world.workspace.readFile(APP)).toBe(APP_SOURCE);
+    expect(world.fixer.requests()).toHaveLength(1);
+    expect(world.runLog.names()).toEqual(['fix.started', 'fix.refused', 'task.needs_human']);
+  });
+
   it('makes the task RETRYABLE when the fixer changed nothing', async () => {
     const world = await fixedWorld();
     world.fixer.willRun({ outcome: { status: 'COMPLETED', summary: 'done' } });

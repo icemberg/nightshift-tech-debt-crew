@@ -32,7 +32,7 @@ export interface FixIssueInput {
 }
 
 export type FixIssueOutcome =
-  'COMMITTED' | 'REJECTED' | 'FAILED' | 'BUDGET_REACHED' | 'ALREADY_DONE';
+  'COMMITTED' | 'REJECTED' | 'FAILED' | 'REFUSED' | 'BUDGET_REACHED' | 'ALREADY_DONE';
 
 export interface FixIssueResult {
   readonly key: string;
@@ -95,6 +95,9 @@ export class FixIssue {
       return this.#resume(task, existing);
     }
     const outcome = await this.#runFixer(task, brief);
+    if (outcome.status === 'REFUSED') {
+      return this.#refused(task, outcome.summary);
+    }
     if (outcome.status !== 'COMPLETED') {
       return this.#failed(task, `The fixer ended ${outcome.status}: ${outcome.summary}`);
     }
@@ -168,6 +171,16 @@ export class FixIssue {
     const next = advance(task, event, this.#ports.clock.now());
     await record(this.#ports, next, { event: 'fix.failed', level: 'warn' });
     return resultOf(next, 'FAILED');
+  }
+
+  /** A model that refuses once would refuse again, so a person decides instead of a retry. */
+  async #refused(task: FixTask, summary: string): Promise<FixIssueResult> {
+    await this.#ports.workspace.reset(task);
+    const text = `The fixer refused the task: ${summary}`;
+    const reason = untrusted(text, this.#options.maxUntrustedTextChars);
+    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
+    await record(this.#ports, next, { event: 'fix.refused', level: 'warn' });
+    return resultOf(next, 'REFUSED');
   }
 
   async #committed(

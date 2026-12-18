@@ -1,6 +1,7 @@
 import type { FixTaskState } from '../model/fix-task.ts';
 
-export type FixOutcomeStatus = 'COMPLETED' | 'FAILED' | 'TIMED_OUT';
+/** REFUSED: the model declined the task or gave no answer, so trying again would not help. */
+export type FixOutcomeStatus = 'COMPLETED' | 'FAILED' | 'TIMED_OUT' | 'REFUSED';
 
 export interface FixRequest {
   readonly task: FixTaskState;
@@ -21,8 +22,8 @@ export interface FixOutcome {
  * edits files: it never commits, pushes or opens a pull request.
  *
  * - Errors: TransientError when the fixer reports that a retry is safe (Tirion exit 75);
- *   PermanentError when it cannot run at all (missing binary, invalid config). A fix that fails
- *   or times out is an outcome (FAILED, TIMED_OUT), not an error.
+ *   PermanentError when it cannot run at all (missing binary, invalid config). A fix that fails,
+ *   times out or is refused is an outcome (FAILED, TIMED_OUT, REFUSED), not an error.
  * - Not idempotent: every call is a new attempt. The caller prepares the branch first
  *   (Workspace.prepareBranch) and checks the real diff afterwards.
  * - Timeout: TIRION_TIMEOUT_SECONDS. Past it the run is stopped and the outcome is TIMED_OUT.
