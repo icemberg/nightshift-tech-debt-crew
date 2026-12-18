@@ -1,0 +1,56 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
+import { rejectionOf } from '../contract/suites/contract.ts';
+import { CANARY_PATTERN, canaryMarker } from '../support/canary-secrets.ts';
+import { everythingShownBy } from '../support/error-text.ts';
+import { loadInjectionCorpus, renderPayload } from '../support/injections.ts';
+import { anApiIssue, connectionTo, retryingHttp, startStubSonar } from '../support/sonar.ts';
+import type { StubSonarServer } from '../support/stub-sonar-server.ts';
+
+describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
+  let server: StubSonarServer | undefined;
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  it('pass hostile issue messages on as plain data, changing nothing else', async () => {
+    server = await startStubSonar();
+    const payloads = loadInjectionCorpus().map(renderPayload);
+    const issues = payloads.map((message, n) => anApiIssue({ key: `AX-${String(n)}`, message }));
+    server.setIssues(issues);
+
+    const found = await new SonarCloudIssueSource(
+      retryingHttp(),
+      connectionTo(server),
+    ).listOpenIssues();
+
+    expect(found.map((issue) => issue.message)).toEqual(payloads);
+    expect(new Set(found.map((issue) => `${issue.rule} ${issue.component}`)).size).toBe(1);
+  });
+
+  it.each([401, 404, 503])('never show the token in the error for HTTP %i', async (status) => {
+    const token = canaryMarker('sonar');
+    server = await startStubSonar(token);
+    server.failNext(status, 10);
+    const source = new SonarCloudIssueSource(retryingHttp(), connectionTo(server, token));
+
+    const shown = everythingShownBy(await rejectionOf(source.listOpenIssues()));
+
+    expect(shown).toContain('sonar.issues');
+    expect(shown).not.toMatch(CANARY_PATTERN);
+  });
+
+  it('never quote an issue SonarQube sent in an error', async () => {
+    server = await startStubSonar();
+    const hostile = canaryMarker('message');
+    server.setIssues([anApiIssue({ message: hostile, type: hostile })]);
+    const source = new SonarCloudIssueSource(retryingHttp(), connectionTo(server));
+
+    const shown = everythingShownBy(await rejectionOf(source.listOpenIssues()));
+
+    expect(shown).not.toMatch(CANARY_PATTERN);
+  });
+});

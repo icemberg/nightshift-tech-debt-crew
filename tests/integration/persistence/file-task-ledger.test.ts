@@ -70,6 +70,16 @@ describe('FileTaskLedger', () => {
     expect(restored).toEqual(task);
   });
 
+  it('keeps the optional fields of an issue, present or absent', async () => {
+    const full = anIssue({ key: 'AX-1', cleanCodeAttribute: 'CLEAR' });
+    const bare = anIssue({ key: 'AX-2', line: undefined });
+    for (const issue of [full, bare]) {
+      await ledger().save(FixTask.queue(issue, { maxAttempts: 2, now: NOW }));
+    }
+
+    expect((await ledger().all()).map((task) => task.issue)).toEqual([full, bare]);
+  });
+
   it('loses no task when many are saved at once', async () => {
     const shared = ledger();
     const keys = Array.from({ length: 20 }, (_, index) => `AX-${String(index)}`);

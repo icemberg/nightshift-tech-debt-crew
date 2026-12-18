@@ -7,14 +7,16 @@ import { closeServer, listenOnLoopback, sendJson } from './http-stub.ts';
 export interface SonarApiIssue {
   readonly key: string;
   readonly rule: string;
-  readonly severity: string;
+  readonly severity?: string | undefined;
   /** `<projectKey>:<path>`. */
   readonly component: string;
-  readonly line?: number;
+  readonly line?: number | undefined;
   readonly message: string;
-  readonly effort?: string;
-  readonly type: string;
+  readonly effort?: string | undefined;
+  readonly type?: string | undefined;
   readonly status: string;
+  readonly impacts?: readonly { readonly softwareQuality: string; readonly severity: string }[];
+  readonly cleanCodeAttribute?: string | undefined;
 }
 
 export interface StubSonarScenario {
@@ -48,6 +50,7 @@ export class StubSonarServer {
   public readonly url: string;
   private readonly server: Server;
   private readonly scenario: StubSonarScenario;
+  private issues: readonly SonarApiIssue[];
   private readonly analyses: Map<string, readonly GateAnalysis[]>;
   private readonly served = new Map<string, number>();
   private readonly current = new Map<string, GateAnalysis>();
@@ -58,6 +61,7 @@ export class StubSonarServer {
     this.server = server;
     this.url = url;
     this.scenario = scenario;
+    this.issues = scenario.issues ?? [];
     this.analyses = new Map(Object.entries(scenario.analyses ?? {}));
   }
 
@@ -68,6 +72,11 @@ export class StubSonarServer {
       stub.handle(request, response);
     });
     return stub;
+  }
+
+  /** Makes these the only issues SonarQube knows. */
+  public setIssues(issues: readonly SonarApiIssue[]): void {
+    this.issues = [...issues];
   }
 
   /** SonarQube finishes these analyses of the pull request, after any scripted before. */
@@ -137,8 +146,11 @@ export class StubSonarServer {
     }
     const page = positiveInt(params.get('p'), 1);
     const size = Math.min(positiveInt(params.get('ps'), 100), MAX_PAGE_SIZE);
-    const matching = (this.scenario.issues ?? []).filter((issue) =>
-      issue.component.startsWith(`${project}:`),
+    const statuses = params.get('issueStatuses')?.split(',');
+    const matching = this.issues.filter(
+      (issue) =>
+        (issue.component === project || issue.component.startsWith(`${project}:`)) &&
+        (statuses?.includes(issue.status) ?? true),
     );
     const total = matching.length;
     return [

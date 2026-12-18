@@ -4,8 +4,11 @@ import { describe } from 'vitest';
 
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
+import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { makeTempDir, removeTree } from '../support/harness-fs.ts';
+import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
+import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 
@@ -34,5 +37,19 @@ describe('port contracts against the real adapters', () => {
     const folder = tempFolder();
     const port = new JsonlRunLog({ path: join(folder.path, 'events.jsonl'), clock, secrets: [] });
     return Promise.resolve({ port, driver: undefined, cleanup: folder.cleanup });
+  });
+
+  issueSourceContract('SonarCloudIssueSource', async () => {
+    const server = await startStubSonar();
+    return {
+      port: new SonarCloudIssueSource(retryingHttp(), connectionTo(server)),
+      driver: {
+        seed: (issues) => {
+          server.setIssues(issues.map(toApiIssue));
+          return Promise.resolve();
+        },
+      },
+      cleanup: () => server.close(),
+    };
   });
 });

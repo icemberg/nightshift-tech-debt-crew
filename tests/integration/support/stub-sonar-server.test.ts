@@ -76,6 +76,18 @@ describe('StubSonarServer', () => {
     expect(await getJson('/api/issues/search?projects=other')).toMatchObject({ total: 1 });
   });
 
+  it('serves only issues in the asked statuses, and can be given other issues', async () => {
+    const closed = { ...issue(8), status: 'CLOSED' };
+    server.setIssues([issue(7), closed]);
+
+    const open = await getJson(
+      `/api/issues/search?projects=${PROJECT}&issueStatuses=OPEN,CONFIRMED`,
+    );
+
+    expect((open as { issues: unknown[] }).issues).toEqual([issue(7)]);
+    expect(await getJson(`/api/issues/search?projects=${PROJECT}`)).toMatchObject({ total: 2 });
+  });
+
   it('answers 401 without the token, and never records the token', async () => {
     expect((await get(`/api/issues/search?projects=${PROJECT}`, null)).status).toBe(401);
     expect((await get(`/api/issues/search?projects=${PROJECT}`, 'wrong')).status).toBe(401);

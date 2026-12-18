@@ -16,6 +16,8 @@ export interface SonarIssue {
   readonly line?: number | undefined;
   readonly message: string;
   readonly effortMinutes: number;
+  /** What the code lacks in SonarQube's clean-code terms, e.g. `CLEAR`. For briefs, not for policy. */
+  readonly cleanCodeAttribute?: string | undefined;
 }
 
 /** Position of a severity in SEVERITIES: a higher rank is more severe. */

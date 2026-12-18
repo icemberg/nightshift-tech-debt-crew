@@ -120,11 +120,27 @@ runs/               run logs and morning reports (committed as proof)
 
 | Type | Kind | Key fields | Notes |
 |---|---|---|---|
-| `SonarIssue` | value object | `key`, `rule`, `type`, `severity`, `component` (file), `line`, `message`, `effortMinutes` | Immutable snapshot from SonarQube. |
+| `SonarIssue` | value object | `key`, `rule`, `type`, `severity`, `component` (file), `line`, `message`, `effortMinutes`, `cleanCodeAttribute?` | Immutable snapshot from SonarQube. |
 | `FixTask` | entity (id = issue key) | `issue`, `status`, `attempts[]`, `branch`, `pullRequestUrl?`, `pullRequestNumber?`, `updatedAt` | The unit of work. Branch name is derived: `nightshift/<issue-key>`. |
 | `Attempt` | value object | `number`, `startedAt`, `outcome`, `feedback?`, `changedFiles[]`, `commitSha?` | One Tirion try. |
 | `TaskStatus` | enum | see 5.2 | |
 | `NightSummary` | value object | counts per status, list of tasks needing a human, recovered crashes, spend | Input to the report. |
+
+SonarQube Cloud describes an issue twice, in its older fields (`type`, `severity`) and its newer
+`impacts`, and the two can disagree. `SonarCloudIssueSource` decides:
+
+- **`severity`**: the highest of the older severity and every impact, so a disagreement never makes an
+  issue look safer.
+- **`type`**: the older type. Only when it is missing is it derived from the impacts: any `SECURITY`
+  gives `VULNERABILITY`, else any `RELIABILITY` gives `BUG`, else `CODE_SMELL`.
+
+| Impact severity | `severity` |
+|---|---|
+| `INFO` | `INFO` |
+| `LOW` | `MINOR` |
+| `MEDIUM` | `MAJOR` |
+| `HIGH` | `CRITICAL` |
+| `BLOCKER` | `BLOCKER` |
 
 ### 5.2 Task lifecycle (state machine)
 
