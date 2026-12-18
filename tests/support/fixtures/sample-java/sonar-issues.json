@@ -1,0 +1,46 @@
+{
+  "issues": [
+    {
+      "lineContains": "public class TextUtils",
+      "issue": {
+        "key": "AYsampleS1118",
+        "rule": "java:S1118",
+        "severity": "MAJOR",
+        "component": "icemberg_sample-java:src/main/java/com/example/sample/TextUtils.java",
+        "line": 4,
+        "message": "Add a private constructor to hide the implicit public one.",
+        "effort": "5min",
+        "type": "CODE_SMELL",
+        "status": "OPEN"
+      }
+    },
+    {
+      "lineContains": "int length = text.length();",
+      "issue": {
+        "key": "AYsampleS1481",
+        "rule": "java:S1481",
+        "severity": "MINOR",
+        "component": "icemberg_sample-java:src/main/java/com/example/sample/TextUtils.java",
+        "line": 7,
+        "message": "Remove this unused \"length\" local variable.",
+        "effort": "5min",
+        "type": "CODE_SMELL",
+        "status": "OPEN"
+      }
+    },
+    {
+      "lineContains": "System.out.println",
+      "issue": {
+        "key": "AYsampleS106",
+        "rule": "java:S106",
+        "severity": "MAJOR",
+        "component": "icemberg_sample-java:src/main/java/com/example/sample/TextUtils.java",
+        "line": 8,
+        "message": "Replace this use of System.out by a logger.",
+        "effort": "10min",
+        "type": "CODE_SMELL",
+        "status": "OPEN"
+      }
+    }
+  ]
+}
