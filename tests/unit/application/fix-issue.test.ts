@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FixIssue } from '../../../src/application/use-cases/fix-issue.ts';
 import { TaskNotFoundError, TransientError } from '../../../src/domain/errors.ts';
 import type { CodeFixer } from '../../../src/domain/ports/code-fixer.ts';
+import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { TRUNCATION_MARKER } from '../../../src/domain/policies/untrusted-text.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW } from '../../support/domain.ts';
@@ -72,6 +73,54 @@ describe('FixIssue', () => {
     expect(world.fixer.requests()).toEqual([]);
     expect(world.workspace.commitsOn('nightshift/AX-1')).toHaveLength(1);
     expect((await world.ledger.get('AX-1'))?.attempts.at(-1)?.changedFiles).toEqual([APP]);
+  });
+
+  it.each([
+    ['hides the issue', { [APP]: NOSONAR_EDIT }, 'NEEDS_HUMAN', /^NoGamingPolicy: .*NOSONAR/],
+    ['breaks the limits', { 'pom.xml': '<project/>\n' }, 'SKIPPED', /^FixLimits: "pom.xml"/],
+  ] as const)(
+    'rejects a commit found after a crash that %s',
+    async (_what, edits, status, reason) => {
+      const world = aWorld();
+      const fixing = (await queueTask(world)).transition({ type: 'start_fix' }, NOW);
+      await world.ledger.save(fixing);
+      // The trailer alone proves nothing: the fixer can write the same one into its own commit.
+      await world.workspace.prepareBranch(fixing);
+      world.workspace.edit(edits);
+      await world.workspace.commitFix(fixing, 'fix: java:S1118 (AX-1)');
+
+      const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+      expect(result).toMatchObject({ status, outcome: 'REJECTED', commitSha: undefined });
+      expect(result.reason).toMatch(reason);
+      expect(world.fixer.requests()).toEqual([]);
+    },
+  );
+
+  it('fails the attempt when the commit found after a crash changed no file', async () => {
+    const world = aWorld();
+    await world.ledger.save((await queueTask(world)).transition({ type: 'start_fix' }, NOW));
+    const found = { sha: 'a'.repeat(40), diff: { files: [] } };
+    const workspace: Workspace = {
+      prepareBranch: (task) => world.workspace.prepareBranch(task),
+      diffStats: (task) => world.workspace.diffStats(task),
+      commitFix: (task, message) => world.workspace.commitFix(task, message),
+      attemptCommit: () => Promise.resolve(found),
+      reset: (task) => world.workspace.reset(task),
+      publish: (task) => world.workspace.publish(task),
+    };
+
+    const result = await new FixIssue({ ...world, workspace }, FIX_DEFAULTS).execute({
+      key: 'AX-1',
+      brief: BRIEF,
+      attempt: 1,
+    });
+
+    expect(result).toMatchObject({
+      status: 'RETRYABLE',
+      outcome: 'FAILED',
+      reason: 'The commit found for this attempt changed no file',
+    });
   });
 
   it.each(['FAILED', 'TIMED_OUT'] as const)(

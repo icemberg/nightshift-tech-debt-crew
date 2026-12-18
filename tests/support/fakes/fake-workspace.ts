@@ -79,12 +79,7 @@ export class FakeWorkspace implements Workspace {
 
   public diffStats(task: FixTaskState): Promise<DiffStats> {
     return settle(() => {
-      const before = this.checkedOutTip(task).files;
-      const paths = [...new Set([...before.keys(), ...this.tree.keys()])].sort(compareCodeUnits);
-      const files = paths.flatMap((path) =>
-        changedFile(path, before.get(path), this.tree.get(path)),
-      );
-      return Object.freeze({ files: Object.freeze(files) });
+      return diffBetween(this.checkedOutTip(task).files, this.tree);
     });
   }
 
@@ -112,10 +107,7 @@ export class FakeWorkspace implements Workspace {
         return undefined;
       }
       const before = this.commits.get(tip.parent ?? '')?.files ?? new Map<string, FakeFile>();
-      const changedFiles = [...new Set([...before.keys(), ...tip.files.keys()])]
-        .filter((path) => !sameFile(before.get(path), tip.files.get(path)))
-        .sort(compareCodeUnits);
-      return Object.freeze({ sha: tip.sha, changedFiles: Object.freeze(changedFiles) });
+      return Object.freeze({ sha: tip.sha, diff: diffBetween(before, tip.files) });
     });
   }
 
@@ -242,6 +234,15 @@ function sameTree(
   return (
     left.size === right.size && [...left].every(([path, file]) => sameFile(file, right.get(path)))
   );
+}
+
+function diffBetween(
+  before: ReadonlyMap<string, FakeFile>,
+  after: ReadonlyMap<string, FakeFile>,
+): DiffStats {
+  const paths = [...new Set([...before.keys(), ...after.keys()])].sort(compareCodeUnits);
+  const files = paths.flatMap((path) => changedFile(path, before.get(path), after.get(path)));
+  return Object.freeze({ files: Object.freeze(files) });
 }
 
 function changedFile(

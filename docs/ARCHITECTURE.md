@@ -210,7 +210,7 @@ result and no duplicate side effects.
 | Use case | Does | Idempotency check before acting |
 |---|---|---|
 | `ScoutIssues` | fetch issues, apply the safe-issue spec, create `QUEUED` tasks for new keys | skip keys already in the ledger |
-| `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, return it |
+| `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
 | `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
 | `PublishReport` | render and send the report | report id = shift date; skip if already sent |

@@ -148,11 +148,26 @@ export function workspaceContract(
     });
 
     describe('attemptCommit', () => {
-      it('finds the commit of the current attempt and the files it changed', async () => {
+      it('finds the commit of the current attempt and its diff', async () => {
         const { port } = subject();
         const sha = await commitEdit(FIRST, 'class App {\n  long count;\n}\n');
 
-        expect(await port.attemptCommit(FIRST)).toEqual({ sha, changedFiles: [APP] });
+        expect(await port.attemptCommit(FIRST)).toEqual({
+          sha,
+          diff: {
+            files: [
+              {
+                path: APP,
+                kind: 'regular',
+                linesAdded: 1,
+                linesDeleted: 1,
+                addedLines: ['  long count;'],
+                removedLines: ['  int count;'],
+                binary: false,
+              },
+            ],
+          },
+        });
       });
 
       it('finds nothing before the attempt commits, or for a later attempt', async () => {

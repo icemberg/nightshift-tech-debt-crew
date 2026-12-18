@@ -6,7 +6,7 @@ import type { NoGamingPolicy, NoGamingViolation } from '../../domain/policies/no
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
 import type { CodeFixer, FixOutcome } from '../../domain/ports/code-fixer.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
-import type { Workspace } from '../../domain/ports/workspace.ts';
+import type { AttemptCommit, Workspace } from '../../domain/ports/workspace.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
@@ -45,8 +45,8 @@ export interface FixIssueResult {
 /**
  * Runs one fix attempt (ARCHITECTURE.md §7): prepares the branch, calls the fixer, checks the real
  * diff with FixLimits and NoGamingPolicy, and commits only a fix both accept. A rejected or failed
- * fix is reset. Idempotent: a replay finds the attempt's commit by its trailer and returns it, and
- * an attempt that has already ended is never started again.
+ * fix is reset. Idempotent: a replay finds the attempt's commit by its trailer, checks it the same
+ * way and returns it, and an attempt that has already ended is never started again.
  */
 export class FixIssue {
   readonly #ports: FixIssuePorts;
@@ -92,7 +92,7 @@ export class FixIssue {
     await retryTransient(this.#ports, step, () => workspace.prepareBranch(task));
     const existing = await workspace.attemptCommit(task);
     if (existing !== undefined) {
-      return this.#committed(task, existing.sha, existing.changedFiles);
+      return this.#resume(task, existing);
     }
     const outcome = await this.#runFixer(task, brief);
     if (outcome.status !== 'COMPLETED') {
@@ -102,7 +102,18 @@ export class FixIssue {
     if (diff.files.length === 0) {
       return this.#failed(task, `The fixer changed no file: ${outcome.summary}`);
     }
-    return this.#checkAndCommit(task, diff);
+    return this.#acceptIfClean(task, diff, () => workspace.commitFix(task, fixTitle(task)));
+  }
+
+  /**
+   * Takes over a commit made before a crash. Its trailer does not prove that the crew made it, so it
+   * passes both policies like a new fix.
+   */
+  async #resume(task: FixTask, commit: AttemptCommit): Promise<FixIssueResult> {
+    if (commit.diff.files.length === 0) {
+      return this.#failed(task, 'The commit found for this attempt changed no file');
+    }
+    return this.#acceptIfClean(task, commit.diff, () => Promise.resolve(commit.sha));
   }
 
   #runFixer(task: FixTask, brief: string): Promise<FixOutcome> {
@@ -116,18 +127,18 @@ export class FixIssue {
     return retryTransient(this.#ports, step, () => this.#ports.fixer.fix(request));
   }
 
-  async #checkAndCommit(task: FixTask, diff: DiffStats): Promise<FixIssueResult> {
+  async #acceptIfClean(
+    task: FixTask,
+    diff: DiffStats,
+    commit: () => Promise<string>,
+  ): Promise<FixIssueResult> {
     const gaming = this.#options.noGaming.check(diff);
     const limits = this.#options.fixLimits.check(diff);
     if (gaming.length > 0 || limits.length > 0) {
       return this.#rejected(task, gaming, limits);
     }
-    const sha = await this.#ports.workspace.commitFix(task, fixTitle(task));
-    return this.#committed(
-      task,
-      sha,
-      diff.files.map((file) => file.path),
-    );
+    const changedFiles = diff.files.map((file) => file.path);
+    return this.#committed(task, await commit(), changedFiles);
   }
 
   /** Gaming goes to a human (it tried to hide a problem); a fix over the limits is skipped. */

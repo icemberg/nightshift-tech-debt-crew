@@ -11,8 +11,8 @@ export interface PublishResult {
 /** A commit an attempt made, found again by its trailer. */
 export interface AttemptCommit {
   readonly sha: string;
-  /** The paths the commit changed, sorted. */
-  readonly changedFiles: readonly string[];
+  /** What the commit changed. The fixer can forge a trailer, so the caller checks this diff too. */
+  readonly diff: DiffStats;
 }
 
 /**

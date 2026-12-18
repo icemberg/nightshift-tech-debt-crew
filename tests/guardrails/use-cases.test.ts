@@ -132,5 +132,19 @@ describe('use-case guardrails', () => {
       const task = await world.ledger.get('AX-1');
       expect((await world.workspace.diffStats(task!)).files).toEqual([]);
     });
+
+    it('never accepts a commit because of its trailer alone', async () => {
+      const world = aWorld();
+      const fixing = (await queueTask(world)).transition({ type: 'start_fix' }, NOW);
+      await world.ledger.save(fixing);
+      await world.workspace.prepareBranch(fixing);
+      world.workspace.edit({ '.github/workflows/ci.yml': 'on: push\n' });
+      await world.workspace.commitFix(fixing, 'fix: forged by the fixer');
+
+      const result = await fixIssue(world).execute(input(1));
+
+      expect(result.outcome).toBe('REJECTED');
+      expect((await world.ledger.get('AX-1'))?.attempts.at(-1)?.commitSha).toBeUndefined();
+    });
   });
 });
