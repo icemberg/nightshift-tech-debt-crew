@@ -7,6 +7,8 @@ import { FixTask } from '../../src/domain/model/fix-task.ts';
 import { FixIssue, type FixIssueOptions } from '../../src/application/use-cases/fix-issue.ts';
 import { VerifyFix, type VerifyFixOptions } from '../../src/application/use-cases/verify-fix.ts';
 import type { GateAnalysis } from '../../src/domain/policies/gate-result.ts';
+import { BuildNightSummary } from '../../src/application/use-cases/build-night-summary.ts';
+import { PublishReport } from '../../src/application/use-cases/publish-report.ts';
 import {
   ScoutIssues,
   type ScoutIssuesOptions,
@@ -107,6 +109,14 @@ export const VERIFY_DEFAULTS: VerifyFixOptions = {
 
 export function verifyFix(world: World, options: Partial<VerifyFixOptions> = {}): VerifyFix {
   return new VerifyFix(world, { ...VERIFY_DEFAULTS, ...options });
+}
+
+export function buildNightSummary(world: World): BuildNightSummary {
+  return new BuildNightSummary(world);
+}
+
+export function publishReport(world: World): PublishReport {
+  return new PublishReport(world, buildNightSummary(world));
 }
 
 /** Queues AX-1 and commits a clean fix for it; returns the commit SHA. */
