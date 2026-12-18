@@ -24,7 +24,7 @@ export interface StubSonarScenario {
   readonly token: string;
   readonly projectKey: string;
   readonly issues?: readonly SonarApiIssue[];
-  /** Analyses per pull request key, served one per gate call; the last one repeats. */
+  /** Analyses per pull request key. Each pull request list moves on one; the last one repeats. */
   readonly analyses?: Readonly<Record<string, readonly GateAnalysis[]>>;
 }
 
@@ -85,7 +85,7 @@ export class StubSonarServer {
     this.analyses.set(key, [...(this.analyses.get(key) ?? []), ...analyses]);
   }
 
-  /** The analysis the last gate call for this pull request served, SHA included. */
+  /** The analysis the last pull request list served for this pull request, SHA included. */
   public currentAnalysis(pr: number | string): GateAnalysis | undefined {
     return this.current.get(String(pr));
   }
@@ -133,6 +133,9 @@ export class StubSonarServer {
     if (url.pathname === '/api/issues/search') {
       return this.issuesPage(url.searchParams);
     }
+    if (url.pathname === '/api/project_pull_requests/list') {
+      return this.pullRequestList(url.searchParams);
+    }
     if (url.pathname === '/api/qualitygates/project_status') {
       return this.gateStatus(url.searchParams);
     }
@@ -171,14 +174,10 @@ export class StubSonarServer {
     if (params.get('projectKey') !== this.scenario.projectKey || pr === null) {
       return [404, errors('Project or pull request not found')];
     }
-    const analyses = this.analyses.get(pr) ?? [];
-    const position = this.served.get(pr) ?? 0;
-    const analysis = analyses.at(Math.min(position, analyses.length - 1));
+    const analysis = this.current.get(pr);
     if (analysis === undefined) {
       return [200, { projectStatus: { status: 'NONE', conditions: [] } }];
     }
-    this.served.set(pr, position + 1);
-    this.current.set(pr, analysis);
     const conditions = analysis.failedConditions.map((condition) => ({
       status: 'ERROR',
       metricKey: condition.metric,
@@ -186,9 +185,43 @@ export class StubSonarServer {
       errorThreshold: condition.threshold,
       actualValue: condition.actual,
     }));
-    const status = analysis.status === 'PASSED' ? 'OK' : 'ERROR';
-    return [200, { projectStatus: { status, conditions } }];
+    return [200, { projectStatus: { status: apiStatus(analysis), conditions } }];
   }
+
+  private pullRequestList(params: URLSearchParams): Reply {
+    if (params.get('project') !== this.scenario.projectKey) {
+      return [404, errors('Project not found')];
+    }
+    const pullRequests = [...this.analyses.keys()].flatMap((key) => {
+      const analysis = this.nextAnalysis(key);
+      return analysis === undefined
+        ? []
+        : [
+            {
+              key,
+              status: { qualityGateStatus: apiStatus(analysis) },
+              commit: { sha: analysis.sha },
+            },
+          ];
+    });
+    return [200, { pullRequests }];
+  }
+
+  /** Moves the pull request on to its next analysis, or stays on the last one. */
+  private nextAnalysis(key: string): GateAnalysis | undefined {
+    const analyses = this.analyses.get(key) ?? [];
+    const position = this.served.get(key) ?? 0;
+    const analysis = analyses.at(Math.min(position, analyses.length - 1));
+    if (analysis !== undefined) {
+      this.served.set(key, position + 1);
+      this.current.set(key, analysis);
+    }
+    return analysis;
+  }
+}
+
+function apiStatus(analysis: GateAnalysis): string {
+  return analysis.status === 'PASSED' ? 'OK' : 'ERROR';
 }
 
 function errors(message: string): unknown {

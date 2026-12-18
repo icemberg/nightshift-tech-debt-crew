@@ -61,6 +61,14 @@ describe('StubSonarServer', () => {
     );
   }
 
+  function pullRequests(): Promise<unknown> {
+    return getJson(`/api/project_pull_requests/list?project=${PROJECT}`);
+  }
+
+  function listed(sha: string, qualityGateStatus: string, key = '7'): unknown {
+    return { pullRequests: [{ key, status: { qualityGateStatus }, commit: { sha } }] };
+  }
+
   it('pages the issues of the project', async () => {
     const first = await getJson(`/api/issues/search?projects=${PROJECT}&ps=2&p=1`);
     const last = await getJson(`/api/issues/search?projects=${PROJECT}&ps=2&p=3`);
@@ -97,9 +105,19 @@ describe('StubSonarServer', () => {
     expect(JSON.stringify(server.requests())).not.toContain(TOKEN);
   });
 
-  it('serves the analyses of a pull request in order, then repeats the last', async () => {
-    expect(await gate(7)).toEqual({ projectStatus: { status: 'OK', conditions: [] } });
+  it('lists the analyses of a pull request in order, then repeats the last', async () => {
+    expect(await pullRequests()).toEqual(listed(OLD, 'OK'));
     expect(server.currentAnalysis(7)?.sha).toBe(OLD);
+    expect(await pullRequests()).toEqual(listed(NEW, 'ERROR'));
+    expect(await pullRequests()).toEqual(listed(NEW, 'ERROR'));
+    expect(server.currentAnalysis(7)?.sha).toBe(NEW);
+  });
+
+  it('reports the gate of the analysis it listed last, without moving on', async () => {
+    await pullRequests();
+    expect(await gate(7)).toEqual({ projectStatus: { status: 'OK', conditions: [] } });
+    expect(await gate(7)).toEqual({ projectStatus: { status: 'OK', conditions: [] } });
+    await pullRequests();
 
     const failed = {
       projectStatus: {
@@ -116,8 +134,6 @@ describe('StubSonarServer', () => {
       },
     };
     expect(await gate(7)).toEqual(failed);
-    expect(await gate(7)).toEqual(failed);
-    expect(server.currentAnalysis(7)?.sha).toBe(NEW);
   });
 
   it('reports no gate for a pull request with no analysis, until one is added', async () => {
@@ -125,6 +141,7 @@ describe('StubSonarServer', () => {
     expect(server.currentAnalysis(8)).toBeUndefined();
 
     server.analyse(8, { sha: NEW, status: 'PASSED', failedConditions: [] });
+    await pullRequests();
 
     expect(await gate(8)).toMatchObject({ projectStatus: { status: 'OK' } });
     expect(server.currentAnalysis(8)?.sha).toBe(NEW);
@@ -141,5 +158,6 @@ describe('StubSonarServer', () => {
   it('answers 404 for an unknown route and 400 without a project', async () => {
     expect((await get('/api/rules/search')).status).toBe(404);
     expect((await get('/api/issues/search')).status).toBe(400);
+    expect((await get('/api/project_pull_requests/list?project=other')).status).toBe(404);
   });
 });

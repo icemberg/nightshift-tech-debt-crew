@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { toSonarIssue } from '../../src/infrastructure/sonar/issue-translation.ts';
 import { issuePageSchema } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
+import {
+  projectStatusSchema,
+  pullRequestListSchema,
+} from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { readText } from '../support/harness-fs.ts';
 
 // Recorded real responses (tests/support/fixtures/sonar/README.md) must match our schemas.
@@ -39,5 +43,37 @@ describe('recorded SonarQube Cloud responses', () => {
       ['BUG', 'CRITICAL', undefined],
       ['VULNERABILITY', 'CRITICAL', undefined],
     ]);
+  });
+
+  it('api/project_pull_requests/list names the gate status and the full commit id', () => {
+    const { pullRequests } = pullRequestListSchema.parse(recorded('pull-requests-list.json'));
+
+    expect(pullRequests).toEqual([
+      {
+        key: '9',
+        status: { qualityGateStatus: 'OK' },
+        commit: { sha: '994cf8e30628562284e6554a6c406feb22068ded' },
+      },
+      {
+        key: '5',
+        status: { qualityGateStatus: 'OK' },
+        commit: { sha: 'b206537b74accfb543f7a9f33af5aba3028e13a7' },
+      },
+    ]);
+  });
+
+  it.each([
+    ['project-status-passed.json', 'OK', []],
+    ['project-status-failed.json', 'ERROR', ['new_security_hotspots_reviewed']],
+  ])('api/qualitygates/project_status parses (%s)', (file, status, failed) => {
+    const { projectStatus } = projectStatusSchema.parse(recorded(file));
+
+    expect(projectStatus.status).toBe(status);
+    expect(projectStatus.conditions).toHaveLength(4);
+    expect(
+      projectStatus.conditions
+        .filter((condition) => condition.status === 'ERROR')
+        .map((condition) => condition.metricKey),
+    ).toEqual(failed);
   });
 });

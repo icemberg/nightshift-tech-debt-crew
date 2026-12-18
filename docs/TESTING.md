@@ -72,7 +72,7 @@ Built once, shared by every suite:
 | `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, so agent runs are deterministic and free |
 | `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub |
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
-| `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens stripped) |
+| `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens, names and keys stripped; the failed gate is edited by hand until a real one exists) |
 | `fixtures/injections/*` | the prompt-injection corpus (§5.8) |
 | `CanarySecrets` | sets fake secrets with unique markers and scans every output for them |
 

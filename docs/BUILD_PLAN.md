@@ -75,10 +75,10 @@ runs the port's contract suite against the real adapter (§5.5).
    launchers safely, still with an argument array.
 2. `FileTaskLedger` (atomic write) and `JsonlRunLog` (secret redaction).
 3. `SonarCloudIssueSource` and `SonarCloudQualityGate`, with recorded-response schema contracts.
-   `project_status` does not say which commit it analysed: confirm it through the GitHub check
-   run SonarQube posts on that exact SHA (`repos/{owner}/{repo}/commits/{sha}/check-runs`), and
-   report PENDING when there is none (`gateResultForCommit`). Record the real responses into
-   `tests/support/fixtures/sonar/` here.
+   `project_status` does not say which commit it analysed: take the verdict and the commit from
+   the pull request's analysis (`api/project_pull_requests/list` returns both in one response), and
+   report PENDING when there is none for that exact SHA (`gateResultForCommit`). Record the real
+   responses into `tests/support/fixtures/sonar/` here.
 4. `GitCliWorkspace` (refuses the default branch in every spelling) and `GhCliPullRequestHost`.
 5. `MavenTestRunner`.
 6. `TirionCliCodeFixer` (ARCHITECTURE.md §8.1), with a recorded result-json contract.

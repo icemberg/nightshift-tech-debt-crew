@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { SonarConnection } from '../../src/infrastructure/sonar/sonar-connection.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
+import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { CANARY_PATTERN, canaryMarker } from '../support/canary-secrets.ts';
+import { A_COMMIT } from '../support/domain.ts';
 import { everythingShownBy } from '../support/error-text.ts';
 import { loadInjectionCorpus, renderPayload } from '../support/injections.ts';
 import { anApiIssue, connectionTo, retryingHttp, startStubSonar } from '../support/sonar.ts';
@@ -34,12 +37,18 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
   it.each([401, 404, 503])('never show the token in the error for HTTP %i', async (status) => {
     const token = canaryMarker('sonar');
     server = await startStubSonar(token);
-    server.failNext(status, 10);
-    const source = new SonarCloudIssueSource(retryingHttp(), connectionTo(server, token));
+    server.failNext(status, 20);
+    const connection: SonarConnection = connectionTo(server, token);
+    const issues = new SonarCloudIssueSource(retryingHttp(), connection);
+    const gate = new SonarCloudQualityGate(retryingHttp(), connection);
 
-    const shown = everythingShownBy(await rejectionOf(source.listOpenIssues()));
+    const shown = [
+      everythingShownBy(await rejectionOf(issues.listOpenIssues())),
+      everythingShownBy(await rejectionOf(gate.status({ pr: 7, sha: A_COMMIT }))),
+    ].join('\n');
 
     expect(shown).toContain('sonar.issues');
+    expect(shown).toContain('sonar.pull_requests');
     expect(shown).not.toMatch(CANARY_PATTERN);
   });
 

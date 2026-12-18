@@ -5,10 +5,12 @@ import { describe } from 'vitest';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
+import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { makeTempDir, removeTree } from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
+import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 
@@ -46,6 +48,20 @@ describe('port contracts against the real adapters', () => {
       driver: {
         seed: (issues) => {
           server.setIssues(issues.map(toApiIssue));
+          return Promise.resolve();
+        },
+      },
+      cleanup: () => server.close(),
+    };
+  });
+
+  qualityGateContract('SonarCloudQualityGate', async () => {
+    const server = await startStubSonar();
+    return {
+      port: new SonarCloudQualityGate(retryingHttp(), connectionTo(server)),
+      driver: {
+        analyse: (pr, ...analyses) => {
+          server.analyse(pr, ...analyses);
           return Promise.resolve();
         },
       },

@@ -1,0 +1,42 @@
+{
+  "pullRequests": [
+    {
+      "key": "9",
+      "title": "chore(deps-dev): bump typescript from 5.9.3 to 6.0.3",
+      "branch": "dependabot/npm_and_yarn/typescript-6.0.3",
+      "base": "main",
+      "status": { "qualityGateStatus": "OK", "bugs": 0, "vulnerabilities": 0, "codeSmells": 0 },
+      "analysisDate": "2026-12-17T18:17:52+0000",
+      "url": "https://github.com/icemberg/nightshift-tech-debt-crew/pull/9",
+      "target": "main",
+      "commit": {
+        "sha": "994cf8e30628562284e6554a6c406feb22068ded",
+        "author": { "name": "dependabot[bot]" },
+        "date": "2026-12-17T18:17:43+0000",
+        "message": "chore(deps-dev): bump typescript from 5.9.3 to 6.0.3"
+      },
+      "contributors": [{ "name": "dependabot[bot]", "login": "", "avatar": "" }],
+      "pullRequestUuidV1": "uuid-v1-9",
+      "pullRequestId": "uuid-9"
+    },
+    {
+      "key": "5",
+      "title": "chore(deps-dev): bump eslint-plugin-security from 3.0.1 to 4.2.1",
+      "branch": "dependabot/npm_and_yarn/eslint-plugin-security-4.2.1",
+      "base": "main",
+      "status": { "qualityGateStatus": "OK", "bugs": 0, "vulnerabilities": 0, "codeSmells": 0 },
+      "analysisDate": "2026-12-17T18:17:51+0000",
+      "url": "https://github.com/icemberg/nightshift-tech-debt-crew/pull/5",
+      "target": "main",
+      "commit": {
+        "sha": "b206537b74accfb543f7a9f33af5aba3028e13a7",
+        "author": { "name": "dependabot[bot]" },
+        "date": "2026-12-17T18:17:42+0000",
+        "message": "chore(deps-dev): bump eslint-plugin-security from 3.0.1 to 4.2.1"
+      },
+      "contributors": [{ "name": "dependabot[bot]", "login": "", "avatar": "" }],
+      "pullRequestUuidV1": "uuid-v1-5",
+      "pullRequestId": "uuid-5"
+    }
+  ]
+}
