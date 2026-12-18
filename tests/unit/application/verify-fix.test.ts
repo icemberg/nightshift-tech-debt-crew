@@ -1,0 +1,315 @@
+import { describe, expect, it } from 'vitest';
+
+import { GATE_POLL_INTERVAL_MS, VerifyFix } from '../../../src/application/use-cases/verify-fix.ts';
+import {
+  AttemptCommitMismatchError,
+  PermanentError,
+  TaskNotFoundError,
+} from '../../../src/domain/errors.ts';
+import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
+import type { QualityGate } from '../../../src/domain/ports/quality-gate.ts';
+import type { Workspace } from '../../../src/domain/ports/workspace.ts';
+import { rejectionOf } from '../../contract/suites/contract.ts';
+import {
+  VERIFY_DEFAULTS,
+  analysis,
+  aWorld,
+  fixedTask,
+  queueTask,
+  verifyFix,
+  type World,
+} from '../../support/use-case-world.ts';
+
+const OTHER = 'd'.repeat(40);
+const TEN_MINUTES = 10 * 60_000;
+const PR_URL = 'https://github.com/example/target/pull/1';
+
+/** The world's workspace, with `publish` reporting another commit. */
+function pushingOther(world: World): Workspace {
+  const { workspace } = world;
+  return {
+    prepareBranch: (task) => workspace.prepareBranch(task),
+    diffStats: (task) => workspace.diffStats(task),
+    commitFix: (task, message) => workspace.commitFix(task, message),
+    attemptCommit: (task) => workspace.attemptCommit(task),
+    reset: (task) => workspace.reset(task),
+    publish: () => Promise.resolve({ sha: OTHER, pushed: true }),
+  };
+}
+
+async function storedTask(world: World): Promise<FixTaskState> {
+  const task = await world.ledger.get('AX-1');
+  if (task === undefined) {
+    throw new Error('AX-1 is not in the ledger');
+  }
+  return task;
+}
+
+describe('VerifyFix', () => {
+  it('tests, pushes the recorded commit, opens a PR and waits for its gate', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result).toEqual({
+      key: 'AX-1',
+      status: 'READY',
+      pullRequestUrl: PR_URL,
+      reason: undefined,
+    });
+    expect(world.workspace.pushes()).toEqual([{ branch: 'nightshift/AX-1', sha }]);
+    expect(world.gate.queries()).toEqual([{ pr: 1, sha }]);
+    expect(world.pullRequests.pullRequests()[0]?.draft).toMatchObject({
+      branch: 'nightshift/AX-1',
+      base: 'main',
+      title: 'fix: java:S1118 (AX-1)',
+    });
+    expect((await storedTask(world)).pullRequestNumber).toBe(1);
+    expect(world.runLog.names().slice(2)).toEqual([
+      'verify.tests_passed',
+      'verify.pr_opened',
+      'verify.gate',
+      'task.ready',
+    ]);
+  });
+
+  it('makes the task RETRYABLE with the truncated test output, and pushes nothing', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    world.testRunner.willReport({ status: 'FAILED', output: `AppTest failed\n${'x'.repeat(500)}` });
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('RETRYABLE');
+    expect(result.reason).toMatch(/^The tests ended FAILED:\nAppTest failed/);
+    expect(result.reason).toHaveLength(VERIFY_DEFAULTS.maxUntrustedTextChars);
+    expect(world.workspace.pushes()).toEqual([]);
+    expect(world.pullRequests.pullRequests()).toEqual([]);
+  });
+
+  it('makes the task RETRYABLE with the failed conditions when the gate fails', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha, 'FAILED'));
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('RETRYABLE');
+    expect(result.reason).toBe('The quality gate FAILED: new_coverage was 50.0 (threshold 80)');
+  });
+
+  it('names a failed condition without values as unknown', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, { sha, status: 'FAILED', failedConditions: [{ metric: 'new_bugs' }] });
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.reason).toBe('The quality gate FAILED: new_bugs was ? (threshold ?)');
+  });
+
+  it('hands the task to a human with the PR link when the gate stays PENDING', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    const start = world.clock.now().getTime();
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toBe(`The quality gate was still PENDING after 10 minutes: ${PR_URL}`);
+    expect(world.clock.now().getTime() - start).toBe(TEN_MINUTES);
+    expect(world.gate.queries()).toHaveLength(TEN_MINUTES / GATE_POLL_INTERVAL_MS + 1);
+  });
+
+  it('never reads an older commit PASSED as this commit passing', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    world.gate.analyse(1, analysis(OTHER, 'PASSED'));
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+  });
+
+  it('waits through PENDING polls until its own commit is analysed', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(OTHER), analysis(OTHER), analysis(sha));
+    const start = world.clock.now().getTime();
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('READY');
+    expect(world.clock.now().getTime() - start).toBe(2 * GATE_POLL_INTERVAL_MS);
+  });
+
+  it('reuses the pull request that is already open for the branch', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    const draft = { branch: 'nightshift/AX-1', base: 'main', title: 'earlier', body: '' };
+    const existing = await world.pullRequests.findOrOpen(draft);
+    world.gate.analyse(existing.number, analysis(sha));
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result).toMatchObject({ status: 'READY', pullRequestUrl: existing.url });
+    expect(world.pullRequests.pullRequests()).toHaveLength(1);
+  });
+
+  it('pushes and opens nothing again on a rerun', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    await verifyFix(world).execute({ key: 'AX-1' });
+    const before = await storedTask(world);
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('READY');
+    expect(await storedTask(world)).toEqual(before);
+    expect(world.workspace.pushes()).toHaveLength(1);
+    expect(world.pullRequests.pullRequests()).toHaveLength(1);
+  });
+
+  it('keeps the gate deadline across a restart', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    const crashing: QualityGate = {
+      status: () => Promise.reject(new PermanentError('SONAR_AUTH', 'HTTP 401')),
+    };
+    await rejectionOf(
+      new VerifyFix({ ...world, gate: crashing }, VERIFY_DEFAULTS).execute({ key: 'AX-1' }),
+    );
+    const openedAt = Date.parse((await storedTask(world)).updatedAt);
+    world.clock.advance(8 * 60_000);
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(world.clock.now().getTime() - openedAt).toBe(TEN_MINUTES);
+  });
+
+  it('refuses when the branch does not hold the recorded commit', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    const stored = await storedTask(world);
+    const attempts = stored.attempts.map((attempt) => ({ ...attempt, commitSha: OTHER }));
+    await world.ledger.save({ ...stored, attempts });
+
+    const error = await rejectionOf(verifyFix(world).execute({ key: 'AX-1' }));
+
+    expect(error).toBeInstanceOf(AttemptCommitMismatchError);
+    expect(world.testRunner.runs).toBe(0);
+  });
+
+  it('refuses to go on when the push reports another commit', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+    const verify = new VerifyFix({ ...world, workspace: pushingOther(world) }, VERIFY_DEFAULTS);
+
+    const error = await rejectionOf(verify.execute({ key: 'AX-1' }));
+
+    expect(error).toBeInstanceOf(AttemptCommitMismatchError);
+    expect(world.pullRequests.pullRequests()).toEqual([]);
+  });
+
+  it('merges a passed fix when auto-merge is on', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('MERGED');
+    expect(world.pullRequests.pullRequests()[0]?.state).toBe('MERGED');
+  });
+
+  it('leaves a passed fix READY for a human when auto-merge is off', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+
+    await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(world.pullRequests.pullRequests()[0]?.state).toBe('OPEN');
+  });
+
+  it('does not merge when the gate check before the merge is not PASSED for the commit', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha), analysis(OTHER));
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('READY');
+    expect(world.pullRequests.pullRequests()[0]?.state).toBe('OPEN');
+    expect(world.runLog.names()).toContain('verify.merge_refused');
+  });
+
+  it('completes a merge that happened before a crash', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    await verifyFix(world).execute({ key: 'AX-1' });
+    await world.pullRequests.merge(1);
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('MERGED');
+  });
+
+  it('hands a merge conflict to a human', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    world.pullRequests.conflict(1);
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toBe(`The merge was refused (MERGE_CONFLICT): ${PR_URL}`);
+  });
+
+  it('hands a closed pull request to a human', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    await verifyFix(world).execute({ key: 'AX-1' });
+    await world.pullRequests.close(1, 'closed by a reviewer');
+
+    const result = await verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' });
+
+    expect(result.reason).toContain('(PR_CLOSED)');
+  });
+
+  it('throws any other merge error on', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    await verifyFix(world).execute({ key: 'AX-1' });
+    await world.ledger.save({ ...(await storedTask(world)), pullRequestNumber: 99 });
+    world.gate.analyse(99, analysis(sha));
+
+    const error = await rejectionOf(verifyFix(world, { autoMerge: true }).execute({ key: 'AX-1' }));
+
+    expect(error).toMatchObject({ code: 'PR_NOT_FOUND' });
+  });
+
+  it('does nothing for a task that is not ready to verify', async () => {
+    const world = aWorld();
+    await queueTask(world);
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('QUEUED');
+    expect(world.testRunner.runs).toBe(0);
+  });
+
+  it('throws TaskNotFoundError for an unknown key', async () => {
+    const error = await rejectionOf(verifyFix(aWorld()).execute({ key: 'AX-404' }));
+
+    expect(error).toBeInstanceOf(TaskNotFoundError);
+  });
+});

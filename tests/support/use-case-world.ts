@@ -5,6 +5,8 @@ import { FixLimits } from '../../src/domain/policies/fix-limits.ts';
 import { NoGamingPolicy } from '../../src/domain/policies/no-gaming-policy.ts';
 import { FixTask } from '../../src/domain/model/fix-task.ts';
 import { FixIssue, type FixIssueOptions } from '../../src/application/use-cases/fix-issue.ts';
+import { VerifyFix, type VerifyFixOptions } from '../../src/application/use-cases/verify-fix.ts';
+import type { GateAnalysis } from '../../src/domain/policies/gate-result.ts';
 import {
   ScoutIssues,
   type ScoutIssuesOptions,
@@ -94,6 +96,35 @@ export const FIX_DEFAULTS: FixIssueOptions = {
 
 export function fixIssue(world: World, options: Partial<FixIssueOptions> = {}): FixIssue {
   return new FixIssue(world, { ...FIX_DEFAULTS, ...options });
+}
+
+export const VERIFY_DEFAULTS: VerifyFixOptions = {
+  defaultBranch: 'main',
+  gateTimeoutMinutes: 10,
+  autoMerge: false,
+  maxUntrustedTextChars: 200,
+};
+
+export function verifyFix(world: World, options: Partial<VerifyFixOptions> = {}): VerifyFix {
+  return new VerifyFix(world, { ...VERIFY_DEFAULTS, ...options });
+}
+
+/** Queues AX-1 and commits a clean fix for it; returns the commit SHA. */
+export async function fixedTask(world: World): Promise<string> {
+  await queueTask(world);
+  world.fixer.willRun({ edits: { [APP]: APP_FIXED } });
+  const result = await fixIssue(world).execute({ key: 'AX-1', brief: 'Fix it.', attempt: 1 });
+  if (result.commitSha === undefined) {
+    throw new Error('The fix did not commit');
+  }
+  return result.commitSha;
+}
+
+/** A finished analysis of `sha`. */
+export function analysis(sha: string, status: 'PASSED' | 'FAILED' = 'PASSED'): GateAnalysis {
+  const failedConditions =
+    status === 'FAILED' ? [{ metric: 'new_coverage', actual: '50.0', threshold: '80' }] : [];
+  return { sha, status, failedConditions };
 }
 
 /** Saves a new QUEUED task for a safe issue and returns it. */

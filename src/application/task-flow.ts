@@ -71,6 +71,11 @@ export async function record(store: TaskStore, task: FixTask, entry: LogEntry): 
   }
 }
 
+/** The commit message and pull request title of a fix: allow-listed rule and safe key only. */
+export function fixTitle(task: FixTask): string {
+  return `fix: ${task.issue.rule} (${task.key})`;
+}
+
 /** Untrusted text cut to the budget, with the visible marker where it was cut. */
 export function untrusted(text: string, maxChars: number): string {
   return truncateUntrusted(text, maxChars).text;

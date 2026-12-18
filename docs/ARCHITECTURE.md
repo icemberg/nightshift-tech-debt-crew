@@ -264,7 +264,11 @@ On restart:
 
 - `runs/<date>/events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
   `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `fix.started`,
-  `fix.completed`, `verify.gate`, `task.ready`, `task.needs_human`, `shift.ended`.
+  `fix.completed`, `fix.failed`, `fix.rejected`, `verify.tests_passed`, `verify.tests_failed`,
+  `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
+  `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
+  (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `report.published`,
+  `report.already_sent`, `shift.ended`.
 - `runs/<date>/omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
 - `runs/<date>/morning-report.html` + `.md`: the report.
 
@@ -468,7 +472,9 @@ NightShiftError (code, message, cause, context)
 
 - **Retries** happen in one place per mechanism: `RetryingHttpClient` for HTTP, and the use case
   for whole steps (bounded by `MAX_ATTEMPTS_PER_TASK`). Exponential backoff with jitter, a maximum
-  number of attempts, and only for `TransientError`.
+  number of attempts, and only for `TransientError`. In the use cases (`retryTransient`): 3 tries
+  in all, each wait a random time up to 2 s × 2^(n−1), capped at 30 s (full jitter), waited
+  through the `Clock`; after the last try the error is thrown on and the task keeps its status.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
   key, moves that task to `NEEDS_HUMAN` or `RETRYABLE`, and continues with the next task.
   One bad issue never stops the night.

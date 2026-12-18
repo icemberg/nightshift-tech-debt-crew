@@ -1,0 +1,222 @@
+import { AttemptCommitMismatchError, PermanentError } from '../../domain/errors.ts';
+import type { FixTask } from '../../domain/model/fix-task.ts';
+import type { TaskStatus } from '../../domain/model/task-status.ts';
+import {
+  isSameCommit,
+  type GateCondition,
+  type GateResult,
+} from '../../domain/policies/gate-result.ts';
+import { mayMerge } from '../../domain/policies/merge-policy.ts';
+import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
+import type { PullRequestDraft, PullRequestHost } from '../../domain/ports/pull-request-host.ts';
+import type { QualityGate } from '../../domain/ports/quality-gate.ts';
+import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
+import type { TestResult, TestRunner } from '../../domain/ports/test-runner.ts';
+import type { Workspace } from '../../domain/ports/workspace.ts';
+import { retryTransient, type RetryContext } from '../retry.ts';
+import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
+
+/** How often the gate is asked while it is PENDING. */
+export const GATE_POLL_INTERVAL_MS = 30_000;
+
+// Merge refusals that need a person; any other merge error is thrown on.
+const MERGE_REFUSALS: ReadonlySet<string> = new Set(['MERGE_CONFLICT', 'PR_CLOSED']);
+
+export interface VerifyFixPorts extends RetryContext {
+  readonly ledger: TaskLedger;
+  readonly workspace: Workspace;
+  readonly testRunner: TestRunner;
+  readonly pullRequests: PullRequestHost;
+  readonly gate: QualityGate;
+}
+
+export interface VerifyFixOptions {
+  readonly defaultBranch: string;
+  readonly gateTimeoutMinutes: number;
+  readonly autoMerge: boolean;
+  readonly maxUntrustedTextChars: number;
+}
+
+export interface VerifyFixResult {
+  readonly key: string;
+  readonly status: TaskStatus;
+  readonly pullRequestUrl: string | undefined;
+  readonly reason: string | undefined;
+}
+
+/**
+ * Verifies a committed fix (ARCHITECTURE.md §7): runs the tests, pushes the recorded commit, opens
+ * (or reuses) its pull request, and waits for the quality gate of that exact commit until
+ * GATE_TIMEOUT_MINUTES. Merges only when mayMerge allows it. Idempotent: every step checks what the
+ * ledger already records, and the push and the pull request are no-ops when already done.
+ */
+export class VerifyFix {
+  readonly #ports: VerifyFixPorts;
+  readonly #options: VerifyFixOptions;
+
+  public constructor(ports: VerifyFixPorts, options: VerifyFixOptions) {
+    this.#ports = ports;
+    this.#options = options;
+  }
+
+  public async execute(input: { readonly key: string }): Promise<VerifyFixResult> {
+    let task = await loadTask(this.#ports.ledger, input.key);
+    if (task.status === 'FIXED') {
+      task = await this.#testAndOpen(task);
+    }
+    if (task.status === 'AWAITING_GATE') {
+      task = await this.#awaitGate(task);
+    }
+    if (task.status === 'READY') {
+      task = await this.#mergeIfAllowed(task);
+    }
+    const { key, status, pullRequestUrl, lastFeedback } = task;
+    return Object.freeze({ key, status, pullRequestUrl, reason: lastFeedback });
+  }
+
+  async #testAndOpen(task: FixTask): Promise<FixTask> {
+    const { workspace, testRunner } = this.#ports;
+    await this.#retry('workspace.prepareBranch', task, () => workspace.prepareBranch(task));
+    const commit = await workspace.attemptCommit(task);
+    assertCommit(task, commit?.sha);
+    const tests = await testRunner.run();
+    if (tests.status !== 'PASSED') {
+      return this.#testsFailed(task, tests);
+    }
+    await this.#log(task, 'verify.tests_passed', {});
+    const published = await this.#retry('workspace.publish', task, () => workspace.publish(task));
+    assertCommit(task, published.sha);
+    const draft = this.#draft(task);
+    const pr = await this.#retry('pullRequests.findOrOpen', task, () =>
+      this.#ports.pullRequests.findOrOpen(draft),
+    );
+    const event: TaskEvent = {
+      type: 'pr_opened',
+      pullRequestUrl: pr.url,
+      pullRequestNumber: pr.number,
+    };
+    const next = task.transition(event, this.#ports.clock.now());
+    const data = { pr: pr.number, sha: task.commitSha, pushed: published.pushed };
+    await record(this.#ports, next, { event: 'verify.pr_opened', data });
+    return next;
+  }
+
+  async #testsFailed(task: FixTask, tests: TestResult): Promise<FixTask> {
+    const text = `The tests ended ${tests.status}:\n${tests.output}`;
+    const feedback = untrusted(text, this.#options.maxUntrustedTextChars);
+    const next = advance(task, { type: 'tests_failed', feedback }, this.#ports.clock.now());
+    await record(this.#ports, next, { event: 'verify.tests_failed', level: 'warn' });
+    return next;
+  }
+
+  async #awaitGate(task: FixTask): Promise<FixTask> {
+    const gate = await this.#pollGate(task);
+    const now = this.#ports.clock.now();
+    const data = { pr: task.pullRequest, sha: task.commitSha, gate: gate.status };
+    const level = gate.status === 'PASSED' ? 'info' : 'warn';
+    const next = advance(task, this.#gateEvent(task, gate), now);
+    await record(this.#ports, next, { event: 'verify.gate', level, data });
+    return next;
+  }
+
+  /** Polls the gate for the task's commit until it is not PENDING or the deadline has passed. */
+  async #pollGate(task: FixTask): Promise<GateResult> {
+    const query = { pr: task.pullRequest, sha: task.commitSha };
+    // The deadline counts from when the task entered AWAITING_GATE; polling never saves the task,
+    // so a restart keeps the same deadline.
+    const deadline = Date.parse(task.updatedAt) + this.#options.gateTimeoutMinutes * 60_000;
+    for (;;) {
+      const result = await this.#retry('gate.status', task, () => this.#ports.gate.status(query));
+      const left = deadline - this.#ports.clock.now().getTime();
+      if (result.status !== 'PENDING' || left <= 0) {
+        return result;
+      }
+      await this.#ports.clock.wait(Math.min(GATE_POLL_INTERVAL_MS, left));
+    }
+  }
+
+  #gateEvent(task: FixTask, gate: GateResult): TaskEvent {
+    if (gate.status === 'PASSED') {
+      return { type: 'gate_passed' };
+    }
+    if (gate.status === 'FAILED') {
+      const text = `The quality gate FAILED: ${describeConditions(gate.failedConditions)}`;
+      return {
+        type: 'gate_failed',
+        feedback: untrusted(text, this.#options.maxUntrustedTextChars),
+      };
+    }
+    const minutes = String(this.#options.gateTimeoutMinutes);
+    const reason = `The quality gate was still PENDING after ${minutes} minutes: ${task.pullRequestUrl ?? ''}`;
+    return { type: 'gate_timed_out', reason };
+  }
+
+  async #mergeIfAllowed(task: FixTask): Promise<FixTask> {
+    if (!this.#options.autoMerge) {
+      return task;
+    }
+    const query = { pr: task.pullRequest, sha: task.commitSha };
+    const gate = await this.#retry('gate.status', task, () => this.#ports.gate.status(query));
+    // READY is reached only through pr_opened, which is recorded only after the tests passed.
+    const facts = { gate: gate.status, testsPassed: true, autoMerge: this.#options.autoMerge };
+    if (!mayMerge(facts)) {
+      await this.#log(task, 'verify.merge_refused', { gate: gate.status }, 'warn');
+      return task;
+    }
+    try {
+      await this.#retry('pullRequests.merge', task, () => this.#ports.pullRequests.merge(query.pr));
+    } catch (error) {
+      return this.#mergeFailed(task, error);
+    }
+    const next = task.transition({ type: 'merged' }, this.#ports.clock.now());
+    await record(this.#ports, next, { event: 'verify.merged', data: { pr: query.pr } });
+    return next;
+  }
+
+  async #mergeFailed(task: FixTask, error: unknown): Promise<FixTask> {
+    if (!(error instanceof PermanentError) || !MERGE_REFUSALS.has(error.code)) {
+      throw error;
+    }
+    const reason = `The merge was refused (${error.code}): ${task.pullRequestUrl ?? ''}`;
+    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
+    await record(this.#ports, next, { event: 'verify.merge_failed', level: 'warn' });
+    return next;
+  }
+
+  #draft(task: FixTask): PullRequestDraft {
+    const { issue } = task;
+    const body = [
+      `Fixes SonarQube issue ${task.key} (rule ${issue.rule}) in \`${issue.component}\`, line ${String(issue.line)}.`,
+      '',
+      'Opened by the Night Shift crew after the tests passed. The SonarQube quality gate on this',
+      'commit decides whether it is ready.',
+    ].join('\n');
+    return { branch: task.branch, base: this.#options.defaultBranch, title: fixTitle(task), body };
+  }
+
+  #retry<T>(name: string, task: FixTask, work: () => Promise<T>): Promise<T> {
+    return retryTransient(this.#ports, { name, taskKey: task.key }, work);
+  }
+
+  async #log(
+    task: FixTask,
+    event: string,
+    data: Readonly<Record<string, unknown>>,
+    level: 'info' | 'warn' = 'info',
+  ): Promise<void> {
+    await this.#ports.runLog.append({ level, event, taskKey: task.key, data });
+  }
+}
+
+/** @throws AttemptCommitMismatchError when `found` is not the commit the task recorded. */
+function assertCommit(task: FixTask, found: string | undefined): void {
+  if (found === undefined || !isSameCommit(found, task.commitSha)) {
+    throw new AttemptCommitMismatchError(task.key, task.commitSha, found);
+  }
+}
+
+function describeConditions(conditions: readonly GateCondition[]): string {
+  return conditions
+    .map((c) => `${c.metric} was ${c.actual ?? '?'} (threshold ${c.threshold ?? '?'})`)
+    .join('; ');
+}

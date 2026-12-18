@@ -8,7 +8,7 @@ import type { CodeFixer, FixOutcome } from '../../domain/ports/code-fixer.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import type { Workspace } from '../../domain/ports/workspace.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
-import { advance, loadTask, record, untrusted } from '../task-flow.ts';
+import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
 export interface FixIssuePorts extends RetryContext {
   readonly ledger: TaskLedger;
@@ -122,8 +122,7 @@ export class FixIssue {
     if (gaming.length > 0 || limits.length > 0) {
       return this.#rejected(task, gaming, limits);
     }
-    const message = `fix: ${task.issue.rule} (${task.key})`;
-    const sha = await this.#ports.workspace.commitFix(task, message);
+    const sha = await this.#ports.workspace.commitFix(task, fixTitle(task));
     return this.#committed(
       task,
       sha,
