@@ -85,7 +85,7 @@ src/
     use-cases/      ScoutIssues, FixIssue, VerifyFix, BuildNightSummary, PublishReport: one class
                     per file; its input and output types live in the same file
   infrastructure/
-    process/        ProcessRunner (execFile wrapper: args array, timeout, cwd, captured output)
+    process/        ProcessRunner (spawn wrapper: args array, timeout, cwd, captured output)
     http/           HttpClient (fetch wrapper) + RetryingHttpClient decorator
     sonar/          SonarCloudIssueSource, SonarCloudQualityGate
     tirion/         TirionCliCodeFixer
@@ -332,7 +332,19 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 ## 14. Security
 
 - Tirion runs with Workspace access and `fail-on-ask`; no network beyond what the build needs.
-- Child processes get an explicit argument array and an allow-listed environment.
+- Child processes get an explicit argument array and an allow-listed environment (`ProcessRunner`):
+  - **Program lookup:** only in the absolute folders of `PATH`, never in the working folder, so a
+    `gh.exe` planted in the target repository cannot run.
+  - **Windows launchers** (`mvn.cmd`): only `cmd.exe` can start them. One function quotes every
+    argument for it, and an argument holding `% " ! & | < > ^` or a control character is refused,
+    never escaped (`UNSAFE_ARGUMENT`).
+  - **Environment:** path, temp, system, locale, Java and Maven variables, plus the folders where
+    `gh`, `git` and `tirion` keep their own stored sign-ins (`HOME`, `USERPROFILE`, `HOMEDRIVE`,
+    `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`). The tools use those
+    sign-ins, so the crew never passes them a token. The list keeps secrets out of a child's
+    environment; it does not stop a child from reading files the user's account can read.
+  - **Timeout:** the whole process tree is killed (`taskkill /T` on Windows, the process group on
+    Linux).
 - Agents cannot push to the default branch: `Workspace.push` refuses it.
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).

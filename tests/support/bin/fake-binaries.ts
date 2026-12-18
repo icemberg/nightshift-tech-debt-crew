@@ -30,6 +30,8 @@ export interface FakeBinaries {
   readonly binDir: string;
   /** The environment for a child process: PATH with binDir first, plus FAKE_CLI_DIR. */
   readonly env: Readonly<Record<string, string>>;
+  /** Only what the fakes add to an environment (PATH and FAKE_CLI_DIR), for ProcessRunner. */
+  readonly extraEnv: Readonly<Record<string, string>>;
   /** Every call any fake received, in order. */
   calls(): readonly FakeCliCall[];
   cleanup(): void;
@@ -62,15 +64,17 @@ export function installFakeBinaries(
   const binDir = join(dir, 'bin');
   const byBin = new Map(Object.entries(scenarios));
   for (const bin of FAKE_BINS) {
-    writeLauncher(binDir, bin);
+    writeLauncher(binDir, bin, [process.execPath, ...fakeCliArgs(bin)]);
     const scenario = byBin.get(bin);
     if (scenario !== undefined) {
       writeText(scenarioPath(dir, bin), JSON.stringify(scenarioSchema.parse(scenario)));
     }
   }
+  const extraEnv = { PATH: pathStartingWith(binDir), FAKE_CLI_DIR: dir };
   return {
     binDir,
-    env: environmentWith(binDir, dir),
+    env: { ...inheritedWithoutPath(), ...extraEnv },
+    extraEnv,
     calls: () => readCalls(join(dir, 'calls.jsonl')),
     cleanup: () => {
       removeTree(dir);
@@ -78,30 +82,35 @@ export function installFakeBinaries(
   };
 }
 
-function writeLauncher(binDir: string, bin: FakeBin): void {
-  const command = [process.execPath, ...fakeCliArgs(bin)];
+/** Writes `name` (`name.cmd` on Windows) into binDir: it runs `command` with its own arguments. */
+export function writeLauncher(binDir: string, name: string, command: readonly string[]): void {
   if (process.platform === 'win32') {
     const quoted = command.map((part) => `"${part}"`).join(' ');
-    writeText(join(binDir, `${bin}.cmd`), `@echo off\r\n${quoted} %*\r\n`);
+    writeText(join(binDir, `${name}.cmd`), `@echo off\r\n${quoted} %*\r\n`);
     return;
   }
-  const path = join(binDir, bin);
+  const path = join(binDir, name);
   const quoted = command.map((part) => `'${part}'`).join(' ');
   writeText(path, `#!/bin/sh\nexec ${quoted} "$@"\n`);
   makeExecutable(path);
 }
 
-function environmentWith(binDir: string, dir: string): Record<string, string> {
-  const inherited = Object.entries(process.env).filter(
-    (entry): entry is [string, string] => entry[1] !== undefined,
+/** The real PATH with `folder` first. */
+export function pathStartingWith(folder: string): string {
+  const path = Object.entries(process.env).find(([name]) => isPathName(name))?.[1] ?? '';
+  return `${folder}${delimiter}${path}`;
+}
+
+function inheritedWithoutPath(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && !isPathName(entry[0]),
+    ),
   );
-  const isPath = ([key]: [string, string]): boolean => key.toUpperCase() === 'PATH';
-  const path = inherited.find(isPath)?.[1] ?? '';
-  return {
-    ...Object.fromEntries(inherited.filter((entry) => !isPath(entry))),
-    PATH: `${binDir}${delimiter}${path}`,
-    FAKE_CLI_DIR: dir,
-  };
+}
+
+function isPathName(name: string): boolean {
+  return name.toUpperCase() === 'PATH';
 }
 
 function readCalls(path: string): readonly FakeCliCall[] {
