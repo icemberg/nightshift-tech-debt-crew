@@ -23,9 +23,13 @@ export interface FakeCliCall {
   readonly bin: FakeBin;
   readonly args: readonly string[];
   readonly cwd: string;
+  /** The text of the prompt or body file the call passed, which is gone once the call has ended. */
+  readonly input?: string | undefined;
 }
 
 export interface FakeBinaries {
+  /** The folder the fakes keep their scenarios and state in. */
+  readonly dir: string;
   /** Holds one launcher per fake, named like the real tool. */
   readonly binDir: string;
   /** The environment for a child process: PATH with binDir first, plus FAKE_CLI_DIR. */
@@ -41,6 +45,7 @@ const callSchema = z.strictObject({
   bin: z.enum(FAKE_BINS),
   args: z.array(z.string()),
   cwd: z.string(),
+  input: z.string().optional(),
 });
 
 // Node prints a warning when it strips types; the fakes' stderr must hold only what a rule says.
@@ -72,6 +77,7 @@ export function installFakeBinaries(
   }
   const extraEnv = { PATH: pathStartingWith(binDir), FAKE_CLI_DIR: dir };
   return {
+    dir,
     binDir,
     env: { ...inheritedWithoutPath(), ...extraEnv },
     extraEnv,

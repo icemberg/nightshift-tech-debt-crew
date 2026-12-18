@@ -39,10 +39,19 @@ const ruleSchema = z.strictObject({
   deleteFiles: z.array(z.string()).optional(),
 });
 
-export const scenarioSchema = z.strictObject({ rules: z.array(ruleSchema) });
+export const scenarioSchema = z.strictObject({
+  rules: z.array(ruleSchema),
+  /** When no rule matches, the fake's own backend answers (gh: FakeGitHub), if it has one. */
+  stateful: z.boolean().optional(),
+});
 
 export type FakeCliRule = z.infer<typeof ruleSchema>;
 export type FakeCliScenario = z.infer<typeof scenarioSchema>;
+
+export type FakeAnswer = Pick<FakeCliRule, 'exitCode' | 'stdout' | 'stderr'>;
+
+/** Answers a call from state it keeps in the fakes' folder. */
+export type FakeBackend = (argv: readonly string[], dir: string) => FakeAnswer;
 
 export interface RuleChoice {
   readonly index: number;
@@ -72,8 +81,17 @@ export function workingRoot(bin: FakeBin, argv: readonly string[], cwd: string):
   return bin === 'tirion' && cdAt !== -1 ? resolve(cwd, argv.at(cdAt + 1) ?? '.') : cwd;
 }
 
+/** The text of the file a call passes as its prompt (`--prompt @file`) or body (`--body-file`). */
+export function inputFileOf(argv: readonly string[]): string | undefined {
+  const bodyAt = argv.indexOf('--body-file');
+  const promptAt = argv.indexOf('--prompt');
+  const prompt = promptAt === -1 ? undefined : argv.at(promptAt + 1);
+  const path = bodyAt === -1 ? prompt?.replace(/^@/, '') : argv.at(bodyAt + 1);
+  return path !== undefined && fileExists(path) ? readText(path) : undefined;
+}
+
 /** Runs one fake call: records it, applies the matching rule and returns the exit code. */
-export function runFakeCli(bin: FakeBin, argv: readonly string[]): number {
+export function runFakeCli(bin: FakeBin, argv: readonly string[], backend?: FakeBackend): number {
   const dir = process.env.FAKE_CLI_DIR ?? '';
   if (dir === '') {
     process.stderr.write(`fake ${bin}: FAKE_CLI_DIR is not set\n`);
@@ -82,9 +100,13 @@ export function runFakeCli(bin: FakeBin, argv: readonly string[]): number {
   const cwd = process.cwd();
   // Recorded in canonical form: the process reports its folder as given, which on Windows CI is
   // an 8.3 short path (RUNNER~1), so the same folder could otherwise be recorded two ways.
-  const record = { bin, args: argv, cwd: realPath(cwd) };
+  const record = { bin, args: argv, cwd: realPath(cwd), input: inputFileOf(argv) };
   appendText(join(dir, 'calls.jsonl'), `${JSON.stringify(record)}\n`);
-  const choice = selectRule(readScenario(dir, bin), argv, readUsedCounts(dir, bin));
+  const scenario = readScenario(dir, bin);
+  const choice = selectRule(scenario, argv, readUsedCounts(dir, bin));
+  if (choice === undefined && scenario.stateful === true && backend !== undefined) {
+    return print(backend(argv, dir));
+  }
   if (choice === undefined) {
     process.stderr.write(`fake ${bin}: no scenario rule matches ${JSON.stringify(argv)}\n`);
     return NO_RULE_EXIT_CODE;
@@ -98,9 +120,13 @@ export function runFakeCli(bin: FakeBin, argv: readonly string[]): number {
     process.stderr.write(`fake ${bin}: ${refusal}\n`);
     return OUTSIDE_FOLDER_EXIT_CODE;
   }
-  process.stdout.write(choice.rule.stdout ?? '');
-  process.stderr.write(choice.rule.stderr ?? '');
-  return choice.rule.exitCode;
+  return print(choice.rule);
+}
+
+function print(answer: FakeAnswer): number {
+  process.stdout.write(answer.stdout ?? '');
+  process.stderr.write(answer.stderr ?? '');
+  return answer.exitCode;
 }
 
 export function scenarioPath(dir: string, bin: FakeBin): string {

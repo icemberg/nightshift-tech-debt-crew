@@ -373,6 +373,9 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
   - **Timeout:** the whole process tree is killed (`taskkill /T` on Windows, the process group on
     Linux).
 - Agents cannot push to the default branch: `Workspace.publish` refuses it.
+- `GhCliPullRequestHost` uses gh's own stored login and runs outside the target repository. It merges
+  only with `--match-head-commit <verified sha>`, never with `--admin` or `--auto`, and only GitHub
+  saying `MERGED` counts as merged. The text of a pull request is written by code alone.
 - The fixer can run git in the target repository, so `GitCliWorkspace` trusts nothing it finds there:
   - It remembers the expected commit in memory. Before it reads or commits anything, it points HEAD,
     the branch and a new index back at that commit, so a commit, a branch switch or a hidden-file
@@ -531,6 +534,9 @@ NightShiftError (code, message, cause, context)
   on, and in a use case the task keeps its status.
 - **Git:** a timeout or a failed remote call is transient. A rejected login or push, a missing remote
   and any local failure are permanent. Credentials in URLs are removed from the messages.
+- **gh:** a timeout, a network failure, a rate limit or an HTTP 5xx is transient. A rejected login
+  (`GH_AUTH`), an unknown pull request (`PR_NOT_FOUND`) and anything else (`GH_FAILED`) is permanent.
+  A merge GitHub refuses (`HEAD_MOVED`, `MERGE_CONFLICT`, `MERGE_BLOCKED`, `PR_CLOSED`) goes to a human.
 - **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task

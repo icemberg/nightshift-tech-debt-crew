@@ -1,0 +1,259 @@
+import { dirname } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
+import { GhCliPullRequestHost } from '../../../src/infrastructure/github/gh-cli-pull-request-host.ts';
+import { rejectionOf } from '../../contract/suites/contract.ts';
+import { installFakeBinaries, type FakeBinaries } from '../../support/bin/fake-binaries.ts';
+import type { FakeCliRule } from '../../support/bin/fake-cli.ts';
+import { aPullRequest, readGitHub, writeGitHub } from '../../support/bin/fake-github.ts';
+import { runnerWith } from '../../support/fake-tools.ts';
+import { fileExists } from '../../support/harness-fs.ts';
+import { ScriptedRunner } from '../../support/scripted-runner.ts';
+
+const REPO = ['--repo', 'example/target'];
+const SHA = 'a'.repeat(40);
+const BRANCH = 'nightshift/AX-1';
+const DRAFT = {
+  branch: BRANCH,
+  base: 'main',
+  title: 'fix: java:S1118 (AX-1)',
+  body: 'First line, with `code` & "quotes".\n\nLast line: 100% caf\u00e9.',
+};
+const VIEW = ['--json', 'number,url,state,headRefOid,mergeable,mergeStateStatus'];
+
+function hostWith(...results: ConstructorParameters<typeof ScriptedRunner>): {
+  host: GhCliPullRequestHost;
+  runner: ScriptedRunner;
+} {
+  const runner = new ScriptedRunner(...results);
+  return { host: new GhCliPullRequestHost(runner, { repoSlug: 'example/target' }), runner };
+}
+
+function view(overrides: Readonly<Record<string, unknown>> = {}): { stdout: string } {
+  const details = {
+    number: 1,
+    url: 'https://github.com/example/target/pull/1',
+    state: 'OPEN',
+    headRefOid: SHA,
+    mergeable: 'MERGEABLE',
+    mergeStateStatus: 'CLEAN',
+  };
+  return { stdout: JSON.stringify({ ...details, ...overrides }) };
+}
+
+describe('GhCliPullRequestHost with fake gh', { timeout: 60_000 }, () => {
+  let fakes: FakeBinaries | undefined;
+
+  afterEach(() => {
+    fakes?.cleanup();
+    fakes = undefined;
+  });
+
+  function start(...rules: FakeCliRule[]): { host: GhCliPullRequestHost; gh: FakeBinaries } {
+    fakes = installFakeBinaries({ gh: { rules, stateful: true } });
+    const host = new GhCliPullRequestHost(runnerWith(fakes), { repoSlug: 'example/target' });
+    return { host, gh: fakes };
+  }
+
+  it('lists, then creates with the body in a temp file that is removed', async () => {
+    const { host, gh } = start();
+
+    const pr = await host.findOrOpen(DRAFT);
+
+    expect(pr).toEqual({
+      number: 1,
+      url: 'https://github.com/example/target/pull/1',
+      state: 'OPEN',
+    });
+    const refs = ['--head', BRANCH, '--base', 'main'];
+    const [list, create] = gh.calls();
+    const bodyFile = create?.args.at(-1) ?? '';
+    expect(list?.args).toEqual([
+      ...['pr', 'list', ...REPO, ...refs, '--state', 'open', '--limit', '100'],
+      ...['--json', 'number,url,state,isCrossRepository'],
+    ]);
+    expect(create?.args).toEqual([
+      ...['pr', 'create', ...REPO, ...refs, '--title', DRAFT.title, '--body-file', bodyFile],
+    ]);
+    expect(create?.input).toBe(DRAFT.body);
+    expect(fileExists(dirname(bodyFile))).toBe(false);
+  });
+
+  it('does not take the pull request of a fork for its own', async () => {
+    const { host, gh } = start();
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [aPullRequest({ isCrossRepository: true })] });
+
+    expect((await host.findOrOpen(DRAFT)).number).toBe(2);
+  });
+
+  it('merges the exact commit with a merge commit, and checks that it happened', async () => {
+    const { host, gh } = start();
+    writeGitHub(gh.dir, { heads: { [BRANCH]: SHA }, pullRequests: [aPullRequest()] });
+
+    await host.merge(1, SHA);
+
+    expect(gh.calls().map((call) => call.args)).toEqual([
+      ['pr', 'view', '1', ...REPO, ...VIEW],
+      ['pr', 'merge', '1', ...REPO, '--merge', '--match-head-commit', SHA],
+      ['pr', 'view', '1', ...REPO, ...VIEW],
+    ]);
+    expect(readGitHub(gh.dir).pullRequests[0]?.state).toBe('MERGED');
+  });
+
+  it('closes with a note, once', async () => {
+    const { host, gh } = start();
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [aPullRequest()] });
+
+    await host.close(1, 'Gate failed twice.');
+    await host.close(1, 'Gate failed twice.');
+
+    expect(readGitHub(gh.dir).pullRequests[0]).toMatchObject({
+      state: 'CLOSED',
+      comments: ['Gate failed twice.'],
+    });
+  });
+
+  it('removes the body file when gh fails', async () => {
+    const rule = { args: ['pr', 'create'], exitCode: 1, stderr: 'GraphQL: No commits between' };
+    const { host, gh } = start(rule);
+
+    expect(await rejectionOf(host.findOrOpen(DRAFT))).toMatchObject({ code: 'GH_FAILED' });
+
+    expect(fileExists(dirname(gh.calls().at(-1)?.args.at(-1) ?? ''))).toBe(false);
+  });
+});
+
+describe('GhCliPullRequestHost', () => {
+  it('passes no token and turns prompts off, outside the target repository', async () => {
+    const { host, runner } = hostWith(view({ state: 'MERGED' }));
+
+    await host.merge(1, SHA);
+
+    expect(runner.requests[0]).toMatchObject({ command: 'gh', timeoutMs: 60_000 });
+    expect(runner.requests[0]?.env).toEqual({
+      GH_PROMPT_DISABLED: '1',
+      GH_NO_UPDATE_NOTIFIER: '1',
+      NO_COLOR: '1',
+    });
+  });
+
+  it.each([
+    ['GH_AUTH', 4, 'To get started with GitHub CLI, please run:  gh auth login'],
+    ['GH_AUTH', 1, 'HTTP 401: Bad credentials (https://api.github.com/graphql)'],
+    ['GH_AUTH', 1, 'HTTP 403: Resource not accessible by personal access token'],
+    ['PR_NOT_FOUND', 1, 'GraphQL: Could not resolve to a PullRequest with the number of 1.'],
+    ['GH_FAILED', 1, "GraphQL: Could not resolve to a Repository with the name 'a/b'."],
+    ['GH_FAILED', 1, ''],
+  ])('reports %s as permanent (exit %i: %s)', async (code, exitCode, stderr) => {
+    const { host } = hostWith({ exitCode, stderr });
+
+    const error = await rejectionOf(host.close(1, 'note'));
+
+    expect(error).toBeInstanceOf(PermanentError);
+    expect(error).toMatchObject({ code });
+  });
+
+  it.each([
+    'Post "https://api.github.com/graphql": context deadline exceeded',
+    'error connecting to api.github.com',
+    'dial tcp: lookup api.github.com: no such host',
+    'HTTP 403: API rate limit exceeded for user ID 1',
+    'HTTP 403: You have exceeded a secondary rate limit',
+    'HTTP 429: Too Many Requests',
+    'HTTP 502: Bad Gateway',
+  ])('reports a failure that may pass as transient: %s', async (stderr) => {
+    const { host } = hostWith({ exitCode: 1, stderr });
+
+    const error = await rejectionOf(host.findOrOpen(DRAFT));
+
+    expect(error).toBeInstanceOf(TransientError);
+    expect(error).toMatchObject({ code: 'GH_UNAVAILABLE' });
+  });
+
+  it('reports a timeout as transient', async () => {
+    const { host } = hostWith({ status: 'TIMED_OUT', exitCode: null });
+
+    expect(await rejectionOf(host.close(1, 'note'))).toMatchObject({
+      name: 'TransientError',
+      code: 'GH_TIMEOUT',
+    });
+  });
+
+  it.each([
+    ['text that is not JSON', 'a new release of gh is available'],
+    ['the wrong shape', '[{"number":"1"}]'],
+  ])('refuses a list that is %s', async (_what, stdout) => {
+    const { host } = hostWith({ stdout });
+
+    expect(await rejectionOf(host.findOrOpen(DRAFT))).toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it('refuses a new pull request without an address', async () => {
+    const { host } = hostWith({ stdout: '[]' }, { stdout: 'Creating pull request\n' });
+
+    expect(await rejectionOf(host.findOrOpen(DRAFT))).toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  describe('merge', () => {
+    it.each([
+      ['PR_CLOSED', { state: 'CLOSED' }],
+      ['HEAD_MOVED', { headRefOid: 'b'.repeat(40) }],
+      ['MERGE_CONFLICT', { mergeable: 'CONFLICTING' }],
+      ['MERGE_BLOCKED', { mergeStateStatus: 'BLOCKED' }],
+      ['MERGE_BLOCKED', { mergeStateStatus: 'BEHIND' }],
+      ['MERGE_BLOCKED', { mergeStateStatus: 'DRAFT' }],
+    ])('refuses with %s before it tries: %j', async (code, details) => {
+      const { host, runner } = hostWith(view(details));
+
+      expect(await rejectionOf(host.merge(1, SHA))).toMatchObject({ code });
+      expect(runner.requests).toHaveLength(1);
+    });
+
+    it('finds the reason afterwards when GitHub did not know it before', async () => {
+      const unknown = view({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+      const { host } = hostWith(
+        unknown,
+        { exitCode: 1, stderr: 'Pull request #1 is not mergeable' },
+        view({ mergeable: 'CONFLICTING' }),
+      );
+
+      expect(await rejectionOf(host.merge(1, SHA))).toMatchObject({ code: 'MERGE_CONFLICT' });
+    });
+
+    it('is worth a retry while GitHub still does not know', async () => {
+      const unknown = view({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+      const failed = { exitCode: 1, stderr: 'Pull request #1 is not mergeable' };
+      const { host } = hostWith(unknown, failed, unknown);
+
+      const error = await rejectionOf(host.merge(1, SHA));
+
+      expect(error).toBeInstanceOf(TransientError);
+      expect(error).toMatchObject({ code: 'MERGE_STATE_UNKNOWN' });
+    });
+
+    it('succeeds when the merge happened although gh reported a failure', async () => {
+      const { host } = hostWith(
+        view(),
+        { exitCode: 1, stderr: 'HTTP 502: Bad Gateway' },
+        view({ state: 'MERGED' }),
+      );
+
+      await expect(host.merge(1, SHA)).resolves.toBeUndefined();
+    });
+
+    it('does not believe a success while the pull request is still open', async () => {
+      const { host } = hostWith(view(), { exitCode: 0 }, view());
+
+      expect(await rejectionOf(host.merge(1, SHA))).toMatchObject({ code: 'MERGE_BLOCKED' });
+    });
+
+    it('passes on why gh failed when the pull request itself looks fine', async () => {
+      const stderr = 'HTTP 403: Resource not accessible by personal access token';
+      const { host } = hostWith(view(), { exitCode: 1, stderr }, view());
+
+      expect(await rejectionOf(host.merge(1, SHA))).toMatchObject({ code: 'GH_AUTH' });
+    });
+  });
+});

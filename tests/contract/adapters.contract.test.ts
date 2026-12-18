@@ -2,16 +2,26 @@ import { join } from 'node:path';
 
 import { describe } from 'vitest';
 
+import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
+import { installFakeBinaries } from '../support/bin/fake-binaries.ts';
+import {
+  readGitHub,
+  writeGitHub,
+  type GitHubPullRequest,
+  type GitHubState,
+} from '../support/bin/fake-github.ts';
+import { runnerWith } from '../support/fake-tools.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { gitWorkspace } from '../support/git-workspace.ts';
 import { makeTempDir, removeTree } from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
+import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
@@ -61,6 +71,47 @@ describe('port contracts against the real adapters', () => {
           return Promise.resolve();
         },
       };
+    },
+    { timeout: 60_000 },
+  );
+
+  pullRequestHostContract(
+    'GhCliPullRequestHost',
+    () => {
+      const fakes = installFakeBinaries({ gh: { rules: [], stateful: true } });
+      const change = (edit: (state: GitHubState) => void): Promise<void> => {
+        const state = readGitHub(fakes.dir);
+        edit(state);
+        writeGitHub(fakes.dir, state);
+        return Promise.resolve();
+      };
+      const prIn = (state: GitHubState, number: number): GitHubPullRequest | undefined =>
+        state.pullRequests.find((pr) => pr.number === number);
+      return Promise.resolve({
+        port: new GhCliPullRequestHost(runnerWith(fakes), { repoSlug: 'example/target' }),
+        driver: {
+          push: (branch, sha) =>
+            change((state) => {
+              state.heads = { ...state.heads, [branch]: sha };
+            }),
+          conflict: (number) =>
+            change((state) => {
+              Object.assign(prIn(state, number) ?? {}, { mergeable: 'CONFLICTING' });
+            }),
+          block: (number) =>
+            change((state) => {
+              Object.assign(prIn(state, number) ?? {}, { mergeStateStatus: 'BLOCKED' });
+            }),
+          pullRequestCount: (branch) =>
+            Promise.resolve(
+              readGitHub(fakes.dir).pullRequests.filter((pr) => pr.branch === branch).length,
+            ),
+        },
+        cleanup: () => {
+          fakes.cleanup();
+          return Promise.resolve();
+        },
+      });
     },
     { timeout: 60_000 },
   );

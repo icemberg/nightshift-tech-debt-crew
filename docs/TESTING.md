@@ -67,7 +67,7 @@ Built once, shared by every suite:
 | Helper | Purpose |
 |---|---|
 | `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, clock) |
-| `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call to a JSON file |
+| `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
 | `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, so agent runs are deterministic and free |
 | `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub; its home folder has its own git config, as `ProcessRunner` drops `GIT_*` variables |

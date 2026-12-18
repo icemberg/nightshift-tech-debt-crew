@@ -131,6 +131,23 @@ describe('fake CLIs', { timeout: 30_000 }, () => {
     });
   });
 
+  it('fake gh remembers pull requests when stateful, but a rule still wins', async () => {
+    const fake = install({
+      gh: { rules: [{ args: ['pr', 'view', '1'], times: 1, exitCode: 4 }], stateful: true },
+    });
+    const cwd = folder();
+    const body = join(cwd, 'body.md');
+    writeText(body, 'The body.');
+
+    await run('gh', ['pr', 'create', '--head', 'b', '--base', 'main', '--body-file', body], cwd);
+
+    expect((await run('gh', ['pr', 'view', '1', '--json', 'body'], cwd)).code).toBe(4);
+    expect((await run('gh', ['pr', 'view', '1', '--json', 'body'], cwd)).stdout).toBe(
+      '{"body":"The body."}\n',
+    );
+    expect(fake.calls()[0]?.input).toBe('The body.');
+  });
+
   it('exits 2 with a clear message when no rule matches', async () => {
     install({});
 
