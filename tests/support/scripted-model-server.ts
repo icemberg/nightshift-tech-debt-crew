@@ -1,0 +1,210 @@
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+
+import { closeServer, listenOnLoopback, readBody, sendJson } from './http-stub.ts';
+
+export interface ScriptedToolCall {
+  readonly name: string;
+  readonly arguments: unknown;
+}
+
+/** One model reply: tool calls, text, a refusal, or an HTTP error. */
+export type ScriptedTurn =
+  | { readonly toolCalls: readonly ScriptedToolCall[] }
+  | { readonly content: string }
+  | { readonly refusal: string }
+  | { readonly httpError: number; readonly message?: string };
+
+export interface RecordedModelRequest {
+  readonly path: string;
+  /** The request body as sent: model, messages, tools, stream. */
+  readonly body: unknown;
+}
+
+interface WireToolCall {
+  readonly id: string;
+  readonly type: 'function';
+  readonly function: { readonly name: string; readonly arguments: string };
+}
+
+interface AssistantReply {
+  readonly content: string | null;
+  readonly refusal: string | null;
+  readonly toolCalls: readonly WireToolCall[];
+}
+
+const COMPLETIONS_PATH = '/v1/chat/completions';
+
+/**
+ * An OpenAI-compatible Chat Completions stub. Each request takes the next scripted turn, so agent
+ * runs are deterministic and free. Tool call ids count up from `call_1`. Once the script is used
+ * up it answers 500, so a runaway agent loop fails fast.
+ */
+export class ScriptedModelServer {
+  /** The base URL to give an OpenAI client (ends with `/v1`). */
+  public readonly url: string;
+  private readonly server: Server;
+  private readonly turns: ScriptedTurn[];
+  private readonly received: RecordedModelRequest[] = [];
+  private toolCallCount = 0;
+
+  private constructor(server: Server, origin: string, turns: readonly ScriptedTurn[]) {
+    this.server = server;
+    this.url = `${origin}/v1`;
+    this.turns = [...turns];
+  }
+
+  public static async start(turns: readonly ScriptedTurn[]): Promise<ScriptedModelServer> {
+    const { server, origin } = await listenOnLoopback();
+    const stub = new ScriptedModelServer(server, origin, turns);
+    server.on('request', (request: IncomingMessage, response: ServerResponse) => {
+      stub.respond(request, response).catch((error: unknown) => {
+        response.destroy(error instanceof Error ? error : undefined);
+      });
+    });
+    return stub;
+  }
+
+  public requests(): readonly RecordedModelRequest[] {
+    return [...this.received];
+  }
+
+  public get remainingTurns(): number {
+    return this.turns.length;
+  }
+
+  public close(): Promise<void> {
+    return closeServer(this.server);
+  }
+
+  private async respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const text = await readBody(request);
+    const path = new URL(request.url ?? '/', this.url).pathname;
+    if (request.method !== 'POST' || path !== COMPLETIONS_PATH) {
+      sendJson(response, 404, apiError(`Unknown route ${path}`, 'invalid_request_error'));
+      return;
+    }
+    const body = parseJson(text);
+    this.received.push(Object.freeze({ path, body }));
+    const turn = this.turns.shift();
+    if (turn === undefined) {
+      sendJson(response, 500, apiError('The model script has no turns left', 'server_error'));
+      return;
+    }
+    if ('httpError' in turn) {
+      sendJson(
+        response,
+        turn.httpError,
+        apiError(turn.message ?? 'Scripted error', 'server_error'),
+      );
+      return;
+    }
+    const reply = this.replyFor(turn);
+    const id = `chatcmpl-scripted-${String(this.received.length)}`;
+    if (isStreamRequest(body)) {
+      stream(response, id, modelOf(body), reply);
+    } else {
+      sendJson(response, 200, completion(id, modelOf(body), reply));
+    }
+  }
+
+  private replyFor(turn: Exclude<ScriptedTurn, { httpError: number }>): AssistantReply {
+    if ('toolCalls' in turn) {
+      const toolCalls = turn.toolCalls.map((call) => this.wireToolCall(call));
+      return { content: null, refusal: null, toolCalls };
+    }
+    if ('refusal' in turn) {
+      return { content: null, refusal: turn.refusal, toolCalls: [] };
+    }
+    return { content: turn.content, refusal: null, toolCalls: [] };
+  }
+
+  private wireToolCall(call: ScriptedToolCall): WireToolCall {
+    this.toolCallCount += 1;
+    return {
+      id: `call_${String(this.toolCallCount)}`,
+      type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+    };
+  }
+}
+
+function completion(id: string, model: string, reply: AssistantReply): unknown {
+  const toolCalls = reply.toolCalls.length > 0 ? { tool_calls: reply.toolCalls } : {};
+  return {
+    id,
+    object: 'chat.completion',
+    created: 0,
+    model,
+    choices: [
+      {
+        index: 0,
+        message: {
+          role: 'assistant',
+          content: reply.content,
+          refusal: reply.refusal,
+          ...toolCalls,
+        },
+        logprobs: null,
+        finish_reason: finishReason(reply),
+      },
+    ],
+    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+  };
+}
+
+/** Sends the reply as Server-Sent Events: a role chunk, the content, the finish, then [DONE]. */
+function stream(response: ServerResponse, id: string, model: string, reply: AssistantReply): void {
+  response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+  const deltas: unknown[] = [{ role: 'assistant', content: '' }];
+  if (reply.content !== null) {
+    deltas.push({ content: reply.content });
+  }
+  if (reply.refusal !== null) {
+    deltas.push({ refusal: reply.refusal });
+  }
+  if (reply.toolCalls.length > 0) {
+    deltas.push({ tool_calls: reply.toolCalls.map((call, index) => ({ index, ...call })) });
+  }
+  const chunk = (delta: unknown, finish: string | null): string =>
+    `data: ${JSON.stringify({
+      id,
+      object: 'chat.completion.chunk',
+      created: 0,
+      model,
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    })}\n\n`;
+  for (const delta of deltas) {
+    response.write(chunk(delta, null));
+  }
+  response.write(chunk({}, finishReason(reply)));
+  response.end('data: [DONE]\n\n');
+}
+
+function finishReason(reply: AssistantReply): string {
+  return reply.toolCalls.length > 0 ? 'tool_calls' : 'stop';
+}
+
+function apiError(message: string, type: string): unknown {
+  return { error: { message, type } };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function modelOf(body: unknown): string {
+  return typeof body === 'object' &&
+    body !== null &&
+    'model' in body &&
+    typeof body.model === 'string'
+    ? body.model
+    : 'scripted-model';
+}
+
+function isStreamRequest(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'stream' in body && body.stream === true;
+}
