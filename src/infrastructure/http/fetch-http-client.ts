@@ -1,4 +1,5 @@
 import { InfrastructureError, PermanentError, TransientError } from '../../domain/errors.ts';
+import { systemErrorCode } from '../system-error.ts';
 import type { HttpClient, HttpRequest } from './http-client.ts';
 
 export interface FetchHttpClientOptions {
@@ -92,16 +93,10 @@ function networkError(name: string, error: unknown): TransientError {
       context: { request: name },
     });
   }
-  const reason = systemCode(error) ?? 'unknown reason';
+  // fetch wraps the system error (`ECONNREFUSED`) in one of its own.
+  const cause = error instanceof Error ? error.cause : undefined;
+  const reason = systemErrorCode(cause) ?? 'unknown reason';
   return new TransientError('HTTP_NETWORK', `${name}: the request failed (${reason})`, {
     context: { request: name, reason },
   });
-}
-
-/** The system error code (`ECONNREFUSED`) fetch puts on the cause of its own error. */
-function systemCode(error: unknown): string | undefined {
-  const cause = error instanceof Error ? error.cause : undefined;
-  return cause instanceof Error && 'code' in cause && typeof cause.code === 'string'
-    ? cause.code
-    : undefined;
 }

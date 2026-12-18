@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 
+import { systemErrorCode } from '../system-error.ts';
+
 const TASKKILL_TIMEOUT_MS = 10_000;
 
 /**
@@ -29,7 +31,7 @@ function killGroup(pid: number): void {
   try {
     process.kill(-pid, 'SIGKILL');
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+    if (systemErrorCode(error) !== 'ESRCH') {
       throw error;
     }
     // ESRCH: the whole group is already gone, which is what we want.

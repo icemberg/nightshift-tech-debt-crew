@@ -252,6 +252,10 @@ Two stores, each with one job:
 | Omega durable run store | where each agent run is (model turns, tool results) | Omega `SqliteDurableRunStore`, file under `.omega/` |
 | `TaskLedger` | domain truth: each task's status, attempts, branch, PR | `FileTaskLedger`: JSON written via temp file + atomic rename |
 
+Only a ledger file that does not exist counts as a new night. An empty, cut-off or otherwise invalid
+file stops the shift with `LEDGER_CORRUPT` and is never overwritten, since starting from empty would
+redo finished work.
+
 On restart:
 1. The worker reclaims runs whose heartbeat is stale (`recoverStaleAfterMs`) and resumes them from
    the last saved tool turn.
@@ -489,6 +493,8 @@ NightShiftError (code, message, cause, context)
   `domain/policies/backoff.ts`): 3 tries in all, each wait a random time up to 2 s × 2^(n−1),
   capped at 30 s (full jitter), waited through the `Clock`; after the last try the error is thrown
   on, and in a use case the task keeps its status.
+- **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
+  rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
   key, moves that task to `NEEDS_HUMAN` or `RETRYABLE`, and continues with the next task.
   One bad issue never stops the night.
