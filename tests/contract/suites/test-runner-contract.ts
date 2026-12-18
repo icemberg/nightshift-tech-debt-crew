@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TestRunner } from '../../../src/domain/ports/test-runner.ts';
-import { subjectPerTest, type ContractSubject } from './contract.ts';
+import { subjectPerTest, type ContractOptions, type ContractSubject } from './contract.ts';
 
 export interface TestRunnerDriver {
   /** The target's tests end like this on every later run. */
@@ -14,8 +14,9 @@ export interface TestRunnerDriver {
 export function testRunnerContract(
   name: string,
   create: () => Promise<ContractSubject<TestRunner, TestRunnerDriver>>,
+  options: ContractOptions = {},
 ): void {
-  describe(`${name} meets the TestRunner contract`, () => {
+  describe(`${name} meets the TestRunner contract`, options, () => {
     const subject = subjectPerTest(create);
 
     it.each(['PASSED', 'FAILED'] as const)('reports %s with the build output', async (status) => {

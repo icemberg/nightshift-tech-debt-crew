@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { describe } from 'vitest';
 
+import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
@@ -25,6 +26,7 @@ import { pullRequestHostContract } from './suites/pull-request-host-contract.ts'
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
+import { testRunnerContract } from './suites/test-runner-contract.ts';
 import { workspaceContract } from './suites/workspace-contract.ts';
 
 // The real adapters against the same suites as the in-memory fakes (fakes.contract.test.ts).
@@ -106,6 +108,28 @@ describe('port contracts against the real adapters', () => {
             Promise.resolve(
               readGitHub(fakes.dir).pullRequests.filter((pr) => pr.branch === branch).length,
             ),
+        },
+        cleanup: () => {
+          fakes.cleanup();
+          return Promise.resolve();
+        },
+      });
+    },
+    { timeout: 60_000 },
+  );
+
+  testRunnerContract(
+    'MavenTestRunner',
+    () => {
+      const fakes = installFakeBinaries();
+      return Promise.resolve({
+        port: new MavenTestRunner(runnerWith(fakes), { repoPath: fakes.dir }),
+        driver: {
+          willReport: ({ status, output }) => {
+            const exitCode = status === 'PASSED' ? 0 : 1;
+            fakes.setScenario('mvn', { rules: [{ args: [], exitCode, stdout: output }] });
+            return Promise.resolve();
+          },
         },
         cleanup: () => {
           fakes.cleanup();

@@ -537,6 +537,9 @@ NightShiftError (code, message, cause, context)
 - **gh:** a timeout, a network failure, a rate limit or an HTTP 5xx is transient. A rejected login
   (`GH_AUTH`), an unknown pull request (`PR_NOT_FOUND`) and anything else (`GH_FAILED`) is permanent.
   A merge GitHub refuses (`HEAD_MOVED`, `MERGE_CONFLICT`, `MERGE_BLOCKED`, `PR_CLOSED`) goes to a human.
+- **Maven:** failing tests are a result, not an error: exit 0 is `PASSED`, any other exit is `FAILED`,
+  and a build over 10 minutes is stopped as `TIMED_OUT`. Its `[ERROR]` lines are put first, since only
+  the start of a long output is kept as feedback.
 - **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task

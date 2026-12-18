@@ -36,6 +36,8 @@ export interface FakeBinaries {
   readonly env: Readonly<Record<string, string>>;
   /** Only what the fakes add to an environment (PATH and FAKE_CLI_DIR), for ProcessRunner. */
   readonly extraEnv: Readonly<Record<string, string>>;
+  /** Replaces the scenario of one fake, for its next calls. */
+  setScenario(bin: FakeBin, scenario: FakeCliScenario): void;
   /** Every call any fake received, in order. */
   calls(): readonly FakeCliCall[];
   cleanup(): void;
@@ -72,7 +74,7 @@ export function installFakeBinaries(
     writeLauncher(binDir, bin, [process.execPath, ...fakeCliArgs(bin)]);
     const scenario = byBin.get(bin);
     if (scenario !== undefined) {
-      writeText(scenarioPath(dir, bin), JSON.stringify(scenarioSchema.parse(scenario)));
+      writeScenario(dir, bin, scenario);
     }
   }
   const extraEnv = { PATH: pathStartingWith(binDir), FAKE_CLI_DIR: dir };
@@ -81,11 +83,18 @@ export function installFakeBinaries(
     binDir,
     env: { ...inheritedWithoutPath(), ...extraEnv },
     extraEnv,
+    setScenario: (bin, scenario) => {
+      writeScenario(dir, bin, scenario);
+    },
     calls: () => readCalls(join(dir, 'calls.jsonl')),
     cleanup: () => {
       removeTree(dir);
     },
   };
+}
+
+function writeScenario(dir: string, bin: FakeBin, scenario: FakeCliScenario): void {
+  writeText(scenarioPath(dir, bin), JSON.stringify(scenarioSchema.parse(scenario)));
 }
 
 /** Writes `name` (`name.cmd` on Windows) into binDir: it runs `command` with its own arguments. */
