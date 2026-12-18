@@ -1,13 +1,9 @@
 import { IssueRejectedError } from '../errors.ts';
+import { BRANCH_PREFIX, isSafeIssueKey } from '../policies/branch-policy.ts';
 import { nextStatus, type TaskEvent, type TaskEventType } from '../policies/task-state-machine.ts';
 import { startAttempt, type Attempt, type AttemptOutcome } from './attempt.ts';
 import type { SonarIssue } from './sonar-issue.ts';
 import type { TaskStatus } from './task-status.ts';
-
-// Issue keys become part of a git branch name, so only a safe character set is accepted.
-const SAFE_ISSUE_KEY = /^[\w-]+$/;
-
-export const BRANCH_PREFIX = 'nightshift/';
 
 /** How each event finishes the attempt in progress. Events not listed leave it running. */
 const OUTCOME_AFTER: ReadonlyMap<TaskEventType, AttemptOutcome> = new Map<
@@ -76,7 +72,7 @@ export class FixTask implements FixTaskState {
    * @throws IssueRejectedError when the key is not safe to use in a branch name.
    */
   public static queue(issue: SonarIssue, options: QueueOptions): FixTask {
-    if (!SAFE_ISSUE_KEY.test(issue.key)) {
+    if (!isSafeIssueKey(issue.key)) {
       throw new IssueRejectedError(
         'Issue key must contain only letters, digits, "-" and "_" to be used in a branch name.',
       );

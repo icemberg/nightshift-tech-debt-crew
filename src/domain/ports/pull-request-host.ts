@@ -1,0 +1,32 @@
+export type PullRequestState = 'OPEN' | 'MERGED' | 'CLOSED';
+
+export interface PullRequest {
+  readonly number: number;
+  readonly url: string;
+  readonly state: PullRequestState;
+}
+
+export interface PullRequestDraft {
+  readonly branch: string;
+  readonly base: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+/**
+ * Pull requests on the code host (adapter: GhCliPullRequestHost).
+ *
+ * - Errors: TransientError on a timeout, HTTP 429 or 5xx; PermanentError on rejected auth, an
+ *   unknown pull request, a merge conflict (code MERGE_CONFLICT), merging a closed pull request
+ *   (PR_CLOSED) or closing a merged one (PR_MERGED).
+ * - Idempotent: every method. A branch has at most one open pull request from the crew.
+ * - Timeout: every call has the adapter's timeout.
+ */
+export interface PullRequestHost {
+  /** The open pull request for `draft.branch`, opened from the draft when there is none. */
+  findOrOpen(draft: PullRequestDraft): Promise<PullRequest>;
+  /** Merges the pull request; merging a merged one succeeds without doing anything. */
+  merge(pr: number): Promise<void>;
+  /** Closes the pull request with a note: the compensating step. A closed one stays closed. */
+  close(pr: number, note: string): Promise<void>;
+}

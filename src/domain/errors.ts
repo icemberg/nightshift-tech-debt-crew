@@ -63,6 +63,14 @@ export class FixGamingError extends DomainError {
   }
 }
 
+/** A push to any branch other than `nightshift/<issue key>`, the default branch above all. */
+export class ProtectedBranchError extends DomainError {
+  public constructor(branch: string) {
+    const message = `Refusing to publish ${JSON.stringify(branch)}: only nightshift/<issue key> branches may be pushed`;
+    super('PROTECTED_BRANCH', message, { context: { branch } });
+  }
+}
+
 /** An issue the crew must not work on. */
 export class IssueRejectedError extends DomainError {
   public constructor(message: string, context?: ErrorContext) {

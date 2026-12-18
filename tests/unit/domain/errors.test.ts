@@ -9,6 +9,7 @@ import {
   IssueRejectedError,
   NightShiftError,
   PermanentError,
+  ProtectedBranchError,
   TransientError,
   TruncationLimitError,
 } from '../../../src/domain/errors.ts';
@@ -74,6 +75,7 @@ describe('domain errors', () => {
     ['ILLEGAL_TRANSITION', new IllegalTransitionError('refused', { taskKey: 'AX-1' })],
     ['FIX_LIMITS_EXCEEDED', new FixLimitsExceededError([])],
     ['FIX_GAMING', new FixGamingError([])],
+    ['PROTECTED_BRANCH', new ProtectedBranchError('main')],
     ['ISSUE_REJECTED', new IssueRejectedError('rejected')],
     ['TRUNCATION_LIMIT_TOO_SMALL', new TruncationLimitError(10, 100)],
   ] as const)('%s is a DomainError, never an InfrastructureError', (code, error) => {

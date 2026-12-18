@@ -166,7 +166,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
 | `Workspace` | prepare branch, read diff stats, commit, push, reset | `GitCliWorkspace` |
 | `PullRequestHost` | find or open a PR for a branch, merge it | `GhCliPullRequestHost` |
-| `QualityGate` | gate status for a PR | `SonarCloudQualityGate` |
+| `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
 | `TestRunner` | run the target's tests | `MavenTestRunner` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
