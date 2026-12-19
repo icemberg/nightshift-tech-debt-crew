@@ -87,7 +87,8 @@ No test talks to a real model, GitHub or SonarQube except the live smoke test an
   `IllegalTransitionError`.
 - `IssueSpecification`: each concrete spec; `and`/`or`/`not` composition; built from config.
 - `FixLimits`: at, below and above each limit; forbidden paths match on both `/` and `\`.
-- `ScoutIssues`: skips keys already in the ledger; respects `MAX_TASKS_PER_NIGHT`.
+- `ScoutIssues`: skips keys already in the ledger and issues an earlier night published; respects
+  `MAX_TASKS_PER_NIGHT`.
 - `FixIssue`: rerun after success returns the same commit with no second fixer call; a fix over
   the limits is rejected and reset.
 - `VerifyFix`: test failure → `RETRYABLE` with feedback; gate failure → `RETRYABLE`; gate timeout →
@@ -102,6 +103,7 @@ No test talks to a real model, GitHub or SonarQube except the live smoke test an
   `VULNERABILITY` or an issue with a security impact.
 - For any list of issues, Scout never queues an issue the policy rejects and never queues a key
   twice.
+- For any list of issues, Scout never selects one whose branch or open pull request is on GitHub.
 - Running any use case twice gives the same ledger as running it once (idempotency).
 - For any text, truncation never exceeds `MAX_UNTRUSTED_TEXT_CHARS` and always adds the marker
   when it cuts.
@@ -125,6 +127,8 @@ One test per rule, each proving a refusal:
 - Budget reached: no new task starts; current task finishes; report written.
 - Circuit breaker opens after `MAX_CONSECUTIVE_FAILURES` infrastructure failures.
 - `MAX_TASKS_PER_NIGHT` is never exceeded, including across a restart.
+- A fix an earlier night published is never queued again, also when its pull request is closed but its
+  branch is still there; when GitHub cannot be asked, nothing is queued.
 
 ### 5.4 Integration (adapters)
 For each adapter, with fake executables or the stub server:

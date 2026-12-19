@@ -19,7 +19,7 @@ export interface AttemptCommit {
  * The target repository's working tree and its remote (adapter: GitCliWorkspace). The caller never
  * sees git commands, branch-exists checks or retries.
  *
- * - Errors: TransientError on a timeout or a network failure while pushing; PermanentError when git
+ * - Errors: TransientError on a timeout or a network failure; PermanentError when git
  *   is missing, the repository is broken, or there is nothing to commit; ProtectedBranchError when
  *   `publish` is asked to push anything but `nightshift/<issue key>`.
  * - Idempotent: every method. A commit carries the trailer `Nightshift-Attempt: <key>/<n>`, so a
@@ -45,4 +45,6 @@ export interface Workspace {
   reset(task: FixTaskState): Promise<void>;
   /** Pushes `task.branch` (with a lease, as a retry replaces the last attempt); a no-op when done. */
   publish(task: FixTaskState): Promise<PublishResult>;
+  /** Every `nightshift/` branch on the remote now, from any night. Read only: needs no prepared branch. */
+  publishedBranches(): Promise<readonly string[]>;
 }

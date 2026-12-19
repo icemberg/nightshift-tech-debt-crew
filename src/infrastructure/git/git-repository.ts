@@ -3,6 +3,7 @@ import type { GitCli } from './git-cli.ts';
 import { parseTreeDiff } from './tree-diff.ts';
 
 export const REMOTE = 'origin';
+const HEADS = 'refs/heads/';
 const DIFF_OPTIONS = ['-r', '--find-renames', '--no-ext-diff', '--no-textconv', '--no-color'];
 
 export interface CommitFacts {
@@ -16,6 +17,12 @@ export interface NewCommit {
   readonly parent: string;
   /** Each part becomes a paragraph. */
   readonly message: readonly string[];
+}
+
+interface RemoteRef {
+  readonly commit: string;
+  /** The full name, e.g. `refs/heads/main`. */
+  readonly ref: string;
 }
 
 /**
@@ -121,10 +128,18 @@ export class GitRepository {
 
   /** The commit the branch has on the remote now, or undefined when the remote has no such branch. */
   public async remoteTip(branch: string): Promise<string | undefined> {
-    const name = `refs/heads/${branch}`;
-    const output = await this.#git.remote(['ls-remote', REMOTE, name]);
-    const records = output.split('\n').map((line) => line.split('\t'));
-    return records.find(([, ref]) => ref === name)?.[0];
+    const name = `${HEADS}${branch}`;
+    return (await this.#remoteRefs(name)).find(({ ref }) => ref === name)?.commit;
+  }
+
+  /** The branches the remote has now whose names start with `prefix`. */
+  public async remoteBranches(prefix: string): Promise<readonly string[]> {
+    const start = `${HEADS}${prefix}`;
+    const refs = await this.#remoteRefs(`${start}*`);
+    // ls-remote also matches the pattern against the end of longer ref names.
+    return refs
+      .filter(({ ref }) => ref.startsWith(start))
+      .map(({ ref }) => ref.slice(HEADS.length));
   }
 
   /** Pushes one exact commit, and only while the remote branch is still at `lease`. */
@@ -133,6 +148,14 @@ export class GitRepository {
     const options = ['--porcelain', '--no-verify', '--no-follow-tags', '--recurse-submodules=no'];
     const withLease = `--force-with-lease=${name}:${lease ?? ''}`;
     await this.#git.remote(['push', ...options, withLease, REMOTE, `${sha}:${name}`]);
+  }
+
+  async #remoteRefs(pattern: string): Promise<readonly RemoteRef[]> {
+    const output = await this.#git.remote(['ls-remote', REMOTE, pattern]);
+    return output.split('\n').map((line) => {
+      const [commit = '', ref = ''] = line.split('\t');
+      return { commit, ref };
+    });
   }
 
   /**

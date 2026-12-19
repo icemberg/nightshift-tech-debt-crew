@@ -23,14 +23,15 @@ export class FakePullRequestHost implements PullRequestHost {
     this.headOf = headOf;
   }
 
-  public findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
+  public findOpen(branch: string): Promise<PullRequest | undefined> {
     return settle(() => {
-      const pr =
-        [...this.prs.values()].find(
-          (candidate) => candidate.state === 'OPEN' && candidate.draft.branch === draft.branch,
-        ) ?? this.open(draft);
-      return Object.freeze({ number: pr.number, url: pr.url, state: pr.state });
+      const pr = this.openFrom(branch);
+      return pr === undefined ? undefined : shown(pr);
     });
+  }
+
+  public findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
+    return settle(() => shown(this.openFrom(draft.branch) ?? this.open(draft)));
   }
 
   public merge(pr: number, sha: string): Promise<void> {
@@ -79,6 +80,10 @@ export class FakePullRequestHost implements PullRequestHost {
     return [...this.prs.values()];
   }
 
+  private openFrom(branch: string): FakePullRequest | undefined {
+    return this.pullRequests().find((pr) => pr.state === 'OPEN' && pr.draft.branch === branch);
+  }
+
   private open(draft: PullRequestDraft): FakePullRequest {
     const number = this.prs.size + 1;
     const pr: FakePullRequest = Object.freeze({
@@ -107,4 +112,8 @@ export class FakePullRequestHost implements PullRequestHost {
   ): void {
     this.prs.set(pr.number, Object.freeze({ ...pr, state, closeNote }));
   }
+}
+
+function shown({ number, url, state }: FakePullRequest): PullRequest {
+  return Object.freeze({ number, url, state });
 }

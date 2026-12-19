@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FixTask } from '../../src/domain/model/fix-task.ts';
 import { NOW } from '../support/domain.ts';
+import { InMemoryTaskLedger } from '../support/fakes/in-memory-task-ledger.ts';
 import {
   APP,
   APP_FIXED,
@@ -84,6 +85,20 @@ describe('use-case guardrails', () => {
 
     expect(afterRestart.queued).toEqual([]);
     expect(await world.ledger.all()).toHaveLength(2);
+  });
+
+  it('never pays twice for a fix an earlier night published', async () => {
+    const firstNight = aWorld();
+    const sha = await fixedTask(firstNight);
+    firstNight.gate.analyse(1, analysis(sha));
+    await verifyFix(firstNight).execute({ key: 'AX-1' });
+    const secondNight = { ...firstNight, ledger: new InMemoryTaskLedger() };
+    secondNight.issueSource.setIssues([aSafeIssue('AX-1')]);
+
+    const result = await scoutIssues(secondNight).execute();
+
+    expect(result).toMatchObject({ queued: [], alreadyPublished: 1 });
+    expect(await secondNight.ledger.all()).toEqual([]);
   });
 
   describe('merging is refused unless the gate PASSED, the tests passed and AUTO_MERGE is on', () => {

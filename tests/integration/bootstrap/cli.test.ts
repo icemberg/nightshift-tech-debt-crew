@@ -6,6 +6,7 @@ import { runCli, type CliResult } from '../../../src/bootstrap/cli.ts';
 import { FixTask } from '../../../src/domain/model/fix-task.ts';
 import { SPEND_EVENT } from '../../../src/domain/policies/budget.ts';
 import { ProcessRunner } from '../../../src/infrastructure/process/process-runner.ts';
+import { aPullRequest, writeGitHub } from '../../support/bin/fake-github.ts';
 import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
 import { NOW } from '../../support/domain.ts';
 import { fileExists, removeTree, writeText } from '../../support/harness-fs.ts';
@@ -35,7 +36,6 @@ describe('the command line', { timeout: 60_000 }, () => {
 
   beforeAll(async () => {
     world = await CliWorld.create();
-    await world.setOrigin(ORIGIN);
   }, 60_000);
 
   beforeEach(() => {
@@ -49,6 +49,10 @@ describe('the command line', { timeout: 60_000 }, () => {
   });
 
   describe('doctor', () => {
+    // Only doctor may see this address: it reads it, while the dry run would ask the real GitHub.
+    beforeAll(() => world.setOrigin(ORIGIN));
+    afterAll(() => world.setOrigin(world.repo.originDir));
+
     it('prints one line per check and exits 0 when all is well', async () => {
       const result = await world.run(['doctor'], { MAVEN_REPO_LOCAL: world.mavenDir });
 
@@ -147,14 +151,15 @@ describe('the command line', { timeout: 60_000 }, () => {
           `Night ${CLI_NIGHT}, dry run: nothing is queued or changed`,
           'AX-1   java:S1118  MAJOR  5 min   src/main/java/App.java:10',
           'AX-22  java:S1118  INFO   10 min  src/main/java/App.java',
-          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 over MAX_TASKS_PER_NIGHT',
+          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 already on GitHub, 0 over MAX_TASKS_PER_NIGHT',
         ].join('\n'),
       });
     });
 
-    it('changes no file, calls no tool and only reads from SonarQube', async () => {
-      const state = (): Promise<string[]> =>
+    it('changes no file or branch, and only reads from GitHub and SonarQube', async () => {
+      const state = (): Promise<unknown[]> =>
         Promise.all([
+          world.repo.originBranches(),
           world.repo.git(['status', '--porcelain', '--ignored']),
           world.repo.git(['for-each-ref']),
           world.repo.git(['rev-parse', 'HEAD']),
@@ -166,7 +171,10 @@ describe('the command line', { timeout: 60_000 }, () => {
       await world.run(['scout', '--dry-run']);
 
       expect(await state()).toEqual(before);
-      expect(world.fakes.calls()).toHaveLength(callsBefore);
+      const calls = world.fakes.calls().slice(callsBefore);
+      expect(calls.map(({ bin, args }) => [bin, ...args.slice(0, 2)])).toEqual([
+        ['gh', 'pr', 'list'],
+      ]);
       expect(fileExists(world.runsDir)).toBe(false);
       expect(fileExists(world.stateDir)).toBe(false);
       expect(world.sonar.requests().every(({ method }) => method === 'GET')).toBe(true);
@@ -180,6 +188,31 @@ describe('the command line', { timeout: 60_000 }, () => {
 
       expect(text).toContain('Candidates: 0.');
       expect(text).toContain('1 already in the ledger');
+    });
+
+    it('leaves out what an earlier night left on GitHub', async () => {
+      const branch = 'refs/heads/nightshift/AX-1';
+      await world.repo.git(['push', '--quiet', 'origin', `main:${branch}`]);
+      const pullRequests = [aPullRequest({ branch: 'nightshift/AX-2' })];
+      writeGitHub(world.fakes.dir, { heads: {}, pullRequests });
+      world.sonar.setIssues(['AX-1', 'AX-2', 'AX-3'].map((key) => anApiIssue({ key })));
+
+      const { text } = await world.run(['scout', '--dry-run']);
+      writeGitHub(world.fakes.dir, { heads: {}, pullRequests: [] });
+      await world.repo.git(['push', '--quiet', 'origin', '--delete', branch]);
+
+      expect(text).toContain('\nAX-3  ');
+      expect(text).toContain('Candidates: 1.');
+      expect(text).toContain('2 already on GitHub');
+    });
+
+    it('exits 1 when the remote cannot be asked', async () => {
+      await world.setOrigin(join(world.repo.root, 'gone.git'));
+      const { exitCode, text } = await world.run(['scout', '--dry-run']);
+      await world.setOrigin(world.repo.originDir);
+
+      expect(exitCode).toBe(1);
+      expect(text).toMatch(/^Failed \(GIT_REMOTE_NOT_FOUND\): /);
     });
 
     it('says so when there are no issues at all, or no budget is left', async () => {

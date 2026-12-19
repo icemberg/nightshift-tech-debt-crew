@@ -277,6 +277,34 @@ describe('GitCliWorkspace', { timeout: 90_000 }, () => {
     });
   });
 
+  describe('publishedBranches', () => {
+    it('lists only crew branches of the remote, and changes nothing in the clone', async () => {
+      const repo = await aRepo();
+      const names = ['nightshift/AX-1', 'nightshift-old', 'x/refs/heads/nightshift/AX-9'];
+      const refs = names.map((name) => `main:refs/heads/${name}`);
+      await repo.git(['push', '--quiet', 'origin', ...refs]);
+      await repo.git(['branch', 'nightshift/AX-2']);
+      repo.writeFile(APP, 'my own work\n');
+      const state = (): Promise<string[]> =>
+        Promise.all([repo.git(['for-each-ref']), repo.git(['status', '--porcelain'])]);
+      const before = await state();
+
+      expect(await gitWorkspace(repo).publishedBranches()).toEqual(['nightshift/AX-1']);
+
+      expect(await state()).toEqual(before);
+    });
+
+    it.each([
+      ['GIT_REMOTE_FAILED', 'fatal: unable to access: Could not resolve host: github.com'],
+      ['GIT_AUTH', 'fatal: Authentication failed'],
+    ])('reports %s instead of an empty list', async (code, stderr) => {
+      const runner = new ScriptedRunner({ exitCode: 128, stderr });
+      const workspace = new GitCliWorkspace(runner, { repoPath: '/repo', defaultBranch: 'main' });
+
+      expect(await rejectionOf(workspace.publishedBranches())).toMatchObject({ code });
+    });
+  });
+
   it('refuses to work on a branch or an attempt it did not prepare', async () => {
     const workspace = new GitCliWorkspace(new ScriptedRunner(), {
       repoPath: '/repo',

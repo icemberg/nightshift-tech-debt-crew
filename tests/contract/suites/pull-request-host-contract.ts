@@ -51,6 +51,40 @@ export function pullRequestHostContract(
       expect(error).toMatchObject({ code });
     }
 
+    describe('findOpen', () => {
+      it('finds the open pull request of a branch, whatever its base', async () => {
+        const { port } = subject();
+        const pr = await port.findOrOpen({ ...DRAFT, base: 'release' });
+
+        expect(await port.findOpen(DRAFT.branch)).toEqual(pr);
+      });
+
+      it('finds nothing for a branch without one, and opens none', async () => {
+        const { port, driver } = subject();
+
+        expect(await port.findOpen(DRAFT.branch)).toBeUndefined();
+        expect(await driver.pullRequestCount(DRAFT.branch)).toBe(0);
+      });
+
+      it('finds nothing for another branch', async () => {
+        const { port } = subject();
+        await port.findOrOpen(DRAFT);
+
+        expect(await port.findOpen(`${DRAFT.branch}2`)).toBeUndefined();
+      });
+
+      it.each<[string, (port: PullRequestHost, pr: number) => Promise<void>]>([
+        ['closed', (port, pr) => port.close(pr, 'Not wanted.')],
+        ['merged', (port, pr) => port.merge(pr, VERIFIED)],
+      ])('finds nothing once the pull request is %s', async (_state, end) => {
+        const { port } = subject();
+        const pr = await port.findOrOpen(DRAFT);
+        await end(port, pr.number);
+
+        expect(await port.findOpen(DRAFT.branch)).toBeUndefined();
+      });
+    });
+
     it('opens one pull request when run twice for a branch', async () => {
       const { port, driver } = subject();
 

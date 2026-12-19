@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { PermanentError } from '../../../src/domain/errors.ts';
 import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
-import { assertPublishable } from '../../../src/domain/policies/branch-policy.ts';
+import { assertPublishable, BRANCH_PREFIX } from '../../../src/domain/policies/branch-policy.ts';
 import type {
   ChangedFile,
   ChangedFileKind,
@@ -128,6 +128,10 @@ export class FakeWorkspace implements Workspace {
       this.pushLog.push(Object.freeze({ branch: task.branch, sha }));
       return { sha, pushed: true };
     });
+  }
+
+  public publishedBranches(): Promise<readonly string[]> {
+    return settle(() => [...this.remote.keys()].filter((name) => name.startsWith(BRANCH_PREFIX)));
   }
 
   /** Writes a file in the working tree, as the fixer or a test would. */

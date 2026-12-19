@@ -11,6 +11,7 @@ import {
 import { loadConfig } from '../../../src/config/schema.ts';
 import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
 import { SystemClock } from '../../../src/infrastructure/clock/system-clock.ts';
+import { readGitHub, writeGitHub } from '../../support/bin/fake-github.ts';
 import { canaryMarker } from '../../support/canary-secrets.ts';
 import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
 import { validConfigEnv } from '../../support/config-env.ts';
@@ -133,11 +134,42 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     });
     expect(await world.repo.originSha('nightshift/AX-1')).toBe(sha);
     expect(summary).toMatchObject({ totalTasks: 1, spendUsd: 0.00351 });
-    const [tirion, mvn] = world.fakes.calls();
+    const calls = world.fakes.calls();
+    const tirion = calls.find(({ bin }) => bin === 'tirion');
+    const mvn = calls.find(({ bin }) => bin === 'mvn');
     expect(tirion?.input).toContain(INSTRUCTIONS.trim());
     expect(tirion?.args.join(' ')).toContain('--timeout 120 --max-model-requests 7');
     expect(tirion?.args.join(' ')).toContain('--build-base-model some-model');
     expect(mvn?.args).toContain(`-Dmaven.repo.local=${mavenDir}`);
+  });
+
+  it('does not pay again for a fix an earlier night published, until its branch is gone', async () => {
+    world = await CliWorld.create();
+    const { fakes, repo, sonar } = world;
+    const writeFiles = { [APP]: APP_FIXED };
+    fakes.setScenario('tirion', {
+      rules: [{ args: [], exitCode: 0, stdout: tirionResult(), writeFiles }],
+    });
+    sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
+    const first = world.crew();
+    await first.scoutIssues.execute();
+    const fix = await first.fixIssue.execute({ key: 'AX-1', brief: 'Fix it.', attempt: 1 });
+    sonar.analyse(1, { sha: fix.commitSha ?? '', status: 'PASSED', failedConditions: [] });
+    await first.verifyFix.execute({ key: 'AX-1' });
+
+    const withOpenPullRequest = await world.crew('2026-02-02').scoutIssues.execute();
+    const { heads, pullRequests } = readGitHub(fakes.dir);
+    const closed = pullRequests.map((pr) => ({ ...pr, state: 'CLOSED' as const }));
+    writeGitHub(fakes.dir, { heads, pullRequests: closed });
+    const withBranchOnly = await world.crew('2026-02-03').scoutIssues.execute();
+    await repo.git(['push', '--quiet', 'origin', '--delete', 'nightshift/AX-1']);
+    const withNeither = await world.crew('2026-02-04').scoutIssues.execute();
+
+    expect(pullRequests).toMatchObject([{ branch: 'nightshift/AX-1', state: 'OPEN' }]);
+    expect(withOpenPullRequest).toMatchObject({ queued: [], alreadyPublished: 1 });
+    expect(withBranchOnly).toMatchObject({ queued: [], alreadyPublished: 1 });
+    expect(withNeither).toMatchObject({ queued: ['AX-1'], alreadyPublished: 0 });
+    expect(fakes.calls().filter(({ bin }) => bin === 'tirion')).toHaveLength(1);
   });
 
   it('keeps the ledger and the log of each night apart, without secrets', async () => {

@@ -1,5 +1,5 @@
 import { IssueRejectedError, TaskRecordError } from '../errors.ts';
-import { BRANCH_PREFIX, isSafeIssueKey } from '../policies/branch-policy.ts';
+import { branchFor, isSafeIssueKey } from '../policies/branch-policy.ts';
 import { nextStatus, type TaskEvent, type TaskEventType } from '../policies/task-state-machine.ts';
 import { startAttempt, type Attempt, type AttemptOutcome } from './attempt.ts';
 import type { SonarIssue } from './sonar-issue.ts';
@@ -105,7 +105,7 @@ export class FixTask implements FixTaskState {
    * @throws IssueRejectedError when the key is unsafe or the branch is not the key's own branch.
    */
   public static restore(state: FixTaskState): FixTask {
-    if (!isSafeIssueKey(state.issue.key) || state.branch !== `${BRANCH_PREFIX}${state.issue.key}`) {
+    if (!isSafeIssueKey(state.issue.key) || state.branch !== branchFor(state.issue.key)) {
       throw new IssueRejectedError('A stored task must use the nightshift branch of its own key.', {
         branch: state.branch,
       });
@@ -136,7 +136,7 @@ export class FixTask implements FixTaskState {
       issue: Object.freeze({ ...issue }),
       status: 'QUEUED',
       attempts: Object.freeze([]),
-      branch: `${BRANCH_PREFIX}${issue.key}`,
+      branch: branchFor(issue.key),
       updatedAt: options.now.toISOString(),
       maxAttempts: options.maxAttempts,
     });

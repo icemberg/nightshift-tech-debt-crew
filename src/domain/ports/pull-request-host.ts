@@ -24,6 +24,11 @@ export interface PullRequestDraft {
  * - Timeout: every call has the adapter's timeout.
  */
 export interface PullRequestHost {
+  /**
+   * The open pull request from `branch`, whatever its base, or undefined. Read only. A pull request from
+   * a fork does not count, even when its branch has the same name.
+   */
+  findOpen(branch: string): Promise<PullRequest | undefined>;
   /** The open pull request for `draft.branch`, opened from the draft when there is none. */
   findOrOpen(draft: PullRequestDraft): Promise<PullRequest>;
   /**

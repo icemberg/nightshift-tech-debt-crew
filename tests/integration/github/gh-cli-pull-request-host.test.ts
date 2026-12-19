@@ -88,6 +88,25 @@ describe('GhCliPullRequestHost with fake gh', { timeout: 60_000 }, () => {
     expect((await host.findOrOpen(DRAFT)).number).toBe(2);
   });
 
+  it('finds an open pull request by its branch alone, but not one of a fork', async () => {
+    const { host, gh } = start();
+    const fork = aPullRequest({ isCrossRepository: true });
+    const own = aPullRequest({ number: 2, base: 'release' });
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [fork, own] });
+
+    expect(await host.findOpen(BRANCH)).toEqual({
+      number: 2,
+      url: 'https://github.com/example/target/pull/2',
+      state: 'OPEN',
+    });
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [fork] });
+    expect(await host.findOpen(BRANCH)).toBeUndefined();
+    expect(gh.calls()[0]?.args).toEqual([
+      ...['pr', 'list', ...REPO, '--head', BRANCH, '--state', 'open', '--limit', '100'],
+      ...['--json', 'number,url,state,isCrossRepository'],
+    ]);
+  });
+
   it('merges the exact commit with a merge commit, and checks that it happened', async () => {
     const { host, gh } = start();
     writeGitHub(gh.dir, { heads: { [BRANCH]: SHA }, pullRequests: [aPullRequest()] });
@@ -197,6 +216,16 @@ describe('GhCliPullRequestHost', () => {
     const { host } = hostWith({ stdout });
 
     expect(await rejectionOf(host.findOrOpen(DRAFT))).toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it.each([
+    ['GH_UNAVAILABLE', { exitCode: 1, stderr: 'HTTP 502: Bad Gateway' }],
+    ['GH_AUTH', { exitCode: 4, stderr: 'please run:  gh auth login' }],
+    ['INVALID_RESPONSE', { stdout: 'a new release of gh is available' }],
+  ])('does not take %s for "no open pull request"', async (code, result) => {
+    const { host } = hostWith(result);
+
+    expect(await rejectionOf(host.findOpen(BRANCH))).toMatchObject({ code });
   });
 
   it('refuses a new pull request without an address', async () => {

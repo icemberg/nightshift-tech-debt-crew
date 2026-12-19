@@ -194,8 +194,8 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 |---|---|---|
 | `IssueSource` | list open issues for the project | `SonarCloudIssueSource` |
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
-| `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset | `GitCliWorkspace` |
-| `PullRequestHost` | find or open a PR for a branch, merge its verified commit, close it | `GhCliPullRequestHost` |
+| `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset, list the crew's branches on the remote | `GitCliWorkspace` |
+| `PullRequestHost` | find the open PR of a branch (read only), find or open one, merge its verified commit, close it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
 | `TestRunner` | run the target's tests | `MavenTestRunner` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
@@ -221,8 +221,8 @@ result and no duplicate side effects.
 
 | Use case | Does | Idempotency check before acting |
 |---|---|---|
-| `ListCandidates` | fetch issues and apply the safe-issue spec, the nightly cap and the budget | read only: it gets no way to write to the ledger or the log |
-| `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger |
+| `ListCandidates` | fetch issues and apply the safe-issue spec, the nightly cap and the budget; leave out what an earlier night published (§9) | read only: it gets no way to write to the ledger, the log, the remote or GitHub |
+| `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger, and issues with a branch or an open PR on GitHub |
 | `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
 | `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
@@ -312,6 +312,18 @@ Two stores, each with one job:
 was kept for ever would stop the crew for good. A night begins 6 hours after `SHIFT_END_TIME` and is named
 after the local date on which it begins (`nightDate`). With 06:00 it runs from noon to noon, so a restart
 at 02:00 or a report at 07:00 still finds it.
+
+**Several nights:** a new night starts with an empty ledger, so GitHub is what remembers the nights before.
+`ListCandidates` leaves out an issue (`alreadyPublished`) when its `nightshift/<key>` branch is still on
+the remote (`Workspace.publishedBranches`) or it has an open pull request (`PullRequestHost.findOpen`),
+so the same fix is never paid for twice:
+- A leftover branch counts without a pull request too: the push would be refused (`REMOTE_BRANCH_MOVED`)
+  after the fix was paid for. To let the crew try an issue again, close its pull request and delete its
+  branch.
+- These issues do not use up `MAX_TASKS_PER_NIGHT`. A run makes one git call, and at most one `gh` call
+  per issue it looks at until the cap is full.
+- When the remote or GitHub cannot be asked, nothing is queued and the error is reported.
+- A fix that was never pushed, for example because its tests failed, can be tried again another night.
 
 Only a ledger file that does not exist counts as a new night. An empty, cut-off or otherwise invalid
 file stops the shift with `LEDGER_CORRUPT` and is never overwritten, since starting from empty would

@@ -56,6 +56,10 @@ npm start -- report
 | `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
 
+The dry run also asks GitHub, through git and `gh`, which issues an earlier night already published, and
+leaves those out. To let the crew try one again, close its pull request and delete its
+`nightshift/<issue key>` branch.
+
 Until the test sandbox is built (BUILD_PLAN.md Step 4b), the target's tests run directly on your
 machine, with your rights.
 

@@ -72,7 +72,7 @@ describe('the output of the command line', { timeout: 60_000 }, () => {
     const env = secrets.env();
     world = await CliWorld.create(env);
     const inAddress = canaryMarker('origin');
-    await world.setOrigin(['https://', `user:${inAddress}`, '@github.com/a/b.git'].join(''));
+    const address = ['https://', `user:${inAddress}`, '@github.com/a/b.git'].join('');
     world.fakes.setScenario('mvn', {
       rules: [{ args: [], exitCode: 1, stderr: `token ${env.SONAR_TOKEN ?? ''}` }],
     });
@@ -80,6 +80,8 @@ describe('the output of the command line', { timeout: 60_000 }, () => {
 
     const shown: string[] = [];
     for (const command of [['doctor'], ['scout', '--dry-run'], ['report'], ['shift']]) {
+      // Only doctor reads the address without asking the network.
+      await world.setOrigin(command[0] === 'doctor' ? address : world.repo.originDir);
       shown.push((await world.run(command)).text, (await world.run(command, invalid)).text);
       world.sonar.failNext(401, 1);
       shown.push((await world.run(command)).text);

@@ -1,15 +1,15 @@
 import { FixTask } from '../../domain/model/fix-task.ts';
-import type { IssueSource } from '../../domain/ports/issue-source.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import {
   ListCandidates,
   type ListCandidatesOptions,
+  type ListCandidatesPorts,
   type SelectionCounts,
 } from './list-candidates.ts';
 
-export interface ScoutIssuesPorts extends RetryContext {
-  readonly issueSource: IssueSource;
+export interface ScoutIssuesPorts
+  extends RetryContext, Pick<ListCandidatesPorts, 'issueSource' | 'workspace' | 'pullRequests'> {
   readonly ledger: TaskLedger;
 }
 
@@ -24,8 +24,8 @@ export interface ScoutResult extends SelectionCounts {
 
 /**
  * Queues tonight's new, safe issues (ARCHITECTURE.md §7): exactly the ones ListCandidates selects.
- * Idempotent: a key already in the ledger is never queued again. Queues nothing once the budget is
- * reached.
+ * Idempotent: a key already in the ledger is never queued again, nor is one an earlier night published.
+ * Queues nothing once the budget is reached, or when the code host cannot say what is published.
  */
 export class ScoutIssues {
   readonly #ports: ScoutIssuesPorts;

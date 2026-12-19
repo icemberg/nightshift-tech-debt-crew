@@ -77,7 +77,19 @@ describe('no secret of the crew reaches a command line tool', () => {
           TASK,
         ),
     ],
+    [
+      'git ls-remote',
+      (runner) =>
+        new GitCliWorkspace(runner, {
+          repoPath: '/repo',
+          defaultBranch: 'main',
+        }).publishedBranches(),
+    ],
     ['gh', (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).findOrOpen(draft)],
+    [
+      'gh list',
+      (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).findOpen(draft.branch),
+    ],
     ['gh merge', (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).merge(1, sha)],
     ['mvn', (runner) => new MavenTestRunner(runner, { repoPath: '/repo' }).run()],
     ['tirion', (runner, runLog) => tirionFixer(runner, runLog).fix({ task: TASK, brief: 'Fix.' })],

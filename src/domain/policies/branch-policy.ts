@@ -11,6 +11,11 @@ export function isSafeIssueKey(key: string): boolean {
   return SAFE_ISSUE_KEY.test(key);
 }
 
+/** The crew's one branch for an issue, the same on every night. */
+export function branchFor(issueKey: string): string {
+  return `${BRANCH_PREFIX}${issueKey}`;
+}
+
 /**
  * Allow-list for pushing: only `nightshift/<safe issue key>`, and never the default branch. Anything
  * else is refused, whatever its spelling (`main`, `MAIN`, `refs/heads/main`, `origin/main`, ...).

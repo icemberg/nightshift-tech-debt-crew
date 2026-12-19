@@ -125,6 +125,10 @@ export class GitCliWorkspace implements Workspace {
     return Object.freeze({ sha, pushed: true });
   }
 
+  public publishedBranches(): Promise<readonly string[]> {
+    return this.#repository.remoteBranches(BRANCH_PREFIX);
+  }
+
   /** Protects the user's own work in the clone; a crew branch holds only the crew's leftovers. */
   async #refuseUncommittedWork(): Promise<void> {
     const current = await this.#repository.currentBranch();

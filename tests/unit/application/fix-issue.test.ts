@@ -108,6 +108,7 @@ describe('FixIssue', () => {
       attemptCommit: () => Promise.resolve(found),
       reset: (task) => world.workspace.reset(task),
       publish: (task) => world.workspace.publish(task),
+      publishedBranches: () => world.workspace.publishedBranches(),
     };
 
     const result = await new FixIssue({ ...world, workspace }, FIX_DEFAULTS).execute({

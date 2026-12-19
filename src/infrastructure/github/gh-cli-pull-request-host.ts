@@ -51,8 +51,13 @@ export class GhCliPullRequestHost implements PullRequestHost {
     this.#repo = ['--repo', options.repoSlug];
   }
 
+  public findOpen(branch: string): Promise<PullRequest | undefined> {
+    return this.#firstOpen(['--head', branch]);
+  }
+
   public async findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
-    return (await this.#findOpen(draft)) ?? (await this.#open(draft));
+    const refs = ['--head', draft.branch, '--base', draft.base];
+    return (await this.#firstOpen(refs)) ?? (await this.#open(draft));
   }
 
   public async merge(pr: number, sha: string): Promise<void> {
@@ -82,8 +87,8 @@ export class GhCliPullRequestHost implements PullRequestHost {
   }
 
   /** A pull request from a fork can have the same branch name, but it is not the crew's. */
-  async #findOpen({ branch, base }: PullRequestDraft): Promise<PullRequest | undefined> {
-    const filter = ['--head', branch, '--base', base, '--state', 'open', '--limit', '100'];
+  async #firstOpen(refs: readonly string[]): Promise<PullRequest | undefined> {
+    const filter = [...refs, '--state', 'open', '--limit', '100'];
     const fields = ['--json', 'number,url,state,isCrossRepository'];
     const args = ['pr', 'list', ...this.#repo, ...filter, ...fields];
     const found = parsed(await this.#gh.output(args), listSchema);

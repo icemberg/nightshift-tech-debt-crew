@@ -81,7 +81,10 @@ export class CliWorld {
     return createCrew(loadConfig(this.env), this.platform, night);
   }
 
-  /** Points origin at an address without asking the network: doctor only reads it. */
+  /**
+   * Points origin at an address. Doctor only reads it, but the dry run asks it for its branches, so a
+   * test may run only doctor while it is a github.com address.
+   */
   public async setOrigin(address: string): Promise<void> {
     await this.repo.git(['remote', 'set-url', 'origin', address]);
   }

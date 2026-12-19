@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { TransientError } from '../../../src/domain/errors.ts';
+import { ListCandidates } from '../../../src/application/use-cases/list-candidates.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import {
+  SCOUT_DEFAULTS,
   aSafeIssue,
   aWorld,
   listCandidates,
+  openedEarlier,
+  pushedEarlier,
   queueTask,
   spend,
 } from '../../support/use-case-world.ts';
@@ -29,8 +33,56 @@ describe('ListCandidates', () => {
       candidates: [third, second],
       alreadyKnown: 1,
       rejected: 1,
+      alreadyPublished: 0,
       overCap: 1,
       budgetReached: false,
+    });
+  });
+
+  describe('with fixes of earlier nights on the code host', () => {
+    it.each([
+      ['branch is still there', pushedEarlier],
+      ['pull request is open', openedEarlier],
+    ])('leaves out an issue whose %s, without using up the cap', async (_what, publish) => {
+      const world = aWorld();
+      await publish(world, 'AX-1');
+      const next = aSafeIssue('AX-2');
+      world.issueSource.setIssues([aSafeIssue('AX-1'), next]);
+
+      const result = await listCandidates(world, { maxTasksPerNight: 1 }).execute();
+
+      expect(result).toMatchObject({ candidates: [next], alreadyPublished: 1, overCap: 0 });
+    });
+
+    it('offers an issue again when its pull request is closed and its branch gone', async () => {
+      const world = aWorld();
+      await openedEarlier(world, 'AX-1');
+      await world.pullRequests.close(1, 'Not wanted.');
+      const issue = aSafeIssue('AX-1');
+      world.issueSource.setIssues([issue]);
+
+      const result = await listCandidates(world).execute();
+
+      expect(result).toMatchObject({ candidates: [issue], alreadyPublished: 0 });
+    });
+
+    it('asks for a pull request only when the answer can matter', async () => {
+      const world = aWorld();
+      await pushedEarlier(world, 'AX-1');
+      const issues = ['AX-1', 'AX-2', 'AX-3'].map((key) => aSafeIssue(key));
+      world.issueSource.setIssues([aSafeIssue('AX-9', { type: 'VULNERABILITY' }), ...issues]);
+      const asked: string[] = [];
+      const pullRequests = {
+        findOpen: (branch: string) => {
+          asked.push(branch);
+          return world.pullRequests.findOpen(branch);
+        },
+      };
+
+      const options = { ...SCOUT_DEFAULTS, maxTasksPerNight: 1 };
+      await new ListCandidates({ ...world, pullRequests }, options).execute();
+
+      expect(asked).toEqual(['nightshift/AX-2']);
     });
   });
 

@@ -62,9 +62,12 @@ export function answerAsGitHub(argv: readonly string[], dir: string): FakeAnswer
   const state = readGitHub(dir);
   const [, action = '', number = ''] = argv;
   if (action === 'list') {
+    const base = flag(argv, 'base');
     const found = state.pullRequests.filter(
       (pr) =>
-        pr.state === 'OPEN' && pr.branch === flag(argv, 'head') && pr.base === flag(argv, 'base'),
+        pr.state === 'OPEN' &&
+        pr.branch === flag(argv, 'head') &&
+        (base === '' || pr.base === base),
     );
     return json(found.map((pr) => shown(pr, argv, state)));
   }

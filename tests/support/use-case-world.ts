@@ -3,6 +3,7 @@ import {
   FIXABLE_ISSUE_TYPES,
   safeIssuePolicy,
 } from '../../src/domain/policies/issue-specification.ts';
+import { branchFor } from '../../src/domain/policies/branch-policy.ts';
 import { SPEND_EVENT } from '../../src/domain/policies/budget.ts';
 import { FixLimits } from '../../src/domain/policies/fix-limits.ts';
 import { NoGamingPolicy } from '../../src/domain/policies/no-gaming-policy.ts';
@@ -159,6 +160,21 @@ export async function queueTask(world: World, key = 'AX-1', maxAttempts = 2): Pr
   const task = FixTask.queue(aSafeIssue(key), { maxAttempts, now: NOW });
   await world.ledger.save(task);
   return task;
+}
+
+/** Leaves the branch of an issue on the remote, as an earlier night did. */
+export async function pushedEarlier(world: World, key: string): Promise<void> {
+  const task = FixTask.queue(aSafeIssue(key), { maxAttempts: 2, now: NOW });
+  await world.workspace.prepareBranch(task);
+  world.workspace.edit({ [APP]: APP_FIXED });
+  await world.workspace.commitFix(task, 'fix: from an earlier night');
+  await world.workspace.publish(task);
+}
+
+/** Leaves an open pull request for an issue, as an earlier night did. */
+export async function openedEarlier(world: World, key: string): Promise<void> {
+  const text = { title: 'fix: from an earlier night', body: '' };
+  await world.pullRequests.findOrOpen({ branch: branchFor(key), base: 'main', ...text });
 }
 
 /** Logs a paid call, as the fixer and the agents will. */

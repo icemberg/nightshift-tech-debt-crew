@@ -201,6 +201,19 @@ export function workspaceContract(
       });
     });
 
+    describe('publishedBranches', () => {
+      it('lists a crew branch only once it is pushed, and never the default branch', async () => {
+        const { port } = subject();
+        const atFirst = await port.publishedBranches();
+        await commitEdit(FIRST, 'class App {\n  long count;\n}\n');
+        const committed = await port.publishedBranches();
+        await port.publish(FIRST);
+
+        expect([atFirst, committed]).toEqual([[], []]);
+        expect(await port.publishedBranches()).toEqual([FIRST.branch]);
+      });
+    });
+
     describe('publish', () => {
       it.each(['main', 'MAIN', 'refs/heads/main', 'origin/main', 'feature/AX-1'])(
         'refuses to push %j',

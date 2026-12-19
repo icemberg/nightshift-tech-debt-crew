@@ -4,11 +4,15 @@ import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
 import { FixTask } from '../../../src/domain/model/fix-task.ts';
 import { NOW } from '../../support/domain.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
-import { ScoutIssues } from '../../../src/application/use-cases/scout-issues.ts';
+import {
+  ScoutIssues,
+  type ScoutIssuesPorts,
+} from '../../../src/application/use-cases/scout-issues.ts';
 import {
   SCOUT_DEFAULTS,
   aSafeIssue,
   aWorld,
+  pushedEarlier,
   scoutIssues,
   spend,
 } from '../../support/use-case-world.ts';
@@ -24,6 +28,7 @@ describe('ScoutIssues', () => {
       queued: ['AX-2', 'AX-1'],
       alreadyKnown: 0,
       rejected: 0,
+      alreadyPublished: 0,
       overCap: 0,
       budgetReached: false,
     });
@@ -102,14 +107,22 @@ describe('ScoutIssues', () => {
 
   it('logs what it selected', async () => {
     const world = aWorld();
-    world.issueSource.setIssues([aSafeIssue('AX-1')]);
+    await pushedEarlier(world, 'AX-2');
+    world.issueSource.setIssues([aSafeIssue('AX-1'), aSafeIssue('AX-2')]);
 
     await scoutIssues(world).execute();
 
     const events = await world.runLog.readAll();
     expect(events.at(-1)).toMatchObject({
       event: 'scout.selected',
-      data: { queued: ['AX-1'], alreadyKnown: 0, rejected: 0, overCap: 0, budgetReached: false },
+      data: {
+        queued: ['AX-1'],
+        alreadyKnown: 0,
+        rejected: 0,
+        alreadyPublished: 1,
+        overCap: 0,
+        budgetReached: false,
+      },
     });
   });
 
@@ -144,6 +157,24 @@ describe('ScoutIssues', () => {
 
     expect(error).toBeInstanceOf(TransientError);
     expect(world.issueSource.calls).toBe(3);
+    expect(await world.ledger.all()).toEqual([]);
+  });
+
+  const unreachable = (): Promise<never> =>
+    Promise.reject(new TransientError('UNREACHABLE', 'HTTP 502'));
+
+  it.each<[string, Partial<ScoutIssuesPorts>]>([
+    ['branches', { workspace: { publishedBranches: unreachable } }],
+    ['pull requests', { pullRequests: { findOpen: unreachable } }],
+  ])('queues nothing when the code host cannot tell its %s', async (_what, ports) => {
+    const world = aWorld();
+    world.issueSource.setIssues([aSafeIssue('AX-1')]);
+
+    const error = await rejectionOf(
+      new ScoutIssues({ ...world, ...ports }, SCOUT_DEFAULTS).execute(),
+    );
+
+    expect(error).toMatchObject({ code: 'UNREACHABLE' });
     expect(await world.ledger.all()).toEqual([]);
   });
 

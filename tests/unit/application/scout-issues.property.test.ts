@@ -8,11 +8,15 @@ import {
   SCOUT_DEFAULTS,
   aWorld,
   listCandidates,
+  openedEarlier,
+  pushedEarlier,
   scoutIssues,
 } from '../../support/use-case-world.ts';
 
+const KEYS = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5'];
+
 const issues: fc.Arbitrary<SonarIssue> = fc.record({
-  key: fc.constantFrom('AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5', '../main', 'a b'),
+  key: fc.constantFrom(...KEYS, '../main', 'a b'),
   rule: fc.constantFrom(...RULES, 'java:S2095'),
   type: fc.constantFrom(...ISSUE_TYPES),
   severity: fc.constantFrom(...SEVERITIES),
@@ -68,6 +72,31 @@ describe('ScoutIssues properties', () => {
           expect(queued).toEqual(candidates.map((issue) => issue.key));
           expect(queuedCounts).toEqual(counts);
         }
+      }),
+    );
+  });
+
+  it('never selects an issue an earlier night published, and publishes nothing', async () => {
+    const keys = fc.subarray(KEYS);
+    await fc.assert(
+      fc.property(fc.array(issues, { maxLength: 12 }), keys, keys, async (list, pushed, opened) => {
+        const world = aWorld();
+        for (const key of pushed) {
+          await pushedEarlier(world, key);
+        }
+        for (const key of opened) {
+          await openedEarlier(world, key);
+        }
+        world.issueSource.setIssues(list);
+        const before = [world.workspace.pushes(), world.pullRequests.pullRequests()];
+
+        const { candidates } = await listCandidates(world).execute();
+        const { queued } = await scoutIssues(world).execute();
+
+        const published = new Set([...pushed, ...opened]);
+        expect(candidates.filter((issue) => published.has(issue.key))).toEqual([]);
+        expect(queued.filter((key) => published.has(key))).toEqual([]);
+        expect([world.workspace.pushes(), world.pullRequests.pullRequests()]).toEqual(before);
       }),
     );
   });

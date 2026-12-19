@@ -108,16 +108,17 @@ function candidateRow(issue: SonarIssue): readonly string[] {
 }
 
 function selectionLine(list: CandidateList): string {
-  const { candidates, rejected, alreadyKnown, overCap, budgetReached } = list;
+  const { candidates, rejected, alreadyKnown, alreadyPublished, overCap, budgetReached } = list;
   if (budgetReached) {
     return 'No candidates: this night has already spent MAX_RUN_USD';
   }
-  if (candidates.length + rejected + alreadyKnown + overCap === 0) {
+  if (candidates.length + rejected + alreadyKnown + alreadyPublished + overCap === 0) {
     return 'No open issues. SonarQube also says this for a project it does not know: run doctor';
   }
   const leftOut = [
     `${String(rejected)} refused by the policy`,
     `${String(alreadyKnown)} already in the ledger`,
+    `${String(alreadyPublished)} already on GitHub`,
     `${String(overCap)} over MAX_TASKS_PER_NIGHT`,
   ];
   return `Candidates: ${String(candidates.length)}. Left out: ${leftOut.join(', ')}`;

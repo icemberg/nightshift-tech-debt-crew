@@ -35,6 +35,7 @@ function pushingOther(world: World): Workspace {
     attemptCommit: (task) => workspace.attemptCommit(task),
     reset: (task) => workspace.reset(task),
     publish: () => Promise.resolve({ sha: OTHER, pushed: true }),
+    publishedBranches: () => workspace.publishedBranches(),
   };
 }
 
