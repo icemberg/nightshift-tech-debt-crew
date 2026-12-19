@@ -18,7 +18,7 @@ describe('ListCandidates', () => {
     world.issueSource.setIssues([
       third,
       aSafeIssue('AX-1'),
-      aSafeIssue('AX-9', { type: 'BUG' }),
+      aSafeIssue('AX-9', { type: 'VULNERABILITY' }),
       second,
       aSafeIssue('AX-4'),
     ]);

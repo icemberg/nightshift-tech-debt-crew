@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 import { PermanentError } from '../domain/errors.ts';
-import { FIXABLE_SEVERITIES } from '../domain/policies/issue-specification.ts';
+import { FIXABLE_ISSUE_TYPES, FIXABLE_SEVERITIES } from '../domain/policies/issue-specification.ts';
 import { MIN_UNTRUSTED_TEXT_CHARS } from '../domain/policies/untrusted-text.ts';
 
 // Environment settings from ARCHITECTURE.md §11. Every message below is written here and names
@@ -23,6 +23,8 @@ const POSITIVE = z.number().positive('must be greater than 0');
 const SEVERITY = z.enum(FIXABLE_SEVERITIES, {
   error: `must be one of ${FIXABLE_SEVERITIES.join(', ')}`,
 });
+const ISSUE_TYPES_MESSAGE = `must list one or more of ${FIXABLE_ISSUE_TYPES.join(', ')}`;
+const ISSUE_TYPE = z.enum(FIXABLE_ISSUE_TYPES, { error: ISSUE_TYPES_MESSAGE });
 const TRUE_OR_FALSE = z.enum(['true', 'false'], { error: 'must be true or false' });
 
 function text() {
@@ -89,6 +91,9 @@ const SettingsSchema = z.object({
   SONAR_ORGANIZATION: text(),
   SONAR_PROJECT_KEY: text(),
   ALLOWED_RULES: list().pipe(z.array(z.string()).min(1, 'must list at least one rule')),
+  ALLOWED_TYPES: list()
+    .pipe(z.array(ISSUE_TYPE).min(1, ISSUE_TYPES_MESSAGE))
+    .default([...FIXABLE_ISSUE_TYPES]),
   MAX_SEVERITY: SEVERITY.default('MINOR'),
   MAX_EFFORT_MINUTES: positiveWholeNumber().default(30),
   MAX_FILES_PER_FIX: positiveWholeNumber().default(3),
@@ -149,8 +154,8 @@ export type ConfigKey = keyof ParsedConfig;
  * keys such as DISCORD_WEBHOOK_URL optional under exactOptionalPropertyTypes.
  */
 export type Config = {
-  readonly [K in keyof ParsedConfig]: ParsedConfig[K] extends string[]
-    ? readonly string[]
+  readonly [K in keyof ParsedConfig]: ParsedConfig[K] extends (infer Item)[]
+    ? readonly Item[]
     : ParsedConfig[K];
 };
 
@@ -210,7 +215,9 @@ function groupProblems(issues: z.ZodError['issues']): ReadonlyMap<string, readon
   const problems = new Map<string, string[]>();
   for (const issue of issues) {
     const key = String(issue.path[0] ?? 'config');
-    problems.set(key, [...(problems.get(key) ?? []), issue.message]);
+    const known = problems.get(key) ?? [];
+    // Each wrong item of a list gives the same message.
+    problems.set(key, known.includes(issue.message) ? known : [...known, issue.message]);
   }
   return problems;
 }
@@ -219,6 +226,7 @@ function freezeConfig(parsed: ParsedConfig): Config {
   return Object.freeze({
     ...parsed,
     ALLOWED_RULES: Object.freeze([...parsed.ALLOWED_RULES]),
+    ALLOWED_TYPES: Object.freeze([...parsed.ALLOWED_TYPES]),
     EXCLUDED_PATHS: Object.freeze([...parsed.EXCLUDED_PATHS]),
   });
 }

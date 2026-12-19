@@ -144,8 +144,9 @@ export class PathNotExcluded extends IssueSpecification {
   }
 }
 
-/** Only code smells are tech debt the crew may fix; bugs and vulnerabilities go to a human. */
-export const SAFE_ISSUE_TYPES: readonly IssueType[] = Object.freeze(['CODE_SMELL']);
+/** The issue types the crew may ever fix on its own. A VULNERABILITY always needs a human. */
+export const FIXABLE_ISSUE_TYPES = ['CODE_SMELL', 'BUG'] as const satisfies readonly IssueType[];
+export type FixableIssueType = (typeof FIXABLE_ISSUE_TYPES)[number];
 
 /** The severities the crew may ever fix on its own. A BLOCKER always needs a human. */
 export const FIXABLE_SEVERITIES = [
@@ -158,20 +159,25 @@ export type FixableSeverity = (typeof FIXABLE_SEVERITIES)[number];
 
 export interface SafeIssuePolicyOptions {
   readonly allowedRules: readonly string[];
+  readonly allowedTypes: readonly FixableIssueType[];
   readonly maxSeverity: FixableSeverity;
   readonly maxEffortMinutes: number;
   readonly excludedPaths: readonly string[];
 }
 
 /**
- * The safe-issue policy: an issue must pass every concrete spec. No option lets an issue with a security
- * impact through.
+ * The safe-issue policy: an issue must pass every concrete spec. No option lets a vulnerability or an
+ * issue with a security impact through.
  */
 export function safeIssuePolicy(options: SafeIssuePolicyOptions): IssueSpecification {
-  return new RuleAllowList(options.allowedRules)
-    .and(new TypeIn(SAFE_ISSUE_TYPES))
-    .and(new NoSecurityImpact())
-    .and(new SeverityAtMost(options.maxSeverity))
-    .and(new EffortAtMost(options.maxEffortMinutes))
-    .and(new PathNotExcluded(options.excludedPaths));
+  return (
+    new RuleAllowList(options.allowedRules)
+      .and(new TypeIn(options.allowedTypes))
+      // Again, for a caller that got past the type of allowedTypes.
+      .and(new TypeIn(FIXABLE_ISSUE_TYPES))
+      .and(new NoSecurityImpact())
+      .and(new SeverityAtMost(options.maxSeverity))
+      .and(new EffortAtMost(options.maxEffortMinutes))
+      .and(new PathNotExcluded(options.excludedPaths))
+  );
 }

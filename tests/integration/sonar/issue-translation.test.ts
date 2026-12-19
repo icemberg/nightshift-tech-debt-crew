@@ -56,6 +56,7 @@ describe('severity', () => {
     const issue = translate({ severity: undefined, impacts: [] });
     const policy = safeIssuePolicy({
       allowedRules: [issue!.rule],
+      allowedTypes: ['CODE_SMELL'],
       maxSeverity: 'CRITICAL',
       maxEffortMinutes: 100_000,
       excludedPaths: [],
@@ -132,6 +133,7 @@ describe('effort', () => {
       const issue = translate({ effort, severity: 'MINOR' });
       const policy = safeIssuePolicy({
         allowedRules: ['java:S1118'],
+        allowedTypes: ['CODE_SMELL'],
         maxSeverity: 'CRITICAL',
         maxEffortMinutes: 100_000,
         excludedPaths: [],

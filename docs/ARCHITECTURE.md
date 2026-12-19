@@ -170,6 +170,9 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
   `NoSecurityImpact`, `EffortAtMost`, `PathNotExcluded`. The safe-issue policy is a composition of
   these, built from config. The Scout agent only ever sees issues that already pass it. Some issues
   never pass, whatever the settings:
+  - a `VULNERABILITY`: `ALLOWED_TYPES` (a comma list, default `CODE_SMELL,BUG`) refuses it at start-up,
+    the type of the policy's options leaves it out, and the policy checks every issue against
+    `FIXABLE_ISSUE_TYPES` again when it runs;
   - a `BLOCKER`: neither `MAX_SEVERITY` nor the type of the policy's options accepts it;
   - an issue with a security impact (`hasSecurityImpact`), whatever its type: no setting turns this off.
 - **`FixLimits`**: maximum changed files and changed lines per fix, forbidden paths (build files,
@@ -357,8 +360,8 @@ Main groups:
   `runs/`), `STATE_DIR` (default `.nightshift/`). All are optional absolute paths, and none may be inside
   the target, where git cleans up between fixes
 - **SonarQube:** `SONAR_TOKEN`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY`
-- **Policy:** `ALLOWED_RULES`, `MAX_SEVERITY`, `MAX_EFFORT_MINUTES`, `MAX_FILES_PER_FIX`,
-  `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
+- **Policy:** `ALLOWED_RULES`, `ALLOWED_TYPES`, `MAX_SEVERITY`, `MAX_EFFORT_MINUTES`,
+  `MAX_FILES_PER_FIX`, `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
 - **Limits:** `MAX_TASKS_PER_NIGHT`, `MAX_ATTEMPTS_PER_TASK`, `TIRION_TIMEOUT_SECONDS`,
   `TIRION_MAX_MODEL_REQUESTS`, `MAX_RUN_USD`, `GATE_TIMEOUT_MINUTES`,
   `MAX_CONSECUTIVE_FAILURES`, `MAX_UNTRUSTED_TEXT_CHARS`

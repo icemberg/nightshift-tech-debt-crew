@@ -30,6 +30,7 @@ describe('the options of the use cases', () => {
     validConfigEnv({
       TARGET_DEFAULT_BRANCH: 'trunk',
       ALLOWED_RULES: 'java:S1118',
+      ALLOWED_TYPES: 'BUG',
       MAX_SEVERITY: 'MAJOR',
       MAX_EFFORT_MINUTES: '11',
       EXCLUDED_PATHS: 'gen',
@@ -46,12 +47,13 @@ describe('the options of the use cases', () => {
 
   it('give the Scout its caps and the safe-issue policy', () => {
     const { policy, ...caps } = scoutOptions(config);
-    const safe = anIssue({ severity: 'MAJOR', effortMinutes: 11 });
+    const safe = anIssue({ type: 'BUG', severity: 'MAJOR', effortMinutes: 11 });
 
     expect(caps).toEqual({ maxTasksPerNight: 4, maxAttemptsPerTask: 3, maxRunUsd: 1.5 });
     expect(policy.isSatisfiedBy(safe)).toBe(true);
     for (const unsafe of [
       { rule: 'java:S1' },
+      { type: 'CODE_SMELL' },
       { severity: 'CRITICAL' },
       { effortMinutes: 12 },
       { component: 'gen/A.java' },

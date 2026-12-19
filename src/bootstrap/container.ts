@@ -151,6 +151,7 @@ export function scoutOptions(config: Config): ScoutIssuesOptions {
   return {
     policy: safeIssuePolicy({
       allowedRules: config.ALLOWED_RULES,
+      allowedTypes: config.ALLOWED_TYPES,
       maxSeverity: config.MAX_SEVERITY,
       maxEffortMinutes: config.MAX_EFFORT_MINUTES,
       excludedPaths: config.EXCLUDED_PATHS,

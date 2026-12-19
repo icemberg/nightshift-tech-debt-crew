@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ISSUE_TYPES, SEVERITIES, type SonarIssue } from '../../../src/domain/model/sonar-issue.ts';
 import {
   EffortAtMost,
+  FIXABLE_ISSUE_TYPES,
   FIXABLE_SEVERITIES,
   NoSecurityImpact,
   PathNotExcluded,
@@ -40,6 +41,7 @@ const leafSpecs: fc.Arbitrary<IssueSpecification> = fc.oneof(
 
 const policyOptions = fc.record({
   allowedRules: fc.subarray(RULES),
+  allowedTypes: fc.subarray([...FIXABLE_ISSUE_TYPES]),
   maxSeverity: fc.constantFrom(...FIXABLE_SEVERITIES),
   maxEffortMinutes: fc.integer({ min: 0, max: 120 }),
   excludedPaths: fc.subarray(['gen', 'src/gen', 'docs']),
@@ -64,7 +66,7 @@ describe('issue specification properties', () => {
       fc.property(policyOptions, issues, (options, issue) => {
         const parts = [
           new RuleAllowList(options.allowedRules),
-          new TypeIn(['CODE_SMELL']),
+          new TypeIn(options.allowedTypes),
           new NoSecurityImpact(),
           new SeverityAtMost(options.maxSeverity),
           new EffortAtMost(options.maxEffortMinutes),
@@ -97,12 +99,12 @@ describe('issue specification properties', () => {
     );
   });
 
-  it('the safe policy never accepts a bug or a vulnerability', async () => {
+  it('the safe policy never accepts a vulnerability', async () => {
     await fc.assert(
       fc.property(policyOptions, issues, (options, issue) => {
-        fc.pre(issue.type !== 'CODE_SMELL');
+        const vulnerability = { ...issue, type: 'VULNERABILITY' } as const;
 
-        expect(safeIssuePolicy(options).isSatisfiedBy(issue)).toBe(false);
+        expect(safeIssuePolicy(options).isSatisfiedBy(vulnerability)).toBe(false);
       }),
     );
   });

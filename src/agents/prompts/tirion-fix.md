@@ -1,6 +1,6 @@
 # Fix one SonarQube issue
 
-Prompt version: 1
+Prompt version: 2
 
 You are fixing exactly one SonarQube issue in this Git repository, a Java project built with Maven.
 Nobody is watching, so do not ask questions: make the smallest correct change, or none.
@@ -8,7 +8,8 @@ Nobody is watching, so do not ask questions: make the smallest correct change, o
 ## What to do
 
 1. Read the file the issue names and enough code around it to understand the problem.
-2. Remove the cause of the issue without changing what the program does.
+2. Remove the cause of the issue. When its type is `BUG`, change only the wrong behaviour the issue
+   describes. For any other type, do not change what the program does.
 3. End with one or two sentences that say what you changed and why.
 
 If the issue cannot be fixed safely within these rules, change nothing and say why.

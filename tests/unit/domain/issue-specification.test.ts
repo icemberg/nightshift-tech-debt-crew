@@ -129,6 +129,7 @@ describe('composition', () => {
 describe('safeIssuePolicy', () => {
   const policy = safeIssuePolicy({
     allowedRules: ['java:S1118'],
+    allowedTypes: ['CODE_SMELL'],
     maxSeverity: 'MINOR',
     maxEffortMinutes: 30,
     excludedPaths: ['src/generated'],
@@ -139,7 +140,7 @@ describe('safeIssuePolicy', () => {
   });
 
   it.each([
-    ['a bug', anIssue({ type: 'BUG' })],
+    ['a type that is not allowed', anIssue({ type: 'BUG' })],
     ['a vulnerability', anIssue({ type: 'VULNERABILITY' })],
     ['a code smell with a security impact', anIssue({ hasSecurityImpact: true })],
     ['a rule not on the allow-list', anIssue({ rule: 'java:S106' })],

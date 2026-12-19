@@ -1,5 +1,8 @@
 import type { SonarIssue } from '../../src/domain/model/sonar-issue.ts';
-import { safeIssuePolicy } from '../../src/domain/policies/issue-specification.ts';
+import {
+  FIXABLE_ISSUE_TYPES,
+  safeIssuePolicy,
+} from '../../src/domain/policies/issue-specification.ts';
 import { SPEND_EVENT } from '../../src/domain/policies/budget.ts';
 import { FixLimits } from '../../src/domain/policies/fix-limits.ts';
 import { NoGamingPolicy } from '../../src/domain/policies/no-gaming-policy.ts';
@@ -82,6 +85,7 @@ export function aSafeIssue(key = 'AX-1', overrides: Partial<SonarIssue> = {}): S
 export const SCOUT_DEFAULTS: ScoutIssuesOptions = {
   policy: safeIssuePolicy({
     allowedRules: RULES,
+    allowedTypes: FIXABLE_ISSUE_TYPES,
     maxSeverity: 'MAJOR',
     maxEffortMinutes: 30,
     excludedPaths: ['gen'],

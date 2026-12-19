@@ -20,6 +20,7 @@ describe('blocker issues', () => {
     const issue = anIssue({ severity: 'INFO' });
     const policy = safeIssuePolicy({
       allowedRules: [issue.rule],
+      allowedTypes: config.ALLOWED_TYPES,
       maxSeverity: config.MAX_SEVERITY,
       maxEffortMinutes: issue.effortMinutes,
       excludedPaths: [],

@@ -76,7 +76,7 @@ describe('ScoutIssues', () => {
     const world = aWorld();
     world.issueSource.setIssues([
       aSafeIssue('AX-1', { rule: 'java:S2095' }),
-      aSafeIssue('AX-2', { type: 'BUG' }),
+      aSafeIssue('AX-2', { type: 'VULNERABILITY' }),
       aSafeIssue('../main'),
       aSafeIssue('AX-3', { component: 'gen/Generated.java' }),
       aSafeIssue('AX-4'),

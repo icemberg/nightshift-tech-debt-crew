@@ -27,6 +27,7 @@ describe('loadConfig', () => {
       TARGET_DEFAULT_BRANCH: 'main',
       RUNS_DIR: resolve('runs'),
       STATE_DIR: resolve('.nightshift'),
+      ALLOWED_TYPES: ['CODE_SMELL', 'BUG'],
       MAX_SEVERITY: 'MINOR',
       MAX_EFFORT_MINUTES: 30,
       MAX_FILES_PER_FIX: 3,
@@ -110,6 +111,13 @@ describe('loadConfig', () => {
     expect(config.EXCLUDED_PATHS).toEqual(['gen/', 'lib/']);
   });
 
+  it.each([
+    ['BUG', ['BUG']],
+    [' BUG , ,CODE_SMELL ', ['BUG', 'CODE_SMELL']],
+  ])('reads ALLOWED_TYPES=%j', (value, expected) => {
+    expect(loadConfig(validConfigEnv({ ALLOWED_TYPES: value })).ALLOWED_TYPES).toEqual(expected);
+  });
+
   it('treats empty and blank values as unset', () => {
     const config = loadConfig(
       validConfigEnv({
@@ -133,6 +141,7 @@ describe('loadConfig', () => {
 
     expect(Object.isFrozen(config)).toBe(true);
     expect(Object.isFrozen(config.ALLOWED_RULES)).toBe(true);
+    expect(Object.isFrozen(config.ALLOWED_TYPES)).toBe(true);
     expect(Object.isFrozen(config.EXCLUDED_PATHS)).toBe(true);
   });
 });
@@ -195,6 +204,18 @@ describe('loadConfig with invalid settings', () => {
       'ALLOWED_RULES: must list at least one rule',
     );
   });
+
+  it.each([' , ', 'SMELL', 'bug', 'SMELL,BUG,ODOUR'])(
+    'rejects %j as the issue types, in one message without the value',
+    (value) => {
+      const error = configErrorFor(validConfigEnv({ ALLOWED_TYPES: value }));
+
+      expect(error.message).toBe(
+        'Invalid configuration:\n  ALLOWED_TYPES: must list one or more of CODE_SMELL, BUG',
+      );
+      expect(error.context).toEqual({ variables: ['ALLOWED_TYPES'] });
+    },
+  );
 
   it('rejects an unknown severity', () => {
     expect(configErrorFor(validConfigEnv({ MAX_SEVERITY: 'HUGE' })).message).toContain(

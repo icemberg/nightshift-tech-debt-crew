@@ -98,8 +98,8 @@ No test talks to a real model, GitHub or SonarQube except the live smoke test an
 ### 5.2 Property-based
 - For any sequence of events, a task's status is always reachable from `QUEUED` through the
   transition table.
-- For any issue and any settings, the safe-issue policy never accepts a `BLOCKER` or an issue with a
-  security impact.
+- For any issue and any settings, the safe-issue policy never accepts a `BLOCKER`, a
+  `VULNERABILITY` or an issue with a security impact.
 - For any list of issues, Scout never queues an issue the policy rejects and never queues a key
   twice.
 - Running any use case twice gives the same ledger as running it once (idempotency).
@@ -108,6 +108,8 @@ No test talks to a real model, GitHub or SonarQube except the live smoke test an
 
 ### 5.3 Guardrails
 One test per rule, each proving a refusal:
+- `VULNERABILITY` is refused in `ALLOWED_TYPES`, alone or in a list, and by the policy itself, also when
+  its options are forced to allow it.
 - An issue SonarQube gives a `SECURITY` impact is never safe to fix, whatever its type (from the API
   answer through the translation to the policy).
 - `Workspace.publish` refuses the default branch (also `refs/heads/main`, `MAIN`, `origin/main`).
