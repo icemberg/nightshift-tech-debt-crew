@@ -82,8 +82,8 @@ src/
     ports/          interfaces the outside world must implement (see §6)
     errors.ts       DomainError hierarchy
   application/
-    use-cases/      ScoutIssues, FixIssue, VerifyFix, BuildNightSummary, PublishReport: one class
-                    per file; its input and output types live in the same file
+    use-cases/      ListCandidates, ScoutIssues, FixIssue, VerifyFix, BuildNightSummary,
+                    PublishReport: one class per file, with its input and output types
   infrastructure/
     process/        ProcessRunner (spawn wrapper: args array, timeout, cwd, captured output)
     http/           HttpClient (FetchHttpClient, one timeout per request) + RetryingHttpClient decorator
@@ -210,7 +210,8 @@ result and no duplicate side effects.
 
 | Use case | Does | Idempotency check before acting |
 |---|---|---|
-| `ScoutIssues` | fetch issues, apply the safe-issue spec, create `QUEUED` tasks for new keys | skip keys already in the ledger |
+| `ListCandidates` | fetch issues and apply the safe-issue spec, the nightly cap and the budget | read only: it gets no way to write to the ledger or the log |
+| `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger |
 | `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
 | `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |

@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { SonarIssue } from '../../../src/domain/model/sonar-issue.ts';
 import { ISSUE_TYPES, SEVERITIES } from '../../../src/domain/model/sonar-issue.ts';
-import { RULES, SCOUT_DEFAULTS, aWorld, scoutIssues } from '../../support/use-case-world.ts';
+import {
+  RULES,
+  SCOUT_DEFAULTS,
+  aWorld,
+  listCandidates,
+  scoutIssues,
+} from '../../support/use-case-world.ts';
 
 const issues: fc.Arbitrary<SonarIssue> = fc.record({
   key: fc.constantFrom('AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5', '../main', 'a b'),
@@ -36,6 +42,31 @@ describe('ScoutIssues properties', () => {
         expect(tasks.length).toBeLessThanOrEqual(cap);
         expect(tasks.every((task) => SCOUT_DEFAULTS.policy.isSatisfiedBy(task.issue))).toBe(true);
         expect(tasks.every((task) => task.status === 'QUEUED')).toBe(true);
+      }),
+    );
+  });
+
+  it('queues exactly what ListCandidates lists, and listing changes nothing', async () => {
+    await fc.assert(
+      fc.property(nights, caps, async (runs, maxTasksPerNight) => {
+        const world = aWorld();
+        for (const list of runs) {
+          world.issueSource.setIssues(list);
+          const tasksBefore = await world.ledger.all();
+          const eventsBefore = await world.runLog.readAll();
+
+          const { candidates, ...counts } = await listCandidates(world, {
+            maxTasksPerNight,
+          }).execute();
+
+          expect(await world.ledger.all()).toEqual(tasksBefore);
+          expect(await world.runLog.readAll()).toEqual(eventsBefore);
+          const { queued, ...queuedCounts } = await scoutIssues(world, {
+            maxTasksPerNight,
+          }).execute();
+          expect(queued).toEqual(candidates.map((issue) => issue.key));
+          expect(queuedCounts).toEqual(counts);
+        }
       }),
     );
   });

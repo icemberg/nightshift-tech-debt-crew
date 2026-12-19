@@ -8,6 +8,10 @@ import { FixIssue, type FixIssueOptions } from '../../src/application/use-cases/
 import { VerifyFix, type VerifyFixOptions } from '../../src/application/use-cases/verify-fix.ts';
 import type { GateAnalysis } from '../../src/domain/policies/gate-result.ts';
 import { BuildNightSummary } from '../../src/application/use-cases/build-night-summary.ts';
+import {
+  ListCandidates,
+  type ListCandidatesOptions,
+} from '../../src/application/use-cases/list-candidates.ts';
 import { PublishReport } from '../../src/application/use-cases/publish-report.ts';
 import {
   ScoutIssues,
@@ -89,6 +93,13 @@ export const SCOUT_DEFAULTS: ScoutIssuesOptions = {
 
 export function scoutIssues(world: World, options: Partial<ScoutIssuesOptions> = {}): ScoutIssues {
   return new ScoutIssues(world, { ...SCOUT_DEFAULTS, ...options });
+}
+
+export function listCandidates(
+  world: World,
+  options: Partial<ListCandidatesOptions> = {},
+): ListCandidates {
+  return new ListCandidates(world, { ...SCOUT_DEFAULTS, ...options });
 }
 
 export const FIX_DEFAULTS: FixIssueOptions = {
