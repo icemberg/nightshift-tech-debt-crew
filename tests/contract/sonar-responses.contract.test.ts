@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { componentSchema } from '../../src/infrastructure/setup/sonar-project-check.ts';
 import { toSonarIssue } from '../../src/infrastructure/sonar/issue-translation.ts';
 import { issuePageSchema } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import {
@@ -43,6 +44,12 @@ describe('recorded SonarQube Cloud responses', () => {
       ['BUG', 'CRITICAL', undefined],
       ['VULNERABILITY', 'CRITICAL', undefined],
     ]);
+  });
+
+  it('api/components/show names the project and its last analysis', () => {
+    expect(componentSchema.parse(recorded('component-show.json'))).toEqual({
+      component: { key: RECORDED_PROJECT, analysisDate: '2026-12-19T02:35:36+0000' },
+    });
   });
 
   it('api/project_pull_requests/list names the gate status and the full commit id', () => {

@@ -133,6 +133,9 @@ export class StubSonarServer {
     if (url.pathname === '/api/issues/search') {
       return this.issuesPage(url.searchParams);
     }
+    if (url.pathname === '/api/components/show') {
+      return this.component(url.searchParams);
+    }
     if (url.pathname === '/api/project_pull_requests/list') {
       return this.pullRequestList(url.searchParams);
     }
@@ -140,6 +143,13 @@ export class StubSonarServer {
       return this.gateStatus(url.searchParams);
     }
     return [404, errors(`Unknown route ${url.pathname}`)];
+  }
+
+  private component(params: URLSearchParams): Reply {
+    const key = params.get('component');
+    return key === this.scenario.projectKey
+      ? [200, { component: { key, qualifier: 'TRK', analysisDate: '2026-01-01T20:00:00+0000' } }]
+      : [404, errors('Component key not found')];
   }
 
   private issuesPage(params: URLSearchParams): Reply {

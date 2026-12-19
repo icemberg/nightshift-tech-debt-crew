@@ -2,7 +2,7 @@ import type { DiffStats } from '../../domain/policies/fix-limits.ts';
 import type { GitCli } from './git-cli.ts';
 import { parseTreeDiff } from './tree-diff.ts';
 
-const REMOTE = 'origin';
+export const REMOTE = 'origin';
 const DIFF_OPTIONS = ['-r', '--find-renames', '--no-ext-diff', '--no-textconv', '--no-color'];
 
 export interface CommitFacts {

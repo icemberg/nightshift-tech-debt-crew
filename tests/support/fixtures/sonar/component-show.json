@@ -1,0 +1,14 @@
+{
+  "component": {
+    "organization": "icemberg",
+    "key": "icemberg_nightshift-tech-debt-crew",
+    "name": "nightshift-tech-debt-crew",
+    "qualifier": "TRK",
+    "analysisDate": "2026-12-19T02:35:36+0000",
+    "tags": [],
+    "visibility": "public",
+    "leakPeriodDate": "2026-12-17T12:20:48+0000",
+    "version": "not provided"
+  },
+  "ancestors": []
+}

@@ -155,6 +155,13 @@ describe('StubSonarServer', () => {
     expect((await get(`/api/issues/search?projects=${PROJECT}`)).status).toBe(200);
   });
 
+  it('shows its own project and answers 404 for any other', async () => {
+    expect(await getJson(`/api/components/show?component=${PROJECT}`)).toMatchObject({
+      component: { key: PROJECT },
+    });
+    expect((await get('/api/components/show?component=other')).status).toBe(404);
+  });
+
   it('answers 404 for an unknown route and 400 without a project', async () => {
     expect((await get('/api/rules/search')).status).toBe(404);
     expect((await get('/api/issues/search')).status).toBe(400);

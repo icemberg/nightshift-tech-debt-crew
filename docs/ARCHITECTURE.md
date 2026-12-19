@@ -97,6 +97,7 @@ src/
     logging/        JsonlRunLog
     report/         HtmlReportRenderer, DiscordWebhookNotifier
     clock/          SystemClock
+    setup/          the start-up checks `doctor` runs, one function per check
   agents/
     tools/          Omega tool() definitions, one thin wrapper per use case
     scout.agent.ts  fixer.agent.ts  verifier.agent.ts  reporter.agent.ts
@@ -587,8 +588,15 @@ NightShiftError (code, message, cause, context)
 - **Circuit breaker for the night:** after `MAX_CONSECUTIVE_FAILURES` (default 3) tasks fail for
   infrastructure reasons, the shift stops taking new work and writes the report. This avoids
   burning the budget while a provider or SonarQube is down.
-- **Start-up checks (`doctor`)** turn missing tools, tokens and config into one clear message
-  before the shift starts.
+- **Start-up checks (`doctor`)** turn missing tools, tokens and config into one clear line each before
+  the shift starts. One failed check never hides the others:
+  - `tirion`, `git` and `mvn` tell their version; Maven also gets the real `-Dmaven.repo.local`.
+  - `gh` has a working stored login for github.com.
+  - `TARGET_REPO_PATH` is the top folder of a git clone, and its origin fetches from and pushes to
+    `TARGET_REPO_SLUG` (HTTPS or SSH). The address itself is never shown, since it can hold a token.
+  - `SONAR_TOKEN` can see `SONAR_PROJECT_KEY`, asked through `api/components/show`:
+    `api/issues/search` answers a project that does not exist with an empty list.
+  - The ledger, run-log and Maven folders take new files.
 
 ## 21. Failure modes
 
