@@ -95,6 +95,25 @@ describe('type', () => {
   });
 });
 
+describe('security impact', () => {
+  it.each([
+    [[], false],
+    [['MAINTAINABILITY', 'RELIABILITY'], false],
+    [['SECURITY'], true],
+    [['MAINTAINABILITY', 'SECURITY', 'RELIABILITY'], true],
+  ])('reads impacts on %j as %s', (qualities, expected) => {
+    const impacts = qualities.flatMap((quality) => impact(quality));
+
+    expect(translate({ impacts })?.hasSecurityImpact).toBe(expected);
+  });
+
+  it.each(['INFO', 'BLOCKER'])('counts an impact of severity %s', (severity) => {
+    const issue = translate({ type: 'BUG', impacts: impact('SECURITY', severity) });
+
+    expect(issue).toMatchObject({ type: 'BUG', hasSecurityImpact: true });
+  });
+});
+
 describe('effort', () => {
   it.each([
     ['5min', 5],

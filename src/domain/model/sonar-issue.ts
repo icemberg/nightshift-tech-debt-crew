@@ -16,6 +16,8 @@ export interface SonarIssue {
   readonly line?: number | undefined;
   readonly message: string;
   readonly effortMinutes: number;
+  /** SonarQube lists an impact on security, whatever the type. The policy always refuses such an issue. */
+  readonly hasSecurityImpact: boolean;
   /** What the code lacks in SonarQube's clean-code terms, e.g. `CLEAR`. For briefs, not for policy. */
   readonly cleanCodeAttribute?: string | undefined;
 }

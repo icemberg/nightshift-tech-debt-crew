@@ -19,6 +19,7 @@ const issueSchema = z.strictObject({
   line: z.int().positive().optional(),
   message: z.string(),
   effortMinutes: z.number().nonnegative(),
+  hasSecurityImpact: z.boolean(),
   cleanCodeAttribute: z.string().min(1).optional(),
 });
 

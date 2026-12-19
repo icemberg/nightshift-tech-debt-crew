@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EffortAtMost,
+  NoSecurityImpact,
   PathNotExcluded,
   RuleAllowList,
   SeverityAtMost,
@@ -49,6 +50,15 @@ describe('TypeIn', () => {
 
   it('rejects an unlisted type', () => {
     expect(new TypeIn(['CODE_SMELL']).isSatisfiedBy(anIssue({ type: 'BUG' }))).toBe(false);
+  });
+});
+
+describe('NoSecurityImpact', () => {
+  it.each([
+    [false, true],
+    [true, false],
+  ])('with hasSecurityImpact %s answers %s', (hasSecurityImpact, expected) => {
+    expect(new NoSecurityImpact().isSatisfiedBy(anIssue({ hasSecurityImpact }))).toBe(expected);
   });
 });
 
@@ -131,6 +141,7 @@ describe('safeIssuePolicy', () => {
   it.each([
     ['a bug', anIssue({ type: 'BUG' })],
     ['a vulnerability', anIssue({ type: 'VULNERABILITY' })],
+    ['a code smell with a security impact', anIssue({ hasSecurityImpact: true })],
     ['a rule not on the allow-list', anIssue({ rule: 'java:S106' })],
     ['a too severe issue', anIssue({ severity: 'MAJOR' })],
     ['too much effort', anIssue({ effortMinutes: 31 })],

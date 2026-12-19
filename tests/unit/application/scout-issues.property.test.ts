@@ -20,6 +20,7 @@ const issues: fc.Arbitrary<SonarIssue> = fc.record({
   line: fc.integer({ min: 1, max: 100 }),
   message: fc.string(),
   effortMinutes: fc.integer({ min: 0, max: 60 }),
+  hasSecurityImpact: fc.boolean(),
 });
 
 const nights = fc.array(fc.array(issues, { maxLength: 12 }), { minLength: 1, maxLength: 4 });

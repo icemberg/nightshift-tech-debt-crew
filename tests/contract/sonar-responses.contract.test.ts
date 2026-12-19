@@ -36,6 +36,7 @@ describe('recorded SonarQube Cloud responses', () => {
       line: 53,
       message: 'Do not use an object literal as default for parameter `files`.',
       effortMinutes: 5,
+      hasSecurityImpact: false,
       cleanCodeAttribute: 'CLEAR',
     });
     expect(issues.map((issue) => [issue?.type, issue?.severity, issue?.line])).toEqual([
@@ -44,6 +45,7 @@ describe('recorded SonarQube Cloud responses', () => {
       ['BUG', 'CRITICAL', undefined],
       ['VULNERABILITY', 'CRITICAL', undefined],
     ]);
+    expect(issues.map((issue) => issue?.hasSecurityImpact)).toEqual([false, false, false, true]);
   });
 
   it('api/components/show names the project and its last analysis', () => {

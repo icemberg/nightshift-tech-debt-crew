@@ -124,7 +124,7 @@ runs/               run logs and morning reports (committed as proof)
 
 | Type | Kind | Key fields | Notes |
 |---|---|---|---|
-| `SonarIssue` | value object | `key`, `rule`, `type`, `severity`, `component` (file), `line`, `message`, `effortMinutes`, `cleanCodeAttribute?` | Immutable snapshot from SonarQube. |
+| `SonarIssue` | value object | `key`, `rule`, `type`, `severity`, `component` (file), `line`, `message`, `effortMinutes`, `hasSecurityImpact`, `cleanCodeAttribute?` | Immutable snapshot from SonarQube. |
 | `FixTask` | entity (id = issue key) | `issue`, `status`, `attempts[]`, `branch`, `pullRequestUrl?`, `pullRequestNumber?`, `updatedAt` | The unit of work. Branch name is derived: `nightshift/<issue-key>`. |
 | `Attempt` | value object | `number`, `startedAt`, `outcome`, `feedback?`, `changedFiles[]`, `commitSha?` | One Tirion try. |
 | `TaskStatus` | enum | see 5.2 | |
@@ -137,6 +137,8 @@ SonarQube Cloud describes an issue twice, in its older fields (`type`, `severity
   issue look safer. An issue with neither is a `BLOCKER`.
 - **`type`**: the older type. Only when it is missing is it derived from the impacts: any `SECURITY`
   gives `VULNERABILITY`, else any `RELIABILITY` gives `BUG`, else `CODE_SMELL`.
+- **`hasSecurityImpact`**: true when any impact is on `SECURITY`, whatever the type or the severity. An
+  issue typed `BUG` or `CODE_SMELL` can have one too.
 
 | Impact severity | `severity` |
 |---|---|
@@ -165,9 +167,11 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 
 - **`IssueSpecification`** (Specification pattern): `isSatisfiedBy(issue): boolean`, combinable with
   `and`, `or`, `not`. Concrete specs: `RuleAllowList`, `SeverityAtMost`, `TypeIn`,
-  `EffortAtMost`, `PathNotExcluded`. The safe-issue policy is a composition of these, built from
-  config. The Scout agent only ever sees issues that already pass it. A `BLOCKER` never passes:
-  neither `MAX_SEVERITY` nor the type of the policy's options accepts it.
+  `NoSecurityImpact`, `EffortAtMost`, `PathNotExcluded`. The safe-issue policy is a composition of
+  these, built from config. The Scout agent only ever sees issues that already pass it. Some issues
+  never pass, whatever the settings:
+  - a `BLOCKER`: neither `MAX_SEVERITY` nor the type of the policy's options accepts it;
+  - an issue with a security impact (`hasSecurityImpact`), whatever its type: no setting turns this off.
 - **`FixLimits`**: maximum changed files and changed lines per fix, forbidden paths (build files,
   CI config, secrets, SonarQube config such as `sonar-project.properties` and
   `.sonarcloud.properties`). Checked against the real diff after Tirion runs; a fix over the

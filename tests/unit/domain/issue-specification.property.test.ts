@@ -5,6 +5,7 @@ import { ISSUE_TYPES, SEVERITIES, type SonarIssue } from '../../../src/domain/mo
 import {
   EffortAtMost,
   FIXABLE_SEVERITIES,
+  NoSecurityImpact,
   PathNotExcluded,
   RuleAllowList,
   SeverityAtMost,
@@ -25,12 +26,14 @@ const issues: fc.Arbitrary<SonarIssue> = fc.record({
   line: fc.integer({ min: 1, max: 500 }),
   message: fc.string(),
   effortMinutes: fc.integer({ min: 0, max: 120 }),
+  hasSecurityImpact: fc.boolean(),
 });
 
 const leafSpecs: fc.Arbitrary<IssueSpecification> = fc.oneof(
   fc.subarray(RULES).map((rules) => new RuleAllowList(rules)),
   fc.constantFrom(...SEVERITIES).map((severity) => new SeverityAtMost(severity)),
   fc.subarray([...ISSUE_TYPES]).map((types) => new TypeIn(types)),
+  fc.constant(new NoSecurityImpact()),
   fc.integer({ min: 0, max: 120 }).map((minutes) => new EffortAtMost(minutes)),
   fc.subarray(['gen', 'src/gen', 'docs']).map((prefixes) => new PathNotExcluded(prefixes)),
 );
@@ -62,6 +65,7 @@ describe('issue specification properties', () => {
         const parts = [
           new RuleAllowList(options.allowedRules),
           new TypeIn(['CODE_SMELL']),
+          new NoSecurityImpact(),
           new SeverityAtMost(options.maxSeverity),
           new EffortAtMost(options.maxEffortMinutes),
           new PathNotExcluded(options.excludedPaths),
@@ -79,6 +83,16 @@ describe('issue specification properties', () => {
         const blocker = { ...issue, severity: 'BLOCKER' } as const;
 
         expect(safeIssuePolicy(options).isSatisfiedBy(blocker)).toBe(false);
+      }),
+    );
+  });
+
+  it('the safe policy never accepts an issue with a security impact', async () => {
+    await fc.assert(
+      fc.property(policyOptions, issues, (options, issue) => {
+        const withImpact = { ...issue, hasSecurityImpact: true };
+
+        expect(safeIssuePolicy(options).isSatisfiedBy(withImpact)).toBe(false);
       }),
     );
   });

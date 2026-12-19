@@ -50,9 +50,12 @@ export function anApiIssue(overrides: Partial<SonarApiIssue> = {}): SonarApiIssu
 
 /** The API's form of a domain issue, so a contract test can seed the stub with one. */
 export function toApiIssue(issue: SonarIssue): SonarApiIssue {
-  const { effortMinutes, component, ...same } = issue;
+  const { effortMinutes, component, hasSecurityImpact, ...same } = issue;
+  // The lowest severity, so the impact does not raise the severity of the issue.
+  const impacts = hasSecurityImpact ? [{ softwareQuality: 'SECURITY', severity: 'INFO' }] : [];
   return {
     ...same,
+    impacts,
     component: `${SONAR_PROJECT}:${component}`,
     effort: `${String(effortMinutes)}min`,
     status: 'OPEN',

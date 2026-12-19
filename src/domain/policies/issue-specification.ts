@@ -108,6 +108,13 @@ export class TypeIn extends IssueSpecification {
   }
 }
 
+/** SonarQube lists no impact on security, whatever the issue's type. */
+export class NoSecurityImpact extends IssueSpecification {
+  public isSatisfiedBy(issue: SonarIssue): boolean {
+    return !issue.hasSecurityImpact;
+  }
+}
+
 /** SonarQube's effort estimate is at most the given number of minutes. */
 export class EffortAtMost extends IssueSpecification {
   readonly #maxMinutes: number;
@@ -156,10 +163,14 @@ export interface SafeIssuePolicyOptions {
   readonly excludedPaths: readonly string[];
 }
 
-/** The safe-issue policy: an issue must pass every concrete spec. */
+/**
+ * The safe-issue policy: an issue must pass every concrete spec. No option lets an issue with a security
+ * impact through.
+ */
 export function safeIssuePolicy(options: SafeIssuePolicyOptions): IssueSpecification {
   return new RuleAllowList(options.allowedRules)
     .and(new TypeIn(SAFE_ISSUE_TYPES))
+    .and(new NoSecurityImpact())
     .and(new SeverityAtMost(options.maxSeverity))
     .and(new EffortAtMost(options.maxEffortMinutes))
     .and(new PathNotExcluded(options.excludedPaths));

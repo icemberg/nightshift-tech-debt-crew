@@ -20,6 +20,7 @@ export function anIssue(overrides: Partial<SonarIssue> = {}): SonarIssue {
     line: 10,
     message: 'Add a private constructor to hide the implicit public one.',
     effortMinutes: 5,
+    hasSecurityImpact: false,
     ...overrides,
   };
 }

@@ -14,6 +14,9 @@ import {
 // The two can disagree, and either may be missing, so the crew's one type and severity are decided
 // here (ARCHITECTURE.md §5.1).
 
+const SOFTWARE_QUALITIES = ['MAINTAINABILITY', 'RELIABILITY', 'SECURITY'] as const;
+type SoftwareQuality = (typeof SOFTWARE_QUALITIES)[number];
+
 const IMPACT_SEVERITIES = ['INFO', 'LOW', 'MEDIUM', 'HIGH', 'BLOCKER'] as const;
 
 const SEVERITY_OF_IMPACT: ReadonlyMap<(typeof IMPACT_SEVERITIES)[number], Severity> = new Map([
@@ -25,7 +28,7 @@ const SEVERITY_OF_IMPACT: ReadonlyMap<(typeof IMPACT_SEVERITIES)[number], Severi
 ]);
 
 const impactSchema = z.object({
-  softwareQuality: z.enum(['MAINTAINABILITY', 'RELIABILITY', 'SECURITY']),
+  softwareQuality: z.enum(SOFTWARE_QUALITIES),
   severity: z.enum(IMPACT_SEVERITIES),
 });
 
@@ -86,16 +89,20 @@ export function toSonarIssue(issue: ApiIssue, projectKey: string): SonarIssue | 
     line: issue.line,
     message: issue.message,
     effortMinutes: effortMinutes(issue.effort),
+    hasSecurityImpact: hasImpactOn('SECURITY', issue),
     cleanCodeAttribute: issue.cleanCodeAttribute,
   });
 }
 
+function hasImpactOn(quality: SoftwareQuality, issue: ApiIssue): boolean {
+  return issue.impacts.some((impact) => impact.softwareQuality === quality);
+}
+
 function typeFromImpacts(issue: ApiIssue): IssueType {
-  const qualities = issue.impacts.map((impact) => impact.softwareQuality);
-  if (qualities.includes('SECURITY')) {
+  if (hasImpactOn('SECURITY', issue)) {
     return 'VULNERABILITY';
   }
-  return qualities.includes('RELIABILITY') ? 'BUG' : 'CODE_SMELL';
+  return hasImpactOn('RELIABILITY', issue) ? 'BUG' : 'CODE_SMELL';
 }
 
 /**

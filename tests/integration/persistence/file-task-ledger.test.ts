@@ -70,8 +70,9 @@ describe('FileTaskLedger', () => {
     expect(restored).toEqual(task);
   });
 
-  it('keeps the optional fields of an issue, present or absent', async () => {
-    const full = anIssue({ key: 'AX-1', cleanCodeAttribute: 'CLEAR' });
+  it('keeps every field of an issue, the optional ones present or absent', async () => {
+    const extra = { cleanCodeAttribute: 'CLEAR', hasSecurityImpact: true };
+    const full = anIssue({ key: 'AX-1', ...extra });
     const bare = anIssue({ key: 'AX-2', line: undefined });
     for (const issue of [full, bare]) {
       await ledger().save(FixTask.queue(issue, { maxAttempts: 2, now: NOW }));
@@ -104,6 +105,7 @@ describe('FileTaskLedger', () => {
     const good = stateOf(queued('AX-1'));
     const file = (tasks: readonly unknown[], version: unknown = 1): string =>
       JSON.stringify({ version, tasks });
+    const unknownImpact = { ...good.issue, hasSecurityImpact: undefined };
 
     it.each([
       ['is empty', ''],
@@ -116,6 +118,7 @@ describe('FileTaskLedger', () => {
       ['has no tasks field', '{"version":1}'],
       ['has an unknown status', file([{ ...good, status: 'DONE' }])],
       ['has an unknown field', file([{ ...good, extra: true }])],
+      ['does not say if an issue affects security', file([{ ...good, issue: unknownImpact }])],
       ['has a branch that is not the key\u2019s own', file([{ ...good, branch: 'main' }])],
       ['has the same key twice', file([good, good])],
     ])('that %s stops every call and is never overwritten', async (_label, content) => {

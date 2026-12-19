@@ -17,6 +17,7 @@ const ISSUES: readonly SonarIssue[] = [
     rule: 'java:S1481',
     message: 'Remove this unused "count" local variable.',
   }),
+  anIssue({ key: 'AX-3', hasSecurityImpact: true }),
 ];
 
 function byKey(issues: readonly SonarIssue[]): SonarIssue[] {
