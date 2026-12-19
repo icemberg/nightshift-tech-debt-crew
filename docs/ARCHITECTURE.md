@@ -107,7 +107,10 @@ src/
     schema.ts       zod schema for environment variables, parsed once at start-up
   bootstrap/
     container.ts    composition root: builds adapters, use cases, agents
-    main.ts         CLI: `shift`, `worker`, `report`, `doctor`
+    cli.ts          the commands `doctor`, `scout --dry-run`, `report` (and later `shift`, `worker`)
+    doctor.ts       runs the start-up checks and prints one line for each
+    output.ts       the one way to the terminal: no secrets, no control characters
+    main.ts         the process: arguments, signals, exit code
 tests/
   unit/             domain + application with in-memory fakes
   integration/      adapters against fake executables / mocked fetch
@@ -297,6 +300,12 @@ Two stores, each with one job:
 | Omega durable run store | where each agent run is (model turns, tool results) | Omega `SqliteDurableRunStore`, file under `.omega/` |
 | `TaskLedger` | domain truth: each task's status, attempts, branch, PR | `FileTaskLedger`: JSON written via temp file + atomic rename |
 
+**One ledger and one run log per night:** `STATE_DIR/<night>/ledger.json` and
+`RUNS_DIR/<night>/events.jsonl`. `MAX_TASKS_PER_NIGHT` counts every task in the ledger, so a ledger that
+was kept for ever would stop the crew for good. A night begins 6 hours after `SHIFT_END_TIME` and is named
+after the local date on which it begins (`nightDate`). With 06:00 it runs from noon to noon, so a restart
+at 02:00 or a report at 07:00 still finds it.
+
 Only a ledger file that does not exist counts as a new night. An empty, cut-off or otherwise invalid
 file stops the shift with `LEDGER_CORRUPT` and is never overwritten, since starting from empty would
 redo finished work.
@@ -312,15 +321,17 @@ On restart:
 
 ## 10. Observability
 
-- `runs/<date>/events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
+In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
+
+- `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
   `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
   (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
-- `runs/<date>/omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
-- `runs/<date>/morning-report.html` + `.md`: the report.
+- `omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
+- `morning-report.html` + `.md`: the report.
 
 Secrets (tokens, webhook URLs) are never written to any log. `JsonlRunLog` redacts every string before
 it is written: the exact secrets it is given (also URL-encoded, JSON-escaped or in base64), known token
@@ -334,7 +345,8 @@ shift with `RUN_LOG_CORRUPT`, because the night's spend is counted from this log
 
 All settings come from environment variables, validated once at start-up by a zod schema in
 `config/schema.ts`. Invalid or missing settings stop the process with one clear message (fail fast).
-`.env.example` lists every variable with a comment. Main groups:
+`.env.example` lists every variable with a comment. `npm start` loads `.env` with Node's own `--env-file`.
+Main groups:
 
 - **Target:** `TARGET_REPO_PATH`, `TARGET_REPO_SLUG`, `TARGET_DEFAULT_BRANCH`
 - **Folders:** `MAVEN_REPO_LOCAL` (passed to Maven as `-Dmaven.repo.local`), `RUNS_DIR` (default
@@ -420,6 +432,8 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
     (`REMOTE_BRANCH_MOVED`).
   - The first branch of a run is refused when the clone holds uncommitted work of yours
     (`WORKTREE_DIRTY`).
+- Everything the commands print goes through `printable`: secrets are redacted, and control characters
+  are replaced, so a file name or a tool's output cannot add a line or send commands to the terminal.
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).
 - The target's tests execute code the model changed, so they run in a sandbox: a throwaway

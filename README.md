@@ -27,13 +27,37 @@ morning you get a short report of what was fixed and what needs you.
 
 ## Status
 
-Work in progress. Setup steps, configuration (`.env.example`) and run logs
-(`runs/`) will be added as the crew is built.
+Work in progress: the checks, the dry run and the report below work; the night shift itself is
+being built.
 
 - [Architecture](docs/ARCHITECTURE.md): layers, agents, crash recovery
 - [Test strategy](docs/TESTING.md): unit to chaos and red-team testing, coverage and CI gates
 - [Build plan](docs/BUILD_PLAN.md): the steps Tirion builds, in order
 - [AGENTS.md](AGENTS.md): coding rules every coding agent follows
+
+## Set up
+
+You need Node.js 22.18+, git, Maven with a JDK, the GitHub CLI (`gh auth login`) and Tirion, all on
+your `PATH`, and a target repository that SonarQube Cloud has analysed.
+
+1. `npm ci`
+2. Copy `.env.example` to `.env` and fill it in. Every setting is explained there.
+3. Check everything, then look at what the crew would pick:
+
+```
+npm start -- doctor
+npm start -- scout --dry-run
+npm start -- report
+```
+
+| Command | What it does | Exit code |
+|---|---|---|
+| `doctor` | one line per check: tools, settings, target repository, SonarQube, folders | 1 if a check fails |
+| `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
+| `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
+
+Until the test sandbox is built (BUILD_PLAN.md Step 4b), the target's tests run directly on your
+machine, with your rights.
 
 ## Tools used
 

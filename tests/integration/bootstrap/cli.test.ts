@@ -1,0 +1,293 @@
+import { join } from 'node:path';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { runCli, type CliResult } from '../../../src/bootstrap/cli.ts';
+import { FixTask } from '../../../src/domain/model/fix-task.ts';
+import { SPEND_EVENT } from '../../../src/domain/policies/budget.ts';
+import { ProcessRunner } from '../../../src/infrastructure/process/process-runner.ts';
+import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
+import { NOW } from '../../support/domain.ts';
+import { fileExists, removeTree, writeText } from '../../support/harness-fs.ts';
+import { anApiIssue } from '../../support/sonar.ts';
+import { aSafeIssue } from '../../support/use-case-world.ts';
+
+const ORIGIN = 'https://github.com/icemberg/sample-java.git';
+const TOOLS = ['tirion', 'git', 'gh', 'mvn'];
+const SETTINGS_CHECKS = ['target repository', 'SonarQube project', 'task ledger', 'run logs'];
+
+/** The rows of doctor: [status, name, detail]. */
+function rowsOf({ text }: CliResult): readonly (readonly string[])[] {
+  return text.split('\n').map((line) => {
+    const [status = '', name = '', ...detail] = line.split(/ {2,}/);
+    return [status, name, detail.join('  ')];
+  });
+}
+
+function namesWith(status: string, result: CliResult): readonly (string | undefined)[] {
+  return rowsOf(result)
+    .filter((row) => row[0] === status)
+    .map((row) => row[1]);
+}
+
+describe('the command line', { timeout: 60_000 }, () => {
+  let world: CliWorld;
+
+  beforeAll(async () => {
+    world = await CliWorld.create();
+    await world.setOrigin(ORIGIN);
+  }, 60_000);
+
+  beforeEach(() => {
+    world.sonar.setIssues([]);
+    removeTree(world.runsDir);
+    removeTree(world.stateDir);
+  });
+
+  afterAll(async () => {
+    await world.close();
+  });
+
+  describe('doctor', () => {
+    it('prints one line per check and exits 0 when all is well', async () => {
+      const result = await world.run(['doctor'], { MAVEN_REPO_LOCAL: world.mavenDir });
+
+      expect(result.exitCode).toBe(0);
+      expect(namesWith('OK', result)).toEqual([
+        'settings',
+        ...TOOLS,
+        ...SETTINGS_CHECKS,
+        'Maven repository',
+      ]);
+      expect(rowsOf(result)).toContainEqual(['OK', 'mvn', 'Apache Maven 3.9.6']);
+      expect(world.fakes.calls().at(-1)?.args).toEqual([
+        `-Dmaven.repo.local=${world.mavenDir}`,
+        '--version',
+      ]);
+    });
+
+    it('warns that tests run without a sandbox, which does not fail it', async () => {
+      expect(namesWith('WARN', await world.run(['doctor']))).toEqual(['test sandbox']);
+    });
+
+    it.each(TOOLS)('reports that %s is missing and still runs the other checks', async (tool) => {
+      const nothing = new ProcessRunner({ env: { PATH: '' } });
+      const { runner } = world.platform;
+      const platform = {
+        ...world.platform,
+        runner: {
+          run: (request: Parameters<typeof runner.run>[0]) =>
+            request.command === tool ? nothing.run(request) : runner.run(request),
+        },
+      };
+
+      const result = await runCli(['doctor'], world.env, platform);
+
+      const missing = `${tool} was not found in any PATH folder`;
+      expect(result.exitCode).toBe(1);
+      expect(rowsOf(result)).toContainEqual(['FAIL', tool, missing]);
+      // The target repository is read with git.
+      expect(namesWith('FAIL', result)).toEqual(
+        tool === 'git' ? ['git', 'target repository'] : [tool],
+      );
+    });
+
+    it.each([
+      ['target repository', { TARGET_REPO_SLUG: 'someone/else' }],
+      ['SonarQube project', { SONAR_TOKEN: 'another-token' }],
+      ['SonarQube project', { SONAR_PROJECT_KEY: 'icemberg_missing' }],
+    ])('fails the %s with %j alone', async (name, settings) => {
+      const result = await world.run(['doctor'], settings);
+
+      expect(result.exitCode).toBe(1);
+      expect(namesWith('FAIL', result)).toEqual([name]);
+    });
+
+    it.each([
+      ['task ledger', 'STATE_DIR'],
+      ['run logs', 'RUNS_DIR'],
+      ['Maven repository', 'MAVEN_REPO_LOCAL'],
+    ])('fails when the folder of the %s cannot be written', async (name, variable) => {
+      const file = join(world.repo.root, 'file.txt');
+      writeText(file, 'x');
+
+      const result = await world.run(['doctor'], { [variable]: join(file, 'folder') });
+
+      expect(result.exitCode).toBe(1);
+      expect(namesWith('FAIL', result)).toEqual([name]);
+    });
+
+    it('names each wrong setting, checks the tools and skips what needs settings', async () => {
+      const settings = { SONAR_TOKEN: undefined, MAX_SEVERITY: 'BLOCKER' };
+
+      const result = await world.run(['doctor'], settings);
+
+      expect(result.exitCode).toBe(1);
+      expect(rowsOf(result).slice(0, 2)).toEqual([
+        ['FAIL', 'SONAR_TOKEN', 'is required'],
+        ['FAIL', 'MAX_SEVERITY', 'must be one of INFO, MINOR, MAJOR, CRITICAL'],
+      ]);
+      expect(namesWith('OK', result)).toEqual(TOOLS);
+      expect(namesWith('SKIP', result)).toEqual(SETTINGS_CHECKS);
+    });
+  });
+
+  describe('scout --dry-run', () => {
+    it('lists what would be queued and why the rest is left out', async () => {
+      world.sonar.setIssues([
+        anApiIssue({ key: 'AX-1' }),
+        anApiIssue({ key: 'AX-22', severity: 'INFO', effort: '1h', line: undefined }),
+        anApiIssue({ key: 'AX-22', severity: 'INFO', effort: '10min', line: undefined }),
+        anApiIssue({ key: 'AX-3', severity: 'BLOCKER' }),
+      ]);
+
+      expect(await world.run(['scout', '--dry-run'])).toEqual({
+        exitCode: 0,
+        text: [
+          `Night ${CLI_NIGHT}, dry run: nothing is queued or changed`,
+          'AX-1   java:S1118  MAJOR  5 min   src/main/java/App.java:10',
+          'AX-22  java:S1118  INFO   10 min  src/main/java/App.java',
+          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 over MAX_TASKS_PER_NIGHT',
+        ].join('\n'),
+      });
+    });
+
+    it('changes no file, calls no tool and only reads from SonarQube', async () => {
+      const state = (): Promise<string[]> =>
+        Promise.all([
+          world.repo.git(['status', '--porcelain', '--ignored']),
+          world.repo.git(['for-each-ref']),
+          world.repo.git(['rev-parse', 'HEAD']),
+        ]);
+      const before = await state();
+      const callsBefore = world.fakes.calls().length;
+      world.sonar.setIssues([anApiIssue()]);
+
+      await world.run(['scout', '--dry-run']);
+
+      expect(await state()).toEqual(before);
+      expect(world.fakes.calls()).toHaveLength(callsBefore);
+      expect(fileExists(world.runsDir)).toBe(false);
+      expect(fileExists(world.stateDir)).toBe(false);
+      expect(world.sonar.requests().every(({ method }) => method === 'GET')).toBe(true);
+    });
+
+    it('leaves out what this night has already queued', async () => {
+      world.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
+      await world.crew().scoutIssues.execute();
+
+      const { text } = await world.run(['scout', '--dry-run']);
+
+      expect(text).toContain('Candidates: 0.');
+      expect(text).toContain('1 already in the ledger');
+    });
+
+    it('says so when there are no issues at all, or no budget is left', async () => {
+      const empty = await world.run(['scout', '--dry-run']);
+      const data = { id: 'a', usd: 2 };
+      await world.crew().runLog.append({ level: 'info', event: SPEND_EVENT, data });
+      const spent = await world.run(['scout', '--dry-run']);
+
+      expect(empty.text).toContain('No open issues.');
+      expect(empty.text).toContain('run doctor');
+      expect(spent.text).toContain('already spent MAX_RUN_USD');
+    });
+
+    it('exits 1 with the reason when SonarQube refuses, or a setting is wrong', async () => {
+      const refused = await world.run(['scout', '--dry-run'], { SONAR_TOKEN: 'another-token' });
+      const invalid = await world.run(['scout', '--dry-run'], { MAX_RUN_USD: 'lots' });
+
+      expect(refused).toEqual({
+        exitCode: 1,
+        text: 'Failed (HTTP_AUTH): sonar.issues: the server answered HTTP 401; check the token',
+      });
+      expect(invalid).toEqual({
+        exitCode: 1,
+        text: 'Invalid settings:\nMAX_RUN_USD  must be a number',
+      });
+    });
+  });
+
+  describe('report', () => {
+    it('shows the numbers of the night and who needs a human', async () => {
+      const { ledger, runLog } = world.crew();
+      const queued = FixTask.queue(aSafeIssue('AX-1'), { maxAttempts: 2, now: NOW });
+      const stuck = FixTask.queue(aSafeIssue('AX-2'), { maxAttempts: 2, now: NOW });
+      await ledger.save(queued);
+      await ledger.save(stuck.transition({ type: 'escalate', reason: 'merge\nconflict' }, NOW));
+      await runLog.append({ level: 'info', event: SPEND_EVENT, data: { id: 'a', usd: 1.25 } });
+      await runLog.append({ level: 'info', event: 'shift.resumed', data: {} });
+
+      expect(await world.run(['report'])).toEqual({
+        exitCode: 0,
+        text: [
+          `Night ${CLI_NIGHT}`,
+          'Tasks              2',
+          '  QUEUED           1',
+          '  FIXING           0',
+          '  FIXED            0',
+          '  AWAITING_GATE    0',
+          '  READY            0',
+          '  MERGED           0',
+          '  RETRYABLE        0',
+          '  NEEDS_HUMAN      1',
+          '  SKIPPED          0',
+          'Spend              $1.2500',
+          'Recovered crashes  1',
+          'Needs a human',
+          '  AX-2  merge conflict',
+        ].join('\n'),
+      });
+    });
+
+    it('shows another night when it is given a date', async () => {
+      await world.crew('2026-02-02').runLog.append({ level: 'info', event: 'x', data: {} });
+
+      const other = await world.run(['report', '2026-02-02']);
+      const tonight = await world.run(['report']);
+
+      expect(other.exitCode).toBe(0);
+      expect(other.text).toMatch(/^Night 2026-02-02\nTasks +0\n/);
+      expect(tonight).toEqual({ exitCode: 1, text: `Night ${CLI_NIGHT}: nothing was recorded` });
+    });
+
+    it('exits 1 when the ledger is corrupt', async () => {
+      writeText(join(world.stateDir, CLI_NIGHT, 'ledger.json'), '{');
+
+      const { exitCode, text } = await world.run(['report']);
+
+      expect(exitCode).toBe(1);
+      expect(text).toMatch(/^Failed \(LEDGER_CORRUPT\): /);
+    });
+  });
+
+  it.each([
+    [],
+    ['shift'],
+    ['doctor', 'now'],
+    ['scout'],
+    ['scout', '--dry-run', 'now'],
+    ['report', '../../secrets'],
+    ['report', '2026-1-1'],
+    ['report', '2026-01-01', '2026-01-02'],
+  ])('refuses the arguments %j %j %j with its usage and exit code 2', async (...args: string[]) => {
+    const { exitCode, text } = await world.run(args);
+
+    expect(exitCode).toBe(2);
+    expect(text).toMatch(/^Usage: /);
+    expect(fileExists(world.stateDir)).toBe(false);
+  });
+
+  it('reports an error it did not expect without a stack', async () => {
+    const clock = {
+      wait: () => Promise.resolve(),
+      now: () => {
+        throw new Error('no clock');
+      },
+    };
+
+    const result = await runCli(['report'], world.env, { ...world.platform, clock });
+
+    expect(result).toEqual({ exitCode: 1, text: 'Failed: no clock' });
+  });
+});

@@ -1,0 +1,155 @@
+import { join, resolve } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  createPlatform,
+  fixOptions,
+  scoutOptions,
+  verifyOptions,
+} from '../../../src/bootstrap/container.ts';
+import { loadConfig } from '../../../src/config/schema.ts';
+import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
+import { SystemClock } from '../../../src/infrastructure/clock/system-clock.ts';
+import { canaryMarker } from '../../support/canary-secrets.ts';
+import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
+import { validConfigEnv } from '../../support/config-env.ts';
+import { anIssue } from '../../support/domain.ts';
+import { fileExists, readText } from '../../support/harness-fs.ts';
+import { anApiIssue } from '../../support/sonar.ts';
+import { INSTRUCTIONS, tirionResult } from '../../support/tirion.ts';
+import { APP, APP_FIXED } from '../../support/use-case-world.ts';
+
+function aFile(path: string, linesAdded: number): ChangedFile {
+  const lines = { linesAdded, linesDeleted: 0, addedLines: [], removedLines: [] };
+  return { path, kind: 'regular', binary: false, ...lines };
+}
+
+describe('the options of the use cases', () => {
+  const config = loadConfig(
+    validConfigEnv({
+      TARGET_DEFAULT_BRANCH: 'trunk',
+      ALLOWED_RULES: 'java:S1118',
+      MAX_SEVERITY: 'MAJOR',
+      MAX_EFFORT_MINUTES: '11',
+      EXCLUDED_PATHS: 'gen',
+      MAX_FILES_PER_FIX: '1',
+      MAX_LINES_PER_FIX: '7',
+      MAX_TASKS_PER_NIGHT: '4',
+      MAX_ATTEMPTS_PER_TASK: '3',
+      MAX_RUN_USD: '1.5',
+      GATE_TIMEOUT_MINUTES: '12',
+      MAX_UNTRUSTED_TEXT_CHARS: '500',
+      AUTO_MERGE: 'true',
+    }),
+  );
+
+  it('give the Scout its caps and the safe-issue policy', () => {
+    const { policy, ...caps } = scoutOptions(config);
+    const safe = anIssue({ severity: 'MAJOR', effortMinutes: 11 });
+
+    expect(caps).toEqual({ maxTasksPerNight: 4, maxAttemptsPerTask: 3, maxRunUsd: 1.5 });
+    expect(policy.isSatisfiedBy(safe)).toBe(true);
+    for (const unsafe of [
+      { rule: 'java:S1' },
+      { severity: 'CRITICAL' },
+      { effortMinutes: 12 },
+      { component: 'gen/A.java' },
+    ] as const) {
+      expect(policy.isSatisfiedBy({ ...safe, ...unsafe })).toBe(false);
+    }
+  });
+
+  it('give FixIssue its limits', () => {
+    const { fixLimits, maxRunUsd, maxUntrustedTextChars } = fixOptions(config);
+    const tooMuch = { files: [aFile('gen/A.java', 8), aFile('src/B.java', 0)] };
+
+    expect({ maxRunUsd, maxUntrustedTextChars }).toEqual({
+      maxRunUsd: 1.5,
+      maxUntrustedTextChars: 500,
+    });
+    expect(fixLimits.check({ files: [aFile('src/A.java', 7)] })).toEqual([]);
+    expect(new Set(fixLimits.check(tooMuch).map(({ rule }) => rule))).toEqual(
+      new Set(['TOO_MANY_FILES', 'TOO_MANY_LINES', 'EXCLUDED_PATH']),
+    );
+  });
+
+  it('give VerifyFix its branch, its deadline and the merge switch', () => {
+    expect(verifyOptions(config)).toEqual({
+      defaultBranch: 'trunk',
+      gateTimeoutMinutes: 12,
+      autoMerge: true,
+      maxUntrustedTextChars: 500,
+    });
+  });
+});
+
+describe('createPlatform', () => {
+  it('uses the system clock and the real SonarQube Cloud', () => {
+    const platform = createPlatform({});
+
+    expect(platform.clock).toBeInstanceOf(SystemClock);
+    expect(platform.sonarUrl).toBe('https://sonarcloud.io');
+  });
+});
+
+describe('the wired crew', { timeout: 120_000 }, () => {
+  let world: CliWorld | undefined;
+
+  afterEach(async () => {
+    await world?.close();
+    world = undefined;
+  });
+
+  it('takes an issue from SonarQube to a verified pull request', async () => {
+    const mavenDir = resolve('/m2');
+    world = await CliWorld.create({
+      MAVEN_REPO_LOCAL: mavenDir,
+      TIRION_TIMEOUT_SECONDS: '120',
+      TIRION_MAX_MODEL_REQUESTS: '7',
+      FIXER_TIRION_PROFILE: 'some_profile',
+      FIXER_TIRION_MODEL: 'some-model',
+    });
+    const writeFiles = { [APP]: APP_FIXED };
+    world.fakes.setScenario('tirion', {
+      rules: [{ args: [], exitCode: 0, stdout: tirionResult(), writeFiles }],
+    });
+    world.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
+    const crew = world.crew();
+
+    await crew.scoutIssues.execute();
+    const fix = await crew.fixIssue.execute({ key: 'AX-1', brief: 'Fix it.', attempt: 1 });
+    const sha = fix.commitSha ?? '';
+    world.sonar.analyse(1, { sha, status: 'PASSED', failedConditions: [] });
+    const verified = await crew.verifyFix.execute({ key: 'AX-1' });
+    const summary = await crew.buildNightSummary.execute();
+
+    expect(fix).toMatchObject({ status: 'FIXED', outcome: 'COMMITTED' });
+    expect(verified).toMatchObject({
+      status: 'READY',
+      pullRequestUrl: 'https://github.com/icemberg/sample-java/pull/1',
+    });
+    expect(await world.repo.originSha('nightshift/AX-1')).toBe(sha);
+    expect(summary).toMatchObject({ totalTasks: 1, spendUsd: 0.00351 });
+    const [tirion, mvn] = world.fakes.calls();
+    expect(tirion?.input).toContain(INSTRUCTIONS.trim());
+    expect(tirion?.args.join(' ')).toContain('--timeout 120 --max-model-requests 7');
+    expect(tirion?.args.join(' ')).toContain('--build-base-model some-model');
+    expect(mvn?.args).toContain(`-Dmaven.repo.local=${mavenDir}`);
+  });
+
+  it('keeps the ledger and the log of each night apart, without secrets', async () => {
+    const token = canaryMarker('sonar');
+    world = await CliWorld.create({ SONAR_TOKEN: token });
+    world.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
+
+    await world.crew().scoutIssues.execute();
+    await world.crew().runLog.append({ level: 'info', event: 'test', data: { text: token } });
+
+    const log = readText(join(world.runsDir, CLI_NIGHT, 'events.jsonl'));
+    expect(fileExists(join(world.stateDir, CLI_NIGHT, 'ledger.json'))).toBe(true);
+    expect(log).toContain('scout.selected');
+    expect(log).not.toContain(token);
+    expect(await world.crew('2026-02-02').ledger.all()).toEqual([]);
+  });
+});

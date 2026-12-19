@@ -168,11 +168,15 @@ export const SECRET_KEYS: readonly ConfigKey[] = Object.freeze([
 
 /** Invalid or missing settings. The message names each variable and what it expects, no values. */
 export class InvalidConfigError extends PermanentError {
+  /** What each variable expects, by its name. Holds no values either. */
+  public readonly problems: ReadonlyMap<string, readonly string[]>;
+
   public constructor(problems: ReadonlyMap<string, readonly string[]>) {
     const lines = [...problems].map(([key, reasons]) => `  ${key}: ${reasons.join('; ')}`);
     super('CONFIG_INVALID', `Invalid configuration:\n${lines.join('\n')}`, {
       context: { variables: [...problems.keys()] },
     });
+    this.problems = problems;
   }
 }
 

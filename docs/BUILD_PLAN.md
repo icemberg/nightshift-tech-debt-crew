@@ -111,6 +111,9 @@ user's account can read (including stored `gh` and Tirion sign-ins).
 > `scout --dry-run` and `report`. Tests: doctor reports each missing binary, token and config
 > value with exit code 1; config errors never show secrets.
 
+`scout` without `--dry-run` is refused: real queueing arrives with `shift` in Step 6. `report` prints the
+night's numbers as text; Step 7 adds the HTML and Markdown files, Discord and `PublishReport`.
+
 **Done when:** `doctor` passes on this machine and `scout --dry-run` lists safe candidates from
 the target project without changing anything.
 
@@ -128,7 +131,8 @@ Study Omega cookbook recipes 39, 41, 45, 46 and 52 first.
 
 ## Step 7: Morning report
 
-> Implement report rendering (HTML + Markdown in runs/<date>/) and the optional Discord webhook
+> Wire PublishReport into the container and the `report` command, which so far only prints the numbers.
+> Implement report rendering (HTML + Markdown in RUNS_DIR/<night>/) and the optional Discord webhook
 > via ReportPublisher. Numbers come only from NightSummary. Tests: snapshot tests, HTML escaping of
 > hostile issue text, Discord length limits, and "report numbers ignore what the model claims".
 
