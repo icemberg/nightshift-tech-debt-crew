@@ -1,13 +1,16 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { z } from 'zod';
 
 import { PermanentError } from '../domain/errors.ts';
-import { SEVERITIES } from '../domain/model/sonar-issue.ts';
+import { FIXABLE_SEVERITIES } from '../domain/policies/issue-specification.ts';
 import { MIN_UNTRUSTED_TEXT_CHARS } from '../domain/policies/untrusted-text.ts';
 
 // Environment settings from ARCHITECTURE.md §11. Every message below is written here and names
 // what is expected; none of them repeats the value that was given, so secrets never leak.
+
+const PROJECT_DIR = fileURLToPath(new URL('../../', import.meta.url));
 
 const WHOLE_NUMBER = /^\d+$/;
 const MODEL_ID = /^[\w.-]+:\S+$/;
@@ -17,11 +20,17 @@ const TIRION_NAME = /^\w[\w.:/@-]*$/;
 const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const POSITIVE = z.number().positive('must be greater than 0');
-const SEVERITY = z.enum(SEVERITIES, { error: `must be one of ${SEVERITIES.join(', ')}` });
+const SEVERITY = z.enum(FIXABLE_SEVERITIES, {
+  error: `must be one of ${FIXABLE_SEVERITIES.join(', ')}`,
+});
 const TRUE_OR_FALSE = z.enum(['true', 'false'], { error: 'must be true or false' });
 
 function text() {
   return z.string({ error: 'is required' });
+}
+
+function absolutePath() {
+  return text().refine(isAbsolute, 'must be an absolute path');
 }
 
 function positiveWholeNumber() {
@@ -70,9 +79,12 @@ function isHttpsUrl(value: string): boolean {
 }
 
 const SettingsSchema = z.object({
-  TARGET_REPO_PATH: text().refine(isAbsolute, 'must be an absolute path'),
+  TARGET_REPO_PATH: absolutePath(),
   TARGET_REPO_SLUG: text().regex(REPO_SLUG, 'must be owner/repo'),
   TARGET_DEFAULT_BRANCH: text().default('main'),
+  MAVEN_REPO_LOCAL: absolutePath().optional(),
+  RUNS_DIR: absolutePath().default(join(PROJECT_DIR, 'runs')),
+  STATE_DIR: absolutePath().default(join(PROJECT_DIR, '.nightshift')),
   SONAR_TOKEN: text(),
   SONAR_ORGANIZATION: text(),
   SONAR_PROJECT_KEY: text(),
@@ -103,11 +115,30 @@ const SettingsSchema = z.object({
   FIXER_TIRION_MODEL: tirionName().optional(),
 });
 
-// Another provider does not know the model saved in Tirion, so a profile alone would fail every fix.
-const ConfigSchema = SettingsSchema.refine(
-  (config) => config.FIXER_TIRION_PROFILE === undefined || config.FIXER_TIRION_MODEL !== undefined,
-  { path: ['FIXER_TIRION_MODEL'], error: 'is required when FIXER_TIRION_PROFILE is set' },
-);
+const ConfigSchema = SettingsSchema.superRefine((config, context) => {
+  // Another provider does not know the model saved in Tirion, so a profile alone fails every fix.
+  if (config.FIXER_TIRION_PROFILE !== undefined && config.FIXER_TIRION_MODEL === undefined) {
+    const message = 'is required when FIXER_TIRION_PROFILE is set';
+    context.addIssue({ code: 'custom', path: ['FIXER_TIRION_MODEL'], message });
+  }
+  // Git cleans the target between fixes and commits what changed there, so these must live elsewhere.
+  const { MAVEN_REPO_LOCAL, RUNS_DIR, STATE_DIR } = config;
+  for (const [key, folder] of Object.entries({ MAVEN_REPO_LOCAL, RUNS_DIR, STATE_DIR })) {
+    if (isInside(config.TARGET_REPO_PATH, folder)) {
+      const message = 'must be outside TARGET_REPO_PATH';
+      context.addIssue({ code: 'custom', path: [key], message });
+    }
+  }
+});
+
+/** True when the path is the folder itself or anything under it. */
+function isInside(folder: string, path: string | undefined): boolean {
+  if (path === undefined) {
+    return false;
+  }
+  const way = relative(folder, path);
+  return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
 
 type ParsedConfig = z.output<typeof ConfigSchema>;
 

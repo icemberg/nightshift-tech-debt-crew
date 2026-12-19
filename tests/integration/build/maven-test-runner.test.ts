@@ -37,6 +37,20 @@ describe('MavenTestRunner', { timeout: 60_000 }, () => {
     ]);
   });
 
+  it('keeps downloads in the local repository it is given', async () => {
+    const runner = new ScriptedRunner({ exitCode: 0 });
+    const options = { repoPath: '/repo', localRepository: 'C:\\NightShift\\m2' };
+
+    await new MavenTestRunner(runner, options).run();
+
+    expect(runner.requests[0]?.args).toEqual([
+      '--batch-mode',
+      '--no-transfer-progress',
+      '-Dmaven.repo.local=C:\\NightShift\\m2',
+      'test',
+    ]);
+  });
+
   it('adds no variable to the environment and allows ten minutes', async () => {
     const runner = new ScriptedRunner({ exitCode: 0 });
 

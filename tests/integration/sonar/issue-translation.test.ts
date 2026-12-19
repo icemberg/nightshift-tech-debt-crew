@@ -113,7 +113,7 @@ describe('effort', () => {
       const issue = translate({ effort, severity: 'MINOR' });
       const policy = safeIssuePolicy({
         allowedRules: ['java:S1118'],
-        maxSeverity: 'BLOCKER',
+        maxSeverity: 'CRITICAL',
         maxEffortMinutes: 100_000,
         excludedPaths: [],
       });

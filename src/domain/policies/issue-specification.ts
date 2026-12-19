@@ -140,9 +140,18 @@ export class PathNotExcluded extends IssueSpecification {
 /** Only code smells are tech debt the crew may fix; bugs and vulnerabilities go to a human. */
 export const SAFE_ISSUE_TYPES: readonly IssueType[] = Object.freeze(['CODE_SMELL']);
 
+/** The severities the crew may ever fix on its own. A BLOCKER always needs a human. */
+export const FIXABLE_SEVERITIES = [
+  'INFO',
+  'MINOR',
+  'MAJOR',
+  'CRITICAL',
+] as const satisfies readonly Severity[];
+export type FixableSeverity = (typeof FIXABLE_SEVERITIES)[number];
+
 export interface SafeIssuePolicyOptions {
   readonly allowedRules: readonly string[];
-  readonly maxSeverity: Severity;
+  readonly maxSeverity: FixableSeverity;
   readonly maxEffortMinutes: number;
   readonly excludedPaths: readonly string[];
 }

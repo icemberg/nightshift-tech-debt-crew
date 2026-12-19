@@ -2,11 +2,17 @@ import type { TestResult, TestRunner } from '../../domain/ports/test-runner.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 
 const TIMEOUT_MS = 10 * 60_000;
-const ARGS = ['--batch-mode', '--no-transfer-progress', 'test'];
+const ARGS = ['--batch-mode', '--no-transfer-progress'];
 const ERROR_PREFIX = '[ERROR]';
 
 export interface MavenTestRunnerOptions {
   readonly repoPath: string;
+  /** MAVEN_REPO_LOCAL: where Maven keeps its downloads. Maven's own setting when missing. */
+  readonly localRepository?: string | undefined;
+}
+
+export function localRepositoryArgs(localRepository: string | undefined): readonly string[] {
+  return localRepository === undefined ? [] : [`-Dmaven.repo.local=${localRepository}`];
 }
 
 /**
@@ -15,18 +21,18 @@ export interface MavenTestRunnerOptions {
  */
 export class MavenTestRunner implements TestRunner {
   readonly #runner: CommandRunner;
-  readonly #repoPath: string;
+  readonly #options: MavenTestRunnerOptions;
 
   public constructor(runner: CommandRunner, options: MavenTestRunnerOptions) {
     this.#runner = runner;
-    this.#repoPath = options.repoPath;
+    this.#options = options;
   }
 
   public async run(): Promise<TestResult> {
     const result = await this.#runner.run({
       command: 'mvn',
-      args: ARGS,
-      cwd: this.#repoPath,
+      args: [...ARGS, ...localRepositoryArgs(this.#options.localRepository), 'test'],
+      cwd: this.#options.repoPath,
       timeoutMs: TIMEOUT_MS,
     });
     return Object.freeze({ status: statusOf(result), output: errorsFirst(result) });

@@ -161,4 +161,5 @@ vite.config.ts.timestamp-*
 .env
 .claude/
 .omega/
+.nightshift/
 store.key

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ISSUE_TYPES, SEVERITIES, type SonarIssue } from '../../../src/domain/model/sonar-issue.ts';
 import {
   EffortAtMost,
+  FIXABLE_SEVERITIES,
   PathNotExcluded,
   RuleAllowList,
   SeverityAtMost,
@@ -36,7 +37,7 @@ const leafSpecs: fc.Arbitrary<IssueSpecification> = fc.oneof(
 
 const policyOptions = fc.record({
   allowedRules: fc.subarray(RULES),
-  maxSeverity: fc.constantFrom(...SEVERITIES),
+  maxSeverity: fc.constantFrom(...FIXABLE_SEVERITIES),
   maxEffortMinutes: fc.integer({ min: 0, max: 120 }),
   excludedPaths: fc.subarray(['gen', 'src/gen', 'docs']),
 });
@@ -68,6 +69,16 @@ describe('issue specification properties', () => {
         const everyPart = parts.every((part) => part.isSatisfiedBy(issue));
 
         expect(safeIssuePolicy(options).isSatisfiedBy(issue)).toBe(everyPart);
+      }),
+    );
+  });
+
+  it('the safe policy never accepts a blocker', async () => {
+    await fc.assert(
+      fc.property(policyOptions, issues, (options, issue) => {
+        const blocker = { ...issue, severity: 'BLOCKER' } as const;
+
+        expect(safeIssuePolicy(options).isSatisfiedBy(blocker)).toBe(false);
       }),
     );
   });

@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { CONFIG_KEYS, SECRET_KEYS, loadConfig } from '../../../src/config/schema.ts';
@@ -23,6 +25,8 @@ describe('loadConfig', () => {
 
     expect(config).toMatchObject({
       TARGET_DEFAULT_BRANCH: 'main',
+      RUNS_DIR: resolve('runs'),
+      STATE_DIR: resolve('.nightshift'),
       MAX_SEVERITY: 'MINOR',
       MAX_EFFORT_MINUTES: 30,
       MAX_FILES_PER_FIX: 3,
@@ -41,6 +45,17 @@ describe('loadConfig', () => {
       AUTO_MERGE: false,
     });
     expect(config.DISCORD_WEBHOOK_URL).toBeUndefined();
+    expect(config.MAVEN_REPO_LOCAL).toBeUndefined();
+  });
+
+  it('takes runtime folders anywhere outside the target, next to it included', () => {
+    const folders = {
+      MAVEN_REPO_LOCAL: resolve('m2'),
+      RUNS_DIR: resolve('target-repo-runs'),
+      STATE_DIR: resolve('..', 'state'),
+    };
+
+    expect(loadConfig(validConfigEnv(folders))).toMatchObject(folders);
   });
 
   it('reads the values that are set', () => {
@@ -219,10 +234,34 @@ describe('loadConfig with invalid settings', () => {
     );
   });
 
-  it('rejects a relative target repo path', () => {
-    expect(configErrorFor(validConfigEnv({ TARGET_REPO_PATH: 'repos/sample' })).message).toContain(
-      'TARGET_REPO_PATH: must be an absolute path',
-    );
+  it.each(['TARGET_REPO_PATH', 'MAVEN_REPO_LOCAL', 'RUNS_DIR', 'STATE_DIR'])(
+    'rejects a relative path as %s',
+    (key) => {
+      expect(configErrorFor(validConfigEnv({ [key]: 'some/folder' })).message).toContain(
+        `${key}: must be an absolute path`,
+      );
+    },
+  );
+
+  describe.each(['MAVEN_REPO_LOCAL', 'RUNS_DIR', 'STATE_DIR'])('%s in the target', (key) => {
+    const target = resolve('target-repo');
+
+    it.each([
+      ['the target itself', target],
+      ['a folder in it', join(target, 'target', 'runs')],
+      ['a folder whose name starts with two dots', join(target, '..runs')],
+    ])('is refused: %s', (_what, folder) => {
+      const error = configErrorFor(validConfigEnv({ [key]: folder }));
+
+      expect(error.message).toContain(`${key}: must be outside TARGET_REPO_PATH`);
+      expect(error.context).toEqual({ variables: [key] });
+    });
+  });
+
+  it('refuses the default folders when the target is this project', () => {
+    const error = configErrorFor(validConfigEnv({ TARGET_REPO_PATH: resolve('.') }));
+
+    expect(error.context).toEqual({ variables: ['RUNS_DIR', 'STATE_DIR'] });
   });
 
   it('rejects a repo slug without an owner', () => {

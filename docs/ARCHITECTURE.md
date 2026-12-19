@@ -162,7 +162,8 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 - **`IssueSpecification`** (Specification pattern): `isSatisfiedBy(issue): boolean`, combinable with
   `and`, `or`, `not`. Concrete specs: `RuleAllowList`, `SeverityAtMost`, `TypeIn`,
   `EffortAtMost`, `PathNotExcluded`. The safe-issue policy is a composition of these, built from
-  config. The Scout agent only ever sees issues that already pass it.
+  config. The Scout agent only ever sees issues that already pass it. A `BLOCKER` never passes:
+  neither `MAX_SEVERITY` nor the type of the policy's options accepts it.
 - **`FixLimits`**: maximum changed files and changed lines per fix, forbidden paths (build files,
   CI config, secrets, SonarQube config such as `sonar-project.properties` and
   `.sonarcloud.properties`). Checked against the real diff after Tirion runs; a fix over the
@@ -333,6 +334,9 @@ All settings come from environment variables, validated once at start-up by a zo
 `.env.example` lists every variable with a comment. Main groups:
 
 - **Target:** `TARGET_REPO_PATH`, `TARGET_REPO_SLUG`, `TARGET_DEFAULT_BRANCH`
+- **Folders:** `MAVEN_REPO_LOCAL` (passed to Maven as `-Dmaven.repo.local`), `RUNS_DIR` (default
+  `runs/`), `STATE_DIR` (default `.nightshift/`). All are optional absolute paths, and none may be inside
+  the target, where git cleans up between fixes
 - **SonarQube:** `SONAR_TOKEN`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY`
 - **Policy:** `ALLOWED_RULES`, `MAX_SEVERITY`, `MAX_EFFORT_MINUTES`, `MAX_FILES_PER_FIX`,
   `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
