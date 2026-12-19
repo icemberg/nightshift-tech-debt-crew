@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
+import { SystemClock } from '../../src/infrastructure/clock/system-clock.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
@@ -25,6 +26,7 @@ import { fileExists, makeTempDir, readSourcesUnder, removeTree } from '../suppor
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
+import { clockContract } from './suites/clock-contract.ts';
 import { codeFixerContract } from './suites/code-fixer-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
@@ -49,6 +51,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
   'quality-gate': registerQualityGate,
+  clock: registerClock,
 };
 
 /** The ports some class in src/infrastructure implements: `implements TaskLedger` -> `task-ledger`. */
@@ -245,6 +248,16 @@ function registerIssueSource(): void {
       cleanup: () => server.close(),
     };
   });
+}
+
+function registerClock(): void {
+  clockContract('SystemClock', () =>
+    Promise.resolve({
+      port: new SystemClock(),
+      driver: undefined,
+      cleanup: () => Promise.resolve(),
+    }),
+  );
 }
 
 function registerQualityGate(): void {
