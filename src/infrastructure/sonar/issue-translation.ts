@@ -44,11 +44,10 @@ export const apiIssueSchema = z
     impacts: z.array(impactSchema).default([]),
     cleanCodeAttribute: z.string().min(1).optional(),
   })
-  .refine(
-    (issue) =>
-      issue.impacts.length > 0 || (issue.type !== undefined && issue.severity !== undefined),
-    { error: 'An issue needs impacts, or both a type and a severity' },
-  );
+  // A missing severity is allowed: highestSeverity then gives the one the policy rejects.
+  .refine((issue) => issue.impacts.length > 0 || issue.type !== undefined, {
+    error: 'An issue needs impacts or a type',
+  });
 
 export type ApiIssue = z.infer<typeof apiIssueSchema>;
 
@@ -99,13 +98,21 @@ function typeFromImpacts(issue: ApiIssue): IssueType {
   return qualities.includes('RELIABILITY') ? 'BUG' : 'CODE_SMELL';
 }
 
-/** The highest of the older severity and every impact, so a disagreement never looks safer. */
+/**
+ * The highest of the older severity and every impact, so a disagreement never looks safer. An issue
+ * with neither is a BLOCKER: nothing says it is safe.
+ */
 function highestSeverity(issue: ApiIssue): Severity {
-  const severities = issue.impacts.map(
+  const fromImpacts = issue.impacts.map(
     (impact) => SEVERITY_OF_IMPACT.get(impact.severity) ?? 'BLOCKER',
   );
-  return [...severities, ...(issue.severity === undefined ? [] : [issue.severity])].reduce(
+  const severities = issue.severity === undefined ? fromImpacts : [...fromImpacts, issue.severity];
+  if (severities.length === 0) {
+    return 'BLOCKER';
+  }
+  return severities.reduce<Severity>(
     (highest, severity) => (severityRank(severity) > severityRank(highest) ? severity : highest),
+    'INFO',
   );
 }
 

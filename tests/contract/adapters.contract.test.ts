@@ -1,6 +1,7 @@
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { describe } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
@@ -15,11 +16,12 @@ import {
   type GitHubPullRequest,
   type GitHubState,
 } from '../support/bin/fake-github.ts';
+import { compareCodeUnits } from '../support/compare-code-units.ts';
 import { runnerWith } from '../support/fake-tools.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { gitWorkspace } from '../support/git-workspace.ts';
-import { makeTempDir, removeTree } from '../support/harness-fs.ts';
+import { fileExists, makeTempDir, readSourcesUnder, removeTree } from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
@@ -34,6 +36,31 @@ import { workspaceContract } from './suites/workspace-contract.ts';
 
 // The real adapters against the same suites as the in-memory fakes (fakes.contract.test.ts).
 
+const PORTS_DIR = fileURLToPath(new URL('../../src/domain/ports/', import.meta.url));
+const INFRASTRUCTURE_DIR = fileURLToPath(new URL('../../src/infrastructure/', import.meta.url));
+
+/** One entry per port with a real adapter, keyed by its file name in src/domain/ports without `.ts`. */
+const CONTRACTS: Readonly<Record<string, () => void>> = {
+  'task-ledger': registerTaskLedger,
+  workspace: registerWorkspace,
+  'pull-request-host': registerPullRequestHost,
+  'test-runner': registerTestRunner,
+  'code-fixer': registerCodeFixer,
+  'run-log': registerRunLog,
+  'issue-source': registerIssueSource,
+  'quality-gate': registerQualityGate,
+};
+
+/** The ports some class in src/infrastructure implements: `implements TaskLedger` -> `task-ledger`. */
+function portsWithAdapter(): readonly string[] {
+  const names = readSourcesUnder(INFRASTRUCTURE_DIR)
+    .flatMap((source) => [...source.matchAll(/\bimplements (\w+)/g)])
+    .map((match) => (match[1] ?? '').replaceAll(/\B[A-Z]/g, '-$&').toLowerCase());
+  return [...new Set(names)]
+    .filter((name) => fileExists(join(PORTS_DIR, `${name}.ts`)))
+    .sort(compareCodeUnits);
+}
+
 /** A new temp folder for one subject, and its cleanup. */
 function tempFolder(): { path: string; cleanup: () => Promise<void> } {
   const path = makeTempDir('contract');
@@ -47,12 +74,24 @@ function tempFolder(): { path: string; cleanup: () => Promise<void> } {
 }
 
 describe('port contracts against the real adapters', () => {
+  it('has a contract suite for every port with a real adapter in src/infrastructure', () => {
+    expect(Object.keys(CONTRACTS).sort(compareCodeUnits)).toEqual(portsWithAdapter());
+  });
+
+  for (const register of Object.values(CONTRACTS)) {
+    register();
+  }
+});
+
+function registerTaskLedger(): void {
   taskLedgerContract('FileTaskLedger', () => {
     const folder = tempFolder();
     const port = new FileTaskLedger(join(folder.path, 'ledger.json'), new FixedClock());
     return Promise.resolve({ port, driver: undefined, cleanup: folder.cleanup });
   });
+}
 
+function registerWorkspace(): void {
   workspaceContract(
     'GitCliWorkspace',
     async ({ defaultBranch, files }) => {
@@ -79,7 +118,9 @@ describe('port contracts against the real adapters', () => {
     },
     { timeout: 60_000 },
   );
+}
 
+function registerPullRequestHost(): void {
   pullRequestHostContract(
     'GhCliPullRequestHost',
     () => {
@@ -120,7 +161,9 @@ describe('port contracts against the real adapters', () => {
     },
     { timeout: 60_000 },
   );
+}
 
+function registerTestRunner(): void {
   testRunnerContract(
     'MavenTestRunner',
     () => {
@@ -142,7 +185,9 @@ describe('port contracts against the real adapters', () => {
     },
     { timeout: 60_000 },
   );
+}
 
+function registerCodeFixer(): void {
   codeFixerContract(
     'TirionCliCodeFixer',
     () => {
@@ -176,13 +221,17 @@ describe('port contracts against the real adapters', () => {
     },
     { timeout: 60_000 },
   );
+}
 
+function registerRunLog(): void {
   runLogContract('JsonlRunLog', (clock) => {
     const folder = tempFolder();
     const port = new JsonlRunLog({ path: join(folder.path, 'events.jsonl'), clock, secrets: [] });
     return Promise.resolve({ port, driver: undefined, cleanup: folder.cleanup });
   });
+}
 
+function registerIssueSource(): void {
   issueSourceContract('SonarCloudIssueSource', async () => {
     const server = await startStubSonar();
     return {
@@ -196,7 +245,9 @@ describe('port contracts against the real adapters', () => {
       cleanup: () => server.close(),
     };
   });
+}
 
+function registerQualityGate(): void {
   qualityGateContract('SonarCloudQualityGate', async () => {
     const server = await startStubSonar();
     return {
@@ -210,4 +261,4 @@ describe('port contracts against the real adapters', () => {
       cleanup: () => server.close(),
     };
   });
-});
+}

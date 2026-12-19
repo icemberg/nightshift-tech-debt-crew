@@ -130,7 +130,7 @@ SonarQube Cloud describes an issue twice, in its older fields (`type`, `severity
 `impacts`, and the two can disagree. `SonarCloudIssueSource` decides:
 
 - **`severity`**: the highest of the older severity and every impact, so a disagreement never makes an
-  issue look safer.
+  issue look safer. An issue with neither is a `BLOCKER`.
 - **`type`**: the older type. Only when it is missing is it derived from the impacts: any `SECURITY`
   gives `VULNERABILITY`, else any `RELIABILITY` gives `BUG`, else `CODE_SMELL`.
 

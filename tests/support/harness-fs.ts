@@ -76,6 +76,14 @@ export function makeDirLink(target: string, link: string): void {
   symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
+/** The text of every TypeScript file in `dir` and the folders below it. */
+export function readSourcesUnder(dir: string): readonly string[] {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((path) => path.endsWith('.ts'))
+    .map((path) => readText(join(dir, path)));
+}
+
 /** The names of the plain files directly in `dir`, sorted. */
 export function listFileNames(dir: string): readonly string[] {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file

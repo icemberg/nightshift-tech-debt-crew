@@ -51,6 +51,20 @@ describe('severity', () => {
   it('uses the older field alone when there are no impacts', () => {
     expect(translate({ severity: 'MINOR', impacts: [] })?.severity).toBe('MINOR');
   });
+
+  it('reads an issue with no severity and no impacts as BLOCKER, which the policy rejects', () => {
+    const issue = translate({ severity: undefined, impacts: [] });
+    const policy = safeIssuePolicy({
+      allowedRules: [issue!.rule],
+      maxSeverity: 'CRITICAL',
+      maxEffortMinutes: 100_000,
+      excludedPaths: [],
+    });
+
+    expect(issue?.severity).toBe('BLOCKER');
+    expect(policy.isSatisfiedBy(issue!)).toBe(false);
+    expect(policy.isSatisfiedBy({ ...issue!, severity: 'CRITICAL' })).toBe(true);
+  });
 });
 
 describe('type', () => {
@@ -73,7 +87,6 @@ describe('type', () => {
 
   it.each([
     ['neither a type nor impacts', { type: undefined }],
-    ['neither a severity nor impacts', { severity: undefined }],
     ['a type nobody knows', { type: 'SMELL' }],
     ['a severity nobody knows', { severity: 'HIGH' }],
     ['an impact nobody knows', { impacts: impact('MAINTAINABILITY', 'MAJOR') }],
