@@ -301,6 +301,20 @@ describe('TirionCliCodeFixer', () => {
     });
   });
 
+  it.each([
+    ['its cost', 'spend.recorded', tirionResult()],
+    ['that its cost is unknown', 'spend.unknown', ''],
+  ])('logs %s before it reports a run that was stopped', async (_what, event, stdout) => {
+    const runLog = aRunLog();
+
+    const error = await rejectionOf(
+      fixWith({ status: 'INTERRUPTED', exitCode: null, stdout }, runLog),
+    );
+
+    expect(error).toMatchObject({ name: 'PermanentError', code: 'INTERRUPTED' });
+    expect(runLog.names()).toEqual([event]);
+  });
+
   it('cuts a long message, not the other facts of the issue', async () => {
     const prompts: string[] = [];
     const runner = {

@@ -87,6 +87,16 @@ describe('MavenTestRunner', { timeout: 60_000 }, () => {
     expect(result).toEqual({ status: 'TIMED_OUT', output: 'Running' });
   });
 
+  it('never reads a build that was stopped as a verdict', async () => {
+    const runner = new ScriptedRunner({ status: 'INTERRUPTED', exitCode: null, stdout: 'Running' });
+    const maven = new MavenTestRunner(runner, { repoPath: '/repo' });
+
+    expect(await rejectionOf(maven.run())).toMatchObject({
+      name: 'PermanentError',
+      code: 'INTERRUPTED',
+    });
+  });
+
   it('throws when Maven is not installed', async () => {
     const runner = new ProcessRunner({ env: { PATH: folders.create('empty-path') } });
     const maven = new MavenTestRunner(runner, { repoPath: folders.create('target') });

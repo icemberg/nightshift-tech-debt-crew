@@ -1,5 +1,6 @@
 import { PermanentError, TransientError, type InfrastructureError } from '../../domain/errors.ts';
 import { outputExcerpt } from '../process/output-excerpt.ts';
+import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 
 const LOCAL_TIMEOUT_MS = 60_000;
@@ -99,6 +100,7 @@ export class GitCli {
       timeoutMs,
       env: ENVIRONMENT,
     });
+    refuseInterrupted(nameOf(args), result);
     if (result.status === 'TIMED_OUT') {
       const seconds = String(timeoutMs / 1000);
       throw new TransientError('GIT_TIMEOUT', `${nameOf(args)} did not finish in ${seconds} s`);

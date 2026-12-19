@@ -22,8 +22,9 @@ export interface FixOutcome {
  * edits files: it never commits, pushes or opens a pull request.
  *
  * - Errors: TransientError when the fixer reports that a retry is safe (Tirion exit 75);
- *   PermanentError when it cannot run at all (missing binary, invalid config). A fix that fails,
- *   times out or is refused is an outcome (FAILED, TIMED_OUT, REFUSED), not an error.
+ *   PermanentError when it cannot run at all (missing binary, invalid config) or is stopped because
+ *   the crew is stopping (INTERRUPTED). A fix that fails, times out or is refused is an outcome
+ *   (FAILED, TIMED_OUT, REFUSED), not an error.
  * - Not idempotent: every call is a new attempt. The caller prepares the branch first
  *   (Workspace.prepareBranch) and checks the real diff afterwards.
  * - Timeout: TIRION_TIMEOUT_SECONDS. Past it the run is stopped and the outcome is TIMED_OUT.

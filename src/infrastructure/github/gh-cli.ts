@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 
 import { PermanentError, TransientError, type InfrastructureError } from '../../domain/errors.ts';
+import { refuseInterrupted } from '../process/interrupted.ts';
 import { outputExcerpt } from '../process/output-excerpt.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 
@@ -43,6 +44,7 @@ export class GhCli {
       timeoutMs: TIMEOUT_MS,
       env: ENVIRONMENT,
     });
+    refuseInterrupted(nameOf(args), result);
     if (result.status === 'TIMED_OUT') {
       const seconds = String(TIMEOUT_MS / 1000);
       throw new TransientError('GH_TIMEOUT', `${nameOf(args)} did not finish in ${seconds} s`);

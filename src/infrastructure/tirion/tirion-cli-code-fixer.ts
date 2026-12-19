@@ -3,6 +3,7 @@ import { SPEND_EVENT } from '../../domain/policies/budget.ts';
 import type { CodeFixer, FixOutcome, FixRequest } from '../../domain/ports/code-fixer.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
 import { parseJson, type JsonParse } from '../json/parse-json.ts';
+import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 import { withTempFile } from '../process/temp-file.ts';
 import { fixPrompt } from './fix-prompt.ts';
@@ -52,6 +53,7 @@ export class TirionCliCodeFixer implements CodeFixer {
       const parse = parseJson(run.stdout, tirionResultSchema);
       // Before the outcome, which may be an error: the money is spent either way.
       await this.#recordSpend(request.task, run, parse);
+      refuseInterrupted('tirion', run);
       return outcomeOf(run, parse);
     });
   }

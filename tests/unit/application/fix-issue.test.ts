@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FixIssue } from '../../../src/application/use-cases/fix-issue.ts';
-import { TaskNotFoundError, TransientError } from '../../../src/domain/errors.ts';
+import { PermanentError, TaskNotFoundError, TransientError } from '../../../src/domain/errors.ts';
 import type { CodeFixer } from '../../../src/domain/ports/code-fixer.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { TRUNCATION_MARKER } from '../../../src/domain/policies/untrusted-text.ts';
@@ -239,6 +239,20 @@ describe('FixIssue', () => {
     expect(error).toBeInstanceOf(TransientError);
     expect(world.fixer.requests()).toHaveLength(3);
     expect((await world.ledger.get('AX-1'))?.status).toBe('FIXING');
+  });
+
+  it('goes on with the same attempt after the crew was stopped in the middle of a fix', async () => {
+    const world = await fixedWorld();
+    const stopped = new PermanentError('INTERRUPTED', 'tirion was stopped');
+    world.fixer.willRun({ error: stopped }, { edits: { [APP]: APP_FIXED } });
+    const input = { key: 'AX-1', brief: BRIEF, attempt: 1 };
+
+    const error = await rejectionOf(fixIssue(world).execute(input));
+    const afterRestart = await fixIssue(world).execute(input);
+
+    expect(error).toBe(stopped);
+    expect(afterRestart).toMatchObject({ status: 'FIXED', outcome: 'COMMITTED' });
+    expect((await world.ledger.get('AX-1'))?.attempts).toHaveLength(1);
   });
 
   it('truncates the brief and the feedback before they reach the fixer', async () => {

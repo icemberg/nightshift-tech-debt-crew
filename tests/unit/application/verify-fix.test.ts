@@ -174,6 +174,25 @@ describe('VerifyFix', () => {
     expect(world.pullRequests.pullRequests()).toHaveLength(1);
   });
 
+  it('tests the same commit again after the crew was stopped in the middle of a build', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    const stopped = new PermanentError('INTERRUPTED', 'mvn was stopped');
+    const testRunner = { run: () => Promise.reject(stopped) };
+
+    const error = await rejectionOf(
+      new VerifyFix({ ...world, testRunner }, VERIFY_DEFAULTS).execute({ key: 'AX-1' }),
+    );
+    const statusWhenStopped = (await storedTask(world)).status;
+    const afterRestart = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(error).toBe(stopped);
+    expect(statusWhenStopped).toBe('FIXED');
+    expect(afterRestart.status).toBe('READY');
+    expect((await storedTask(world)).attempts).toHaveLength(1);
+  });
+
   it('keeps the gate deadline across a restart', async () => {
     const world = aWorld();
     await fixedTask(world);

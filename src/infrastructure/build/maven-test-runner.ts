@@ -1,4 +1,5 @@
 import type { TestResult, TestRunner } from '../../domain/ports/test-runner.ts';
+import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 
 const TIMEOUT_MS = 10 * 60_000;
@@ -35,6 +36,7 @@ export class MavenTestRunner implements TestRunner {
       cwd: this.#options.repoPath,
       timeoutMs: TIMEOUT_MS,
     });
+    refuseInterrupted('mvn', result);
     return Object.freeze({ status: statusOf(result), output: errorsFirst(result) });
   }
 }

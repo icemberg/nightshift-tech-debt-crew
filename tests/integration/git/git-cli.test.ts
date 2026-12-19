@@ -110,6 +110,18 @@ describe('GitCli', () => {
     });
   });
 
+  it('reports a stopped command as permanent, so nothing retries it', async () => {
+    const { git } = gitWith({ status: 'INTERRUPTED', exitCode: null });
+
+    const error = await rejectionOf(git.remote(['fetch']));
+
+    expect(error).toBeInstanceOf(PermanentError);
+    expect(error).toMatchObject({
+      code: 'INTERRUPTED',
+      message: 'git fetch was stopped because the crew is stopping',
+    });
+  });
+
   it('refuses output that was cut off', async () => {
     const { git } = gitWith({ truncated: true });
 

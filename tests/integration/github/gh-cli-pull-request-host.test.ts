@@ -181,6 +181,15 @@ describe('GhCliPullRequestHost', () => {
     });
   });
 
+  it('reports a stopped command as permanent, so nothing retries it', async () => {
+    const { host } = hostWith({ status: 'INTERRUPTED', exitCode: null });
+
+    expect(await rejectionOf(host.close(1, 'note'))).toMatchObject({
+      name: 'PermanentError',
+      code: 'INTERRUPTED',
+    });
+  });
+
   it.each([
     ['text that is not JSON', 'a new release of gh is available'],
     ['the wrong shape', '[{"number":"1"}]'],

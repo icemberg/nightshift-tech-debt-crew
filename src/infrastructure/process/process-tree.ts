@@ -12,7 +12,7 @@ export async function killProcessTree(pid: number, taskkill: string): Promise<vo
   if (process.platform === 'win32') {
     await runTaskkill(taskkill, pid);
   } else {
-    killGroup(pid);
+    signalProcessGroup(pid, 'SIGKILL');
   }
 }
 
@@ -27,13 +27,14 @@ function runTaskkill(taskkill: string, pid: number): Promise<void> {
   });
 }
 
-function killGroup(pid: number): void {
+/** Sends a signal to a process and everything in its group. Not for Windows, which has no groups. */
+export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {
-    process.kill(-pid, 'SIGKILL');
+    process.kill(-pid, signal);
   } catch (error) {
     if (systemErrorCode(error) !== 'ESRCH') {
       throw error;
     }
-    // ESRCH: the whole group is already gone, which is what we want.
+    // ESRCH: the whole group is already gone, so there is nothing left to stop.
   }
 }

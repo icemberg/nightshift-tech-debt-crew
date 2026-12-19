@@ -269,6 +269,7 @@ brief and any feedback follow, each in its own labelled block (§17). The file i
 | exit 1 before it started, exit 2 or 3 | `PermanentError` `TIRION_NOT_STARTED` |
 | exit 75 | `TransientError` (retry safe) |
 | exit 130 or 143, or our own timeout | `TIMED_OUT` |
+| the crew is stopping (§20) | `PermanentError` `INTERRUPTED` |
 | exit 0 or 1 with an unreadable result | `PermanentError` `INVALID_RESPONSE` |
 
 **Spend.** Every run logs `spend.recorded` before its outcome is returned, with the id
@@ -572,6 +573,11 @@ NightShiftError (code, message, cause, context)
 - **Maven:** failing tests are a result, not an error: exit 0 is `PASSED`, any other exit is `FAILED`,
   and a build over 10 minutes is stopped as `TIMED_OUT`. Its `[ERROR]` lines are put first, since only
   the start of a long output is kept as feedback.
+- **Ctrl+C or SIGTERM:** child processes run in groups of their own, so `ProcessRunner.stopAll` ends
+  them and starts no more. On Linux each group gets the signal, and SIGKILL after 10 seconds. Windows
+  has no such signal, so each process tree is killed at once. A command stopped this way is
+  `PermanentError` `INTERRUPTED`, never a failed build or fix: the task keeps its status and its
+  attempt, and goes on from there after a restart.
 - **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
