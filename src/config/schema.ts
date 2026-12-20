@@ -6,71 +6,34 @@ import { z } from 'zod';
 import { PermanentError } from '../domain/errors.ts';
 import { FIXABLE_ISSUE_TYPES, FIXABLE_SEVERITIES } from '../domain/policies/issue-specification.ts';
 import { MIN_UNTRUSTED_TEXT_CHARS } from '../domain/policies/untrusted-text.ts';
+import {
+  absolutePath,
+  list,
+  modelId,
+  modelPrices,
+  positiveNumber,
+  positiveWholeNumber,
+  text,
+  wholeNumberAtLeast,
+} from './fields.ts';
+import { apiKeyVariableOf, MODEL_API_KEYS, MODEL_SETTINGS } from './models.ts';
 
 // Environment settings from ARCHITECTURE.md §11. Every message below is written here and names
 // what is expected; none of them repeats the value that was given, so secrets never leak.
 
 const PROJECT_DIR = fileURLToPath(new URL('../../', import.meta.url));
 
-const WHOLE_NUMBER = /^\d+$/;
-const MODEL_ID = /^[\w.-]+:\S+$/;
 const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/;
 // Passed to Tirion as a command line value, so it must not look like a flag.
 const TIRION_NAME = /^\w[\w.:/@-]*$/;
 const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-const POSITIVE = z.number().positive('must be greater than 0');
 const SEVERITY = z.enum(FIXABLE_SEVERITIES, {
   error: `must be one of ${FIXABLE_SEVERITIES.join(', ')}`,
 });
 const ISSUE_TYPES_MESSAGE = `must list one or more of ${FIXABLE_ISSUE_TYPES.join(', ')}`;
 const ISSUE_TYPE = z.enum(FIXABLE_ISSUE_TYPES, { error: ISSUE_TYPES_MESSAGE });
 const TRUE_OR_FALSE = z.enum(['true', 'false'], { error: 'must be true or false' });
-
-function text() {
-  return z.string({ error: 'is required' });
-}
-
-function absolutePath() {
-  return text().refine(isAbsolute, 'must be an absolute path');
-}
-
-function positiveWholeNumber() {
-  return text().regex(WHOLE_NUMBER, 'must be a whole number').transform(Number).pipe(POSITIVE);
-}
-
-// Whole digits with at most one decimal point, e.g. 2 or 1.5. Split instead of one regex with a
-// nested optional group, which would risk catastrophic backtracking.
-function isPlainDecimal(value: string): boolean {
-  const parts = value.split('.');
-  return parts.length <= 2 && parts.every((part) => WHOLE_NUMBER.test(part));
-}
-
-function wholeNumberAtLeast(minimum: number) {
-  return text()
-    .regex(WHOLE_NUMBER, 'must be a whole number')
-    .transform(Number)
-    .pipe(z.number().min(minimum, `must be at least ${String(minimum)}`));
-}
-
-function positiveNumber() {
-  return text().refine(isPlainDecimal, 'must be a number').transform(Number).pipe(POSITIVE);
-}
-
-function splitList(value: string): string[] {
-  return value
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
-
-function list() {
-  return text().transform(splitList);
-}
-
-function modelId() {
-  return text().regex(MODEL_ID, 'must be vendor:model');
-}
 
 function tirionName() {
   return text().regex(TIRION_NAME, 'must be a plain name, such as claude_code');
@@ -115,7 +78,16 @@ const SettingsSchema = z.object({
   FIXER_MODEL: modelId(),
   VERIFIER_MODEL: modelId(),
   REPORTER_MODEL: modelId(),
-  OMEGA_STORE_KEY: text(),
+  OPENAI_API_KEY: text().optional(),
+  ANTHROPIC_API_KEY: text().optional(),
+  GEMINI_API_KEY: text().optional(),
+  DEEPSEEK_API_KEY: text().optional(),
+  DASHSCOPE_API_KEY: text().optional(),
+  ZAI_API_KEY: text().optional(),
+  SARVAM_API_KEY: text().optional(),
+  GROQ_API_KEY: text().optional(),
+  MISTRAL_API_KEY: text().optional(),
+  MODEL_PRICES: modelPrices(),
   FIXER_TIRION_PROFILE: tirionName().optional(),
   FIXER_TIRION_MODEL: tirionName().optional(),
 });
@@ -134,7 +106,28 @@ const ConfigSchema = SettingsSchema.superRefine((config, context) => {
       context.addIssue({ code: 'custom', path: [key], message });
     }
   }
+  requireModelKeysAndPrices(config, context);
 });
+
+function requireModelKeysAndPrices(
+  config: z.output<typeof SettingsSchema>,
+  context: z.RefinementCtx,
+): void {
+  const values = new Map<string, unknown>(Object.entries(config));
+  for (const setting of MODEL_SETTINGS) {
+    const model = String(values.get(setting));
+    const key = apiKeyVariableOf(model);
+    // Without a key variable the model itself is refused, which says enough.
+    if (key !== undefined && values.get(key) === undefined) {
+      const message = 'is required, since an agent uses a model of this vendor';
+      context.addIssue({ code: 'custom', path: [key], message });
+    }
+    if (key !== undefined && !config.MODEL_PRICES.some((price) => price.model === model)) {
+      const message = `has no price for the model in ${setting}`;
+      context.addIssue({ code: 'custom', path: ['MODEL_PRICES'], message });
+    }
+  }
+}
 
 /** True when the path is the folder itself or anything under it. */
 function isInside(folder: string, path: string | undefined): boolean {
@@ -167,8 +160,8 @@ export const CONFIG_KEYS: readonly ConfigKey[] = Object.freeze(
 /** Variables whose values must never appear in a log, prompt, report or error. */
 export const SECRET_KEYS: readonly ConfigKey[] = Object.freeze([
   'SONAR_TOKEN',
-  'OMEGA_STORE_KEY',
   'DISCORD_WEBHOOK_URL',
+  ...Object.values(MODEL_API_KEYS),
 ]);
 
 /** Invalid or missing settings. The message names each variable and what it expects, no values. */
@@ -228,5 +221,6 @@ function freezeConfig(parsed: ParsedConfig): Config {
     ALLOWED_RULES: Object.freeze([...parsed.ALLOWED_RULES]),
     ALLOWED_TYPES: Object.freeze([...parsed.ALLOWED_TYPES]),
     EXCLUDED_PATHS: Object.freeze([...parsed.EXCLUDED_PATHS]),
+    MODEL_PRICES: Object.freeze([...parsed.MODEL_PRICES]),
   });
 }

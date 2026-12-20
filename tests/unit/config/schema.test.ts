@@ -16,7 +16,7 @@ const REQUIRED_KEYS = [
   'FIXER_MODEL',
   'VERIFIER_MODEL',
   'REPORTER_MODEL',
-  'OMEGA_STORE_KEY',
+  'MODEL_PRICES',
 ];
 
 describe('loadConfig', () => {
@@ -133,7 +133,11 @@ describe('loadConfig', () => {
   });
 
   it('ignores variables it does not know', () => {
-    expect(loadConfig(validConfigEnv({ PATH: '/usr/bin' }))).not.toHaveProperty('PATH');
+    // OMEGA_STORE_KEY was a setting once, so an old .env may still hold it.
+    const config = loadConfig(validConfigEnv({ PATH: '/usr/bin', OMEGA_STORE_KEY: 'old' }));
+
+    expect(config).not.toHaveProperty('PATH');
+    expect(config).not.toHaveProperty('OMEGA_STORE_KEY');
   });
 
   it('returns a frozen config, lists included', () => {

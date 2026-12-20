@@ -41,7 +41,9 @@ You need Node.js 22.18+, git, Maven with a JDK, the GitHub CLI (`gh auth login`)
 your `PATH`, and a target repository that SonarQube Cloud has analysed.
 
 1. `npm ci`
-2. Copy `.env.example` to `.env` and fill it in. Every setting is explained there.
+2. Copy `.env.example` to `.env` and fill it in. Every setting is explained there. The agents need an API
+   key for each model vendor they use, in `.env` or in your system's environment (which wins), and a price
+   for each model in `MODEL_PRICES`.
 3. Check everything, then look at what the crew would pick:
 
 ```
@@ -52,7 +54,7 @@ npm start -- report
 
 | Command | What it does | Exit code |
 |---|---|---|
-| `doctor` | one line per check: tools, settings, target repository, SonarQube, folders | 1 if a check fails |
+| `doctor` | one line per check: tools, settings, model API keys (present or missing), target repository, SonarQube, folders | 1 if a check fails |
 | `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
 

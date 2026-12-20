@@ -336,8 +336,6 @@ On restart:
    (§7), so a replay finds the work already done and returns it, with no duplicate commit, push or PR.
 3. The run log records `shift.resumed` with the gap, which the morning report shows.
 
-`OMEGA_STORE_KEY` must be set (and kept) so the encrypted store stays readable across restarts.
-
 ## 10. Observability
 
 In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
@@ -383,7 +381,19 @@ Main groups:
 - **Tirion:** `FIXER_TIRION_PROFILE`, `FIXER_TIRION_MODEL` (both optional; empty means the Build model
   saved in Tirion; a profile needs a model)
 - **Omega:** `SCOUT_MODEL`, `FIXER_MODEL`, `VERIFIER_MODEL`, `REPORTER_MODEL` (`vendor:model`),
-  `OMEGA_STORE_KEY`
+  `MODEL_PRICES` (a price for every model in use, such as `openai:gpt-4.1=2/8`: US dollars per million
+  input and output tokens), and one API key per vendor, required only when a model uses that vendor:
+
+  | Vendor | Key | Vendor | Key |
+  |---|---|---|---|
+  | `openai` | `OPENAI_API_KEY` | `zai` (GLM) | `ZAI_API_KEY` |
+  | `anthropic` | `ANTHROPIC_API_KEY` | `sarvam` | `SARVAM_API_KEY` |
+  | `gemini` | `GEMINI_API_KEY` | `groq` | `GROQ_API_KEY` |
+  | `deepseek` | `DEEPSEEK_API_KEY` | `mistral` | `MISTRAL_API_KEY` |
+  | `qwen` | `DASHSCOPE_API_KEY` | | |
+
+A setting may come from `.env` or from the real environment of the process. Node keeps a variable that is
+already set, so the real environment wins over `.env`, and an empty line in `.env` does not blank it.
 
 ## 12. Design patterns used, and why
 
@@ -542,8 +552,8 @@ Defences, in layers:
 ## 18. Models and prompts
 
 - **Provider-neutral.** Each agent's model is a config value (`SCOUT_MODEL`, `FIXER_MODEL`,
-  `VERIFIER_MODEL`, `REPORTER_MODEL`) in Omega's `vendor:model` form. Choosing the provider is a
-  setup decision, not a code change.
+  `VERIFIER_MODEL`, `REPORTER_MODEL`) in the form `vendor:model`, with one of the nine vendors in §11.
+  Choosing the provider is a setup decision, not a code change.
 - **Default:** one capable model for every agent, then measure. Moving an agent to a cheaper
   model is a deliberate decision made from eval results (§19), not a default.
 - **Prompts are versioned files** (`src/agents/prompts/<agent>.md`), reviewed like code. The
@@ -630,6 +640,8 @@ NightShiftError (code, message, cause, context)
   - `SONAR_TOKEN` can see `SONAR_PROJECT_KEY`, asked through `api/components/show`:
     `api/issues/search` answers a project that does not exist with an empty list.
   - The ledger, run-log and Maven folders take new files.
+  - Each API key the four models need is `present` or `missing`, also when other settings are invalid.
+    Its value is never shown, and whether the vendor accepts it is not checked.
 
 ## 21. Failure modes
 

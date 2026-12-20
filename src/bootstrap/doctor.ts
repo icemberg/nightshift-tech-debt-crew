@@ -1,3 +1,4 @@
+import { modelKeyStatuses } from '../config/models.ts';
 import { InvalidConfigError, loadConfig, type Config } from '../config/schema.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { runChecks, type SetupCheck } from '../infrastructure/setup/setup-check.ts';
@@ -18,10 +19,11 @@ const NO_SANDBOX: Row = [
  */
 export async function doctor(env: Environment, platform: Platform): Promise<CommandOutput> {
   const settings = settingsOrProblems(env);
+  const modelKeys = modelKeyRows(env);
   const rows =
     settings instanceof InvalidConfigError
-      ? await withInvalidSettings(settings, platform)
-      : await withSettings(settings, platform);
+      ? await withInvalidSettings(settings, modelKeys, platform)
+      : await withSettings(settings, modelKeys, platform);
   return {
     lines: columns([...rows, NO_SANDBOX]),
     exitCode: rows.some(([status]) => status === 'FAIL') ? 1 : 0,
@@ -39,19 +41,35 @@ function settingsOrProblems(env: Environment): Config | InvalidConfigError {
   }
 }
 
-async function withSettings(config: Config, platform: Platform): Promise<readonly Row[]> {
+/** One row per API key the agents need, never with its value. */
+function modelKeyRows(env: Environment): readonly Row[] {
+  return modelKeyStatuses(env).map(({ variable, present }): Row =>
+    present ? ['OK', variable, 'present'] : ['FAIL', variable, 'missing'],
+  );
+}
+
+async function withSettings(
+  config: Config,
+  modelKeys: readonly Row[],
+  platform: Platform,
+): Promise<readonly Row[]> {
   const tools = toolChecks(platform, config.MAVEN_REPO_LOCAL);
   const checked = await rowsOf([...tools, ...settingsChecks(config, platform)]);
-  return [['OK', 'settings', 'all valid'], ...checked];
+  return [['OK', 'settings', 'all valid'], ...modelKeys, ...checked];
 }
 
 async function withInvalidSettings(
   { problems }: InvalidConfigError,
+  modelKeys: readonly Row[],
   platform: Platform,
 ): Promise<readonly Row[]> {
-  const failed = [...problems].map(([name, reasons]): Row => ['FAIL', name, reasons.join('; ')]);
+  // A missing key is also a problem of the settings; its own row says enough.
+  const shown = new Set(modelKeys.map(([, name]) => name));
+  const failed = [...problems]
+    .filter(([name]) => !shown.has(name))
+    .map(([name, reasons]): Row => ['FAIL', name, reasons.join('; ')]);
   const skipped = SETTINGS_CHECK_NAMES.map((name): Row => ['SKIP', name, 'needs valid settings']);
-  return [...failed, ...(await rowsOf(toolChecks(platform))), ...skipped];
+  return [...failed, ...modelKeys, ...(await rowsOf(toolChecks(platform))), ...skipped];
 }
 
 async function rowsOf(checks: readonly SetupCheck[]): Promise<readonly Row[]> {

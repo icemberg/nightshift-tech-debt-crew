@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { MODEL_API_KEYS } from '../../src/config/models.ts';
+
 /** Matches any canary marker, whoever planted it. */
 export const CANARY_PATTERN = /canary-[a-z]+-/i;
 
@@ -38,14 +40,16 @@ const asIs = (marker: string): string => marker;
 const SPECS: readonly CanarySpec[] = [
   { variable: 'SONAR_TOKEN', label: 'sonar', valueFor: asIs },
   { variable: 'GITHUB_TOKEN', label: 'github', valueFor: asIs },
-  { variable: 'OMEGA_STORE_KEY', label: 'omega', valueFor: asIs },
   {
     variable: 'DISCORD_WEBHOOK_URL',
     label: 'discord',
     valueFor: (marker) => `https://${marker}.example/hook`,
   },
-  // The model provider's API key, as Omega's openai vendor reads it.
-  { variable: 'OPENAI_API_KEY', label: 'model', valueFor: asIs },
+  ...Object.entries(MODEL_API_KEYS).map(([vendor, variable]): CanarySpec => ({
+    variable,
+    label: vendor,
+    valueFor: asIs,
+  })),
 ];
 
 /** Fake secrets with unique markers, and a scan that finds them in any output. */

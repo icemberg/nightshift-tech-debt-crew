@@ -17,7 +17,8 @@ export function validConfigEnv(overrides: Env = {}): Env {
     FIXER_MODEL: 'openai:gpt-4.1',
     VERIFIER_MODEL: 'openai:gpt-4.1',
     REPORTER_MODEL: 'openai:gpt-4.1',
-    OMEGA_STORE_KEY: 'test-store-key',
+    OPENAI_API_KEY: 'test-model-key',
+    MODEL_PRICES: 'openai:gpt-4.1=2/8',
     ...overrides,
   };
 }

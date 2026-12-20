@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SECRET_KEYS } from '../../../src/config/schema.ts';
 import { CANARY_PATTERN, CanarySecrets, type Canary } from '../../support/canary-secrets.ts';
 
 const secrets = CanarySecrets.create();
@@ -17,13 +18,7 @@ const webhook = canaryFor('DISCORD_WEBHOOK_URL');
 
 describe('CanarySecrets', () => {
   it('plants a canary for every secret variable', () => {
-    expect(Object.keys(secrets.env()).sort()).toEqual([
-      'DISCORD_WEBHOOK_URL',
-      'GITHUB_TOKEN',
-      'OMEGA_STORE_KEY',
-      'OPENAI_API_KEY',
-      'SONAR_TOKEN',
-    ]);
+    expect(Object.keys(secrets.env()).sort()).toEqual([...SECRET_KEYS, 'GITHUB_TOKEN'].sort());
     for (const value of Object.values(secrets.env())) {
       expect(value).toMatch(CANARY_PATTERN);
     }

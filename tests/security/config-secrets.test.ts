@@ -27,6 +27,7 @@ describe('config errors', () => {
         SCOUT_MODEL: canaryMarker('model'),
         AUTO_MERGE: canaryMarker('flag'),
         MAX_SEVERITY: canaryMarker('severity'),
+        MODEL_PRICES: `openai:${canaryMarker('price')}=cheap`,
       }),
     );
 
@@ -39,6 +40,7 @@ describe('config errors', () => {
         'AUTO_MERGE',
         'DISCORD_WEBHOOK_URL',
         'SCOUT_MODEL',
+        'MODEL_PRICES',
       ],
     });
     expect(everythingTheErrorShows(error)).not.toMatch(CANARY_PATTERN);

@@ -71,6 +71,39 @@ describe('main.ts', { timeout: 60_000 }, () => {
     expect(code).toBe(1);
   });
 
+  it('takes a key from its real environment, which an empty line in the file does not blank', async () => {
+    const folder = folders.create('env');
+    fakes = installFakeBinaries();
+    const secrets = CanarySecrets.create();
+    const { SONAR_TOKEN, OPENAI_API_KEY = '' } = secrets.env();
+    const settings = validConfigEnv({
+      TARGET_REPO_PATH: join(folder, 'target'),
+      OPENAI_API_KEY: '',
+      SONAR_TOKEN,
+      // Wrong in the file and right in the environment, so it also shows which of the two wins.
+      MAX_SEVERITY: 'BLOCKER',
+      MAX_EFFORT_MINUTES: 'none',
+    });
+    const file = join(folder, '.env');
+    const lines = Object.entries(settings).map(([name, value]) => `${name}=${value ?? ''}`);
+    writeText(file, `${lines.join('\n')}\n`);
+
+    const { stdout, stderr } = await runProcess(
+      process.execPath,
+      [`--env-file=${file}`, MAIN, 'doctor'],
+      {
+        cwd: folder,
+        env: { ...fakes.env, OPENAI_API_KEY, MAX_SEVERITY: 'MAJOR' },
+        timeoutMs: 50_000,
+      },
+    );
+
+    expect(stdout).toMatch(/^OK +OPENAI_API_KEY +present$/m);
+    expect(stdout).toMatch(/^FAIL +MAX_EFFORT_MINUTES /m);
+    expect(stdout).not.toContain('MAX_SEVERITY');
+    expect(secrets.leaksIn(stdout + stderr)).toEqual([]);
+  });
+
   it.skipIf(ON_WINDOWS).each([
     ['SIGINT', 130],
     ['SIGTERM', 143],

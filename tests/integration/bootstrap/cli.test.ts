@@ -59,6 +59,7 @@ describe('the command line', { timeout: 60_000 }, () => {
       expect(result.exitCode).toBe(0);
       expect(namesWith('OK', result)).toEqual([
         'settings',
+        'OPENAI_API_KEY',
         ...TOOLS,
         ...SETTINGS_CHECKS,
         'Maven repository',
@@ -131,8 +132,34 @@ describe('the command line', { timeout: 60_000 }, () => {
         ['FAIL', 'SONAR_TOKEN', 'is required'],
         ['FAIL', 'MAX_SEVERITY', 'must be one of INFO, MINOR, MAJOR, CRITICAL'],
       ]);
-      expect(namesWith('OK', result)).toEqual(TOOLS);
+      expect(namesWith('OK', result)).toEqual(['OPENAI_API_KEY', ...TOOLS]);
       expect(namesWith('SKIP', result)).toEqual(SETTINGS_CHECKS);
+    });
+
+    it.each([
+      ['alone', {}, []],
+      ['next to another wrong setting', { MAX_SEVERITY: 'BLOCKER' }, ['MAX_SEVERITY']],
+    ])('shows each needed model key as present or missing, %s', async (_what, wrong, failed) => {
+      const settings = {
+        ...wrong,
+        SCOUT_MODEL: 'zai:glm-4.6',
+        MODEL_PRICES: 'openai:gpt-4.1=2/8,zai:glm-4.6=1/2',
+      };
+
+      const result = await world.run(['doctor'], settings);
+
+      expect(result.exitCode).toBe(1);
+      expect(namesWith('FAIL', result)).toEqual([...failed, 'ZAI_API_KEY']);
+      expect(rowsOf(result)).toContainEqual(['FAIL', 'ZAI_API_KEY', 'missing']);
+      expect(rowsOf(result)).toContainEqual(['OK', 'OPENAI_API_KEY', 'present']);
+      expect(result.text).not.toContain(world.env.OPENAI_API_KEY);
+    });
+
+    it('fails when a model in use has no price', async () => {
+      const result = await world.run(['doctor'], { MODEL_PRICES: undefined });
+
+      expect(result.exitCode).toBe(1);
+      expect(namesWith('FAIL', result)).toEqual(['MODEL_PRICES']);
     });
   });
 
