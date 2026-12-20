@@ -13,12 +13,10 @@ export default defineConfig({
       suite('integration'),
       suite('security'),
       suite('contract'),
-      // TODO: remove passWithNoTests from this project once it has tests (an empty suite must fail).
-      // Vitest reads passWithNoTests only at the root, so it is the --passWithNoTests flag on the
-      // test:agents script in package.json.
       suite('agents'),
       // TODO: remove passWithNoTests from this project once it has tests (an empty suite must fail).
-      // It is the --passWithNoTests flag on the test:e2e script in package.json.
+      // Vitest reads passWithNoTests only at the root, so it is the --passWithNoTests flag on the
+      // test:e2e script in package.json.
       suite('e2e'),
       // TODO: remove passWithNoTests from this project once it has tests (an empty suite must fail).
       // It is the --passWithNoTests flag on the test:chaos script in package.json.

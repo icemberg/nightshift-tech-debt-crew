@@ -18,7 +18,7 @@
     "test:guardrails": "vitest run --project guardrails",
     "test:integration": "vitest run --project integration",
     "test:contract": "vitest run --project contract",
-    "test:agents": "vitest run --project agents --passWithNoTests",
+    "test:agents": "vitest run --project agents",
     "test:security": "vitest run --project security",
     "test:e2e": "vitest run --project e2e --passWithNoTests",
     "test:chaos": "vitest run --project chaos --passWithNoTests",

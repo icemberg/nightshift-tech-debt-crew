@@ -1,4 +1,4 @@
-import type { SonarIssue } from '../../domain/model/sonar-issue.ts';
+import { issueFacts } from '../../domain/policies/issue-facts.ts';
 import { untrustedBlock } from '../../domain/policies/untrusted-text.ts';
 import type { FixRequest } from '../../domain/ports/code-fixer.ts';
 
@@ -12,10 +12,4 @@ export function fixPrompt(instructions: string, request: FixRequest, maxChars: n
     ...(feedback === undefined ? [] : [untrustedBlock('feedback', feedback, maxChars)]),
   ];
   return `${parts.join('\n\n')}\n`;
-}
-
-/** The message goes last: it is the only long field, so it is the one a cut shortens. */
-function issueFacts(issue: SonarIssue): string {
-  const { rule, type, severity, cleanCodeAttribute, component: file, line, message } = issue;
-  return JSON.stringify({ rule, type, severity, cleanCodeAttribute, file, line, message }, null, 2);
 }

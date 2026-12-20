@@ -233,7 +233,10 @@ result and no duplicate side effects.
 ## 8. Agent layer (Omega)
 
 Agents decide; use cases do. Every tool an agent calls is a thin wrapper around one use case, so
-the guarantees (limits, state machine, idempotency) hold whatever the model decides.
+the guarantees (limits, state machine, idempotency) hold whatever the model decides. The task and the
+attempt come from the run, never from the model. Outside text in a tool's result is in an `untrustedBlock`.
+A tool that fails gives the model only a fixed error code and stops the run's other tools; the real error
+goes to the shift loop.
 
 | Agent | Role | Tools | Hands off to |
 |---|---|---|---|
