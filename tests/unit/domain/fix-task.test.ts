@@ -30,6 +30,14 @@ describe('FixTask.queue', () => {
     expect(task.pullRequestUrl).toBeUndefined();
   });
 
+  it('keeps the brief through every transition', () => {
+    const queued = FixTask.queue(anIssue(), { maxAttempts: 2, now: NOW, brief: 'Try this.' });
+
+    const task = drive(queued, ['start_fix', 'fix_failed', 'retry', 'start_fix']);
+
+    expect(task.brief).toBe('Try this.');
+  });
+
   it('is frozen, with a frozen copy of the issue', () => {
     const issue = anIssue();
     const task = FixTask.queue(issue, { maxAttempts: 2, now: NOW });

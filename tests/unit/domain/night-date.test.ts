@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { nightDate } from '../../../src/domain/policies/night-date.ts';
+import { nightDate, shiftEnd } from '../../../src/domain/policies/night-date.ts';
 
 /** A local time: the night follows the clock on the wall, not UTC. */
 function at(month: number, day: number, hours: number, minutes = 0): Date {
@@ -39,5 +39,20 @@ describe('nightDate', () => {
     ['23:59', at(3, 11, 5, 59), '2026-03-11'],
   ])('also works for a shift that ends at %s (%s)', (shiftEndTime, now, expected) => {
     expect(nightDate(now, shiftEndTime)).toBe(expected);
+  });
+});
+
+describe('shiftEnd', () => {
+  it.each([
+    ['in the evening', at(3, 10, 22), '06:00', at(3, 11, 6)],
+    ['after midnight', at(3, 11, 2), '06:00', at(3, 11, 6)],
+    ['in the first minute of the night', at(3, 10, 12), '06:00', at(3, 11, 6)],
+    ['after the end, until the next night begins', at(3, 11, 9), '06:00', at(3, 11, 6)],
+    ['on the last day of a month', at(3, 31, 23), '06:30', at(4, 1, 6, 30)],
+    ['for a shift that ends in the evening', at(3, 11, 3), '20:00', at(3, 11, 20)],
+    ['for a shift that ends before midnight', at(3, 11, 6), '23:59', at(3, 11, 23, 59)],
+    ['for a shift that ends at midnight', at(3, 11, 7), '00:00', at(3, 12, 0)],
+  ])('is the end of the same night %s', (_when, now, endTime, expected) => {
+    expect(shiftEnd(now, endTime)).toEqual(expected);
   });
 });

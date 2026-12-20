@@ -24,6 +24,8 @@ export interface FixTaskState {
   readonly status: TaskStatus;
   readonly attempts: readonly Attempt[];
   readonly branch: string;
+  /** The Scout's suggestion for the fix: untrusted, and missing when code queued the issue. */
+  readonly brief?: string | undefined;
   readonly pullRequestUrl?: string | undefined;
   readonly pullRequestNumber?: number | undefined;
   /** The latest feedback or reason any event gave, for the report and the next attempt. */
@@ -35,6 +37,7 @@ export interface FixTaskState {
 export interface QueueOptions {
   readonly maxAttempts: number;
   readonly now: Date;
+  readonly brief?: string | undefined;
 }
 
 /**
@@ -46,6 +49,7 @@ export class FixTask implements FixTaskState {
   public readonly status: TaskStatus;
   public readonly attempts: readonly Attempt[];
   public readonly branch: string;
+  public readonly brief: string | undefined;
   public readonly pullRequestUrl: string | undefined;
   public readonly pullRequestNumber: number | undefined;
   public readonly lastFeedback: string | undefined;
@@ -57,6 +61,7 @@ export class FixTask implements FixTaskState {
     this.status = state.status;
     this.attempts = state.attempts;
     this.branch = state.branch;
+    this.brief = state.brief;
     this.pullRequestUrl = state.pullRequestUrl;
     this.pullRequestNumber = state.pullRequestNumber;
     this.lastFeedback = state.lastFeedback;
@@ -137,6 +142,7 @@ export class FixTask implements FixTaskState {
       status: 'QUEUED',
       attempts: Object.freeze([]),
       branch: branchFor(issue.key),
+      brief: options.brief,
       updatedAt: options.now.toISOString(),
       maxAttempts: options.maxAttempts,
     });
@@ -162,6 +168,7 @@ export class FixTask implements FixTaskState {
       status,
       attempts: updatedAttempts(this.attempts, event, now),
       branch: this.branch,
+      brief: this.brief,
       pullRequestUrl: event.type === 'pr_opened' ? event.pullRequestUrl : this.pullRequestUrl,
       pullRequestNumber:
         event.type === 'pr_opened' ? event.pullRequestNumber : this.pullRequestNumber,

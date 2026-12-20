@@ -122,6 +122,7 @@ export const VERIFY_DEFAULTS: VerifyFixOptions = {
   defaultBranch: 'main',
   gateTimeoutMinutes: 10,
   autoMerge: false,
+  dryRun: false,
   maxUntrustedTextChars: 200,
 };
 

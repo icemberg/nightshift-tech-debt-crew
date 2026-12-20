@@ -180,6 +180,7 @@ export function verifyOptions(config: Config): VerifyFixOptions {
     defaultBranch: config.TARGET_DEFAULT_BRANCH,
     gateTimeoutMinutes: config.GATE_TIMEOUT_MINUTES,
     autoMerge: config.AUTO_MERGE,
+    dryRun: false,
     maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
   };
 }

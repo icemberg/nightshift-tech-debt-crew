@@ -10,6 +10,7 @@ import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import type { QualityGate } from '../../../src/domain/ports/quality-gate.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
+import { taskIn } from '../../support/domain.ts';
 import { FakePullRequestHost } from '../../support/fakes/fake-pull-request-host.ts';
 import {
   VERIFY_DEFAULTS,
@@ -75,6 +76,51 @@ describe('VerifyFix', () => {
       'verify.gate',
       'task.ready',
     ]);
+  });
+
+  describe('in a dry run', () => {
+    it('stops after the tests: no push, no pull request, and the task stays FIXED', async () => {
+      const world = aWorld();
+      const sha = await fixedTask(world);
+      world.gate.analyse(1, analysis(sha));
+
+      const result = await verifyFix(world, { dryRun: true, autoMerge: true }).execute({
+        key: 'AX-1',
+      });
+
+      expect(result).toMatchObject({ status: 'FIXED', pullRequestUrl: undefined });
+      expect(world.workspace.pushes()).toEqual([]);
+      expect(world.pullRequests.pullRequests()).toEqual([]);
+      expect(world.gate.queries()).toEqual([]);
+      expect(world.runLog.names().slice(2)).toEqual([
+        'verify.tests_passed',
+        'verify.not_published',
+      ]);
+    });
+
+    it('still makes the task RETRYABLE when the tests fail', async () => {
+      const world = aWorld();
+      await fixedTask(world);
+      world.testRunner.willReport({ status: 'FAILED', output: 'AppTest failed' });
+
+      const result = await verifyFix(world, { dryRun: true }).execute({ key: 'AX-1' });
+
+      expect(result.status).toBe('RETRYABLE');
+    });
+
+    it.each(['AWAITING_GATE', 'READY'] as const)(
+      'asks and merges nothing for a %s task',
+      async (status) => {
+        const world = aWorld();
+        await world.ledger.save(taskIn(status));
+
+        const options = { dryRun: true, autoMerge: true };
+        const result = await verifyFix(world, options).execute({ key: 'AX-1' });
+
+        expect(result.status).toBe(status);
+        expect(world.gate.queries()).toEqual([]);
+      },
+    );
   });
 
   it('makes the task RETRYABLE with the truncated test output, and pushes nothing', async () => {

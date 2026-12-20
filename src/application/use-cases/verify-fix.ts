@@ -43,6 +43,8 @@ export interface VerifyFixOptions {
   readonly defaultBranch: string;
   readonly gateTimeoutMinutes: number;
   readonly autoMerge: boolean;
+  /** Stop after the tests: no push, no pull request and no merge. The task stays FIXED. */
+  readonly dryRun: boolean;
   readonly maxUntrustedTextChars: number;
 }
 
@@ -56,8 +58,9 @@ export interface VerifyFixResult {
 /**
  * Verifies a committed fix (ARCHITECTURE.md §7): runs the tests, pushes the recorded commit, opens
  * (or reuses) its pull request, and waits for the quality gate of that exact commit until
- * GATE_TIMEOUT_MINUTES. Merges only when mayMerge allows it. Idempotent: every step checks what the
- * ledger already records, and the push and the pull request are no-ops when already done.
+ * GATE_TIMEOUT_MINUTES. Merges only when mayMerge allows it. A dry run stops after the tests. Idempotent:
+ * every step checks what the ledger already records, and the push and the pull request are no-ops when
+ * already done.
  */
 export class VerifyFix {
   readonly #ports: VerifyFixPorts;
@@ -73,10 +76,10 @@ export class VerifyFix {
     if (task.status === 'FIXED') {
       task = await this.#testAndOpen(task);
     }
-    if (task.status === 'AWAITING_GATE') {
+    if (task.status === 'AWAITING_GATE' && !this.#options.dryRun) {
       task = await this.#awaitGate(task);
     }
-    if (task.status === 'READY') {
+    if (task.status === 'READY' && !this.#options.dryRun) {
       task = await this.#mergeIfAllowed(task);
     }
     const { key, status, pullRequestUrl, lastFeedback } = task;
@@ -93,6 +96,15 @@ export class VerifyFix {
       return this.#testsFailed(task, tests);
     }
     await this.#log(task, 'verify.tests_passed', {});
+    if (this.#options.dryRun) {
+      await this.#log(task, 'verify.not_published', { sha: task.commitSha });
+      return task;
+    }
+    return this.#publish(task);
+  }
+
+  async #publish(task: FixTask): Promise<FixTask> {
+    const { workspace } = this.#ports;
     const published = await this.#retry('workspace.publish', task, () => workspace.publish(task));
     assertCommit(task, published.sha);
     const draft = this.#draft(task);

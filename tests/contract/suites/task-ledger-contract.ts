@@ -6,7 +6,7 @@ import { NOW, anIssue, eventOf } from '../../support/domain.ts';
 import { subjectPerTest, type ContractSubject } from './contract.ts';
 
 function queued(key: string): FixTask {
-  return FixTask.queue(anIssue({ key }), { maxAttempts: 2, now: NOW });
+  return FixTask.queue(anIssue({ key }), { maxAttempts: 2, now: NOW, brief: 'Try this.' });
 }
 
 export function taskLedgerContract(

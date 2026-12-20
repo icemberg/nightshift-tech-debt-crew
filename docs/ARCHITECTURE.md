@@ -223,8 +223,10 @@ result and no duplicate side effects.
 |---|---|---|
 | `ListCandidates` | fetch issues and apply the safe-issue spec, the nightly cap and the budget; leave out what an earlier night published (§9) | read only: it gets no way to write to the ledger, the log, the remote or GitHub |
 | `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger, and issues with a branch or an open PR on GitHub |
+| `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check the cap and the budget again | skip keys already in the ledger |
+| `EscalateTask` | hand a task to a human with a reason | a task the crew is done with keeps its status |
 | `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
-| `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
+| `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
 | `PublishReport` | render and send the report | report id = shift date; skip if already sent |
 
@@ -344,10 +346,10 @@ On restart:
 In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 
 - `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
-  `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `fix.started`,
+  `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `task.queued`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
-  `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
+  `verify.merge_failed`, `task.ready`, `verify.not_published`, `task.needs_human`, `task.escalated`, `retry.scheduled`, `spend.recorded`
   (`data: { id, usd, coveredUsd }`, each id counted once; `usd` minus `coveredUsd` counts towards
   `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.

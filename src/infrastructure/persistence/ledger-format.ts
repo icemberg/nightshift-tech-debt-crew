@@ -37,6 +37,7 @@ const taskSchema = z.strictObject({
   status: z.enum(TASK_STATUSES),
   attempts: z.array(attemptSchema),
   branch: z.string().min(1),
+  brief: z.string().optional(),
   pullRequestUrl: z.string().min(1).optional(),
   pullRequestNumber: z.int().positive().optional(),
   lastFeedback: z.string().optional(),

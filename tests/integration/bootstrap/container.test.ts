@@ -82,6 +82,7 @@ describe('the options of the use cases', () => {
       defaultBranch: 'trunk',
       gateTimeoutMinutes: 12,
       autoMerge: true,
+      dryRun: false,
       maxUntrustedTextChars: 500,
     });
   });
