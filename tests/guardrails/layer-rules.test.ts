@@ -1,6 +1,6 @@
 import { ESLint, type Linter } from 'eslint';
 import { parser } from 'typescript-eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { layerRules } from '../../eslint/layer-rules.js';
 
@@ -88,6 +88,12 @@ describe('layer rules', () => {
 describe('the project ESLint config', () => {
   const LAYERS = ['domain', 'application', 'infrastructure', 'agents', 'config'];
   const projectLinter = new ESLint();
+
+  // ESLint reads the config, with the whole type-checked rule set, at the first call. On a busy machine
+  // that alone takes longer than a test may, so it happens here, once, with a limit of its own.
+  beforeAll(async () => {
+    await projectLinter.calculateConfigForFile('src/domain/example.ts');
+  }, 60_000);
 
   function restrictedImports(config: Linter.Config | undefined): unknown {
     const setting: unknown = config?.rules?.['no-restricted-imports'];
