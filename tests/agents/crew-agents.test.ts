@@ -31,7 +31,7 @@ describe('the agents on a scripted model', () => {
     world: World = aWorld(),
     maxRunUsd?: number,
   ): Promise<AgentWorld> {
-    crew = await startAgentWorld(turns, world, maxRunUsd);
+    crew = await startAgentWorld(turns, world, maxRunUsd === undefined ? {} : { maxRunUsd });
     await crew.tools.board.refresh();
     return crew;
   }
@@ -206,7 +206,11 @@ describe('the agents on a scripted model', () => {
       );
       world.ledger.all = () => Promise.reject(failure);
 
-      expect(await run(target, 'scout', SCOUT_INPUT)).toEqual({ kind: 'failed', error: failure });
+      expect(await run(target, 'scout', SCOUT_INPUT)).toEqual({
+        kind: 'failed',
+        source: 'tool',
+        error: failure,
+      });
     });
 
     it('is an infrastructure failure when the provider fails, and counts the call', async () => {

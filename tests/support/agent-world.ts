@@ -51,10 +51,10 @@ export interface AgentWorld {
 export async function startAgentWorld(
   turns: readonly ScriptedTurn[],
   world: World = aWorld(),
-  maxRunUsd = 2,
+  { maxRunUsd = 2, dryRun = false }: { maxRunUsd?: number; dryRun?: boolean } = {},
 ): Promise<AgentWorld> {
   const server = await ScriptedModelServer.start(turns);
-  const tools = crewTools(world);
+  const tools = crewTools(world, { dryRun });
   const trace = new InMemoryTraceSink();
   const agents = new CrewAgents({
     agents: new Map(AGENT_NAMES.map((name) => [name, { prompt: loadPrompt(name), model: MODEL }])),

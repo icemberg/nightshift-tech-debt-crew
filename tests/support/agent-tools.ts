@@ -39,7 +39,7 @@ export interface CrewTools {
 }
 
 /** Every tool of the crew on the fakes of a world. */
-export function crewTools(world: World): CrewTools {
+export function crewTools(world: World, { dryRun = false } = {}): CrewTools {
   const errors = new ToolErrors();
   const board = new CandidateBoard(() => listCandidates(world).execute());
   const options = { ...SCOUT_DEFAULTS, maxUntrustedTextChars: TOOL_TEXT_CHARS };
@@ -47,7 +47,7 @@ export function crewTools(world: World): CrewTools {
     listCandidatesTool(board, errors, TOOL_TEXT_CHARS),
     queueTaskTool(new QueueTask(world, options), board, errors),
     fixIssueTool(fixIssue(world), errors, TOOL_TEXT_CHARS),
-    verifyFixTool(verifyFix(world), errors, TOOL_TEXT_CHARS),
+    verifyFixTool(verifyFix(world, { dryRun }), errors, TOOL_TEXT_CHARS),
     markNeedsHumanTool(new EscalateTask(world, options), errors),
     nightSummaryTool(buildNightSummary(world), errors, TOOL_TEXT_CHARS),
     publishReportTool(publishReport(world), errors, TOOL_NIGHT),

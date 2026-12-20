@@ -245,8 +245,16 @@ goes to the shift loop.
 | **Verifier** | Runs tests and the gate, reads failures, decides retry or escalate | `verify_fix`, `mark_needs_human` | Fixer (retry, with feedback) |
 | **Reporter** | Writes the morning report in plain language, honest about failures | `night_summary`, `publish_report` | — |
 
-**Per-issue flow:** one Omega durable run per task: Fixer → Verifier, with at most one handoff
-back to Fixer (`maxHandoffs`).
+**Per-issue flow** (`agents/issue-runs.ts`): one Omega durable run per step, Fixer → Verifier, with at most
+one handoff back to the Fixer. A durable run executes one agent and ends at a handoff without starting the
+next one, so code links the runs:
+- After each run, the task's status in the ledger decides the next step, not the agent's words. An agent
+  that ends without doing its step (a refusal, an empty answer, only talk, endless tool calls) sends the
+  task to a human.
+- The Verifier is offered Omega's handoff tool only while a handoff is left and the shift still takes new
+  work. Every attempt after the first came from a handoff, so the attempts in the ledger count them.
+- Once `MAX_RUN_USD` is spent, code verifies a paid fix without a model, and starts no other attempt.
+- The store holds at most one active run. After a crash the interrupted run is resumed first.
 
 **Shift loop (`agents/shift.ts`):**
 1. Start (or resume) the durable worker.
@@ -312,7 +320,7 @@ Two stores, each with one job:
 
 | Store | Holds | Technology |
 |---|---|---|
-| Omega durable run store | where each agent run is (model turns, tool results) | Omega `SqliteDurableRunStore`, file under `.omega/` |
+| Omega durable run store | where each Fixer and Verifier run is (model turns, tool results) | Omega `SqliteDurableRunStore`: `STATE_DIR/<night>/runs.sqlite`, not encrypted; it holds issue texts, briefs and model replies, and no secret |
 | `TaskLedger` | domain truth: each task's status, attempts, branch, PR | `FileTaskLedger`: JSON written via temp file + atomic rename |
 
 **One ledger and one run log per night:** `STATE_DIR/<night>/ledger.json` and
@@ -338,10 +346,12 @@ file stops the shift with `LEDGER_CORRUPT` and is never overwritten, since start
 redo finished work.
 
 On restart:
-1. The worker reclaims runs whose heartbeat is stale (`recoverStaleAfterMs`) and resumes them from
-   the last saved tool turn.
+1. The worker reclaims a run that has been silent for 60 s (`recoverStaleAfterMs`) and resumes it from
+   the last saved tool turn. A working run reports more often, so a second shift waits instead of taking it.
 2. Omega may replay the in-flight step (at-least-once delivery). Every use case is idempotent
    (§7), so a replay finds the work already done and returns it, with no duplicate commit, push or PR.
+   That is why Omega's own tool journal is off: with it, a run killed inside a tool cannot resume
+   ("external effect is indeterminate").
 3. The run log records `shift.resumed` with the gap, which the morning report shows.
 
 ## 10. Observability

@@ -6,7 +6,8 @@ import type { ToolErrors } from './tools/tool-errors.ts';
 export type AgentEnding<T> =
   | { readonly kind: 'finished'; readonly value: T }
   | { readonly kind: 'budget_reached' }
-  | { readonly kind: 'failed'; readonly error: unknown };
+  /** `tool`: a use case failed, so its step is in doubt. `agent`: the model or the agent itself did. */
+  | { readonly kind: 'failed'; readonly source: 'tool' | 'agent'; readonly error: unknown };
 
 /**
  * Runs one agent under the budget and says how it ended, with the real error: a failed use case first, then
@@ -30,7 +31,7 @@ export class AgentRunner {
     const { result, budgetReached, modelFailed } = await this.#budget.run(work, taskKey);
     const toolError = this.#toolErrors.take();
     if (toolError !== undefined) {
-      return { kind: 'failed', error: toolError };
+      return { kind: 'failed', source: 'tool', error: toolError };
     }
     if (result.status === 'fulfilled') {
       return { kind: 'finished', value: result.value };
@@ -42,6 +43,6 @@ export class AgentRunner {
     const error = modelFailed
       ? new PermanentError('MODEL_FAILED', `The model of the ${agent} failed`, { cause })
       : new AgentGaveUpError(agent, cause);
-    return { kind: 'failed', error };
+    return { kind: 'failed', source: 'agent', error };
   }
 }

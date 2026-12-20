@@ -17,6 +17,9 @@ import type { Workspace } from '../../domain/ports/workspace.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
+/** Logged by a dry run once the tests have passed, with the commit it would have pushed. */
+export const NOT_PUBLISHED_EVENT = 'verify.not_published';
+
 /** How often the gate is asked while it is PENDING. */
 export const GATE_POLL_INTERVAL_MS = 30_000;
 
@@ -97,7 +100,7 @@ export class VerifyFix {
     }
     await this.#log(task, 'verify.tests_passed', {});
     if (this.#options.dryRun) {
-      await this.#log(task, 'verify.not_published', { sha: task.commitSha });
+      await this.#log(task, NOT_PUBLISHED_EVENT, { sha: task.commitSha });
       return task;
     }
     return this.#publish(task);
