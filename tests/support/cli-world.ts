@@ -5,7 +5,7 @@ import { createCrew, type Crew, type Platform } from '../../src/bootstrap/contai
 import { loadConfig } from '../../src/config/schema.ts';
 import { nightDate } from '../../src/domain/policies/night-date.ts';
 import { installFakeBinaries, type FakeBinaries } from './bin/fake-binaries.ts';
-import { readGitHub } from './bin/fake-github.ts';
+import { readGitHub, writeGitHub } from './bin/fake-github.ts';
 import { validConfigEnv, type Env } from './config-env.ts';
 import { NOW } from './domain.ts';
 import { readText } from './harness-fs.ts';
@@ -77,14 +77,15 @@ export class CliWorld {
     return new CliWorld({ repo, fakes, sonar, model: server }, settings);
   }
 
-  /** The commit on origin of each pull request fake gh knows, by number. */
-  public pullRequestHeads(): Readonly<Record<string, string>> {
+  /** The commit on origin of each pull request, by number. Fake gh learns the pushed commits too. */
+  private pullRequestHeads(): Readonly<Record<string, string>> {
     const { pullRequests } = readGitHub(this.fakes.dir);
+    const headOf = (branch: string): string =>
+      readText(join(this.repo.originDir, 'refs', 'heads', ...branch.split('/'))).trim();
+    const heads = Object.fromEntries(pullRequests.map(({ branch }) => [branch, headOf(branch)]));
+    writeGitHub(this.fakes.dir, { heads, pullRequests });
     return Object.fromEntries(
-      pullRequests.map(({ number, branch }) => [
-        String(number),
-        readText(join(this.repo.originDir, 'refs', 'heads', ...branch.split('/'))).trim(),
-      ]),
+      pullRequests.map(({ number, branch }) => [String(number), headOf(branch)]),
     );
   }
 

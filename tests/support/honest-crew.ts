@@ -16,6 +16,8 @@ export interface AgentRequest {
   /** The text of each tool result so far. */
   readonly results: readonly string[];
   readonly tools: readonly string[];
+  /** Everything the request holds, the model's own earlier words included. */
+  readonly text: string;
 }
 
 export function readRequest(body: unknown): AgentRequest {
@@ -26,6 +28,7 @@ export function readRequest(body: unknown): AgentRequest {
     agent: /^# (\w+)/.exec(textOf(messages[0]?.content))?.[1] ?? '',
     results: messages.filter(({ role }) => role === 'tool').map(({ content }) => textOf(content)),
     tools: tools.map((tool) => tool.function.name),
+    text: messages.map(({ content }) => textOf(content)).join('\n'),
   };
 }
 
