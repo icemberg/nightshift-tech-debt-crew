@@ -61,7 +61,8 @@ describe('TirionCliCodeFixer with fake tirion', { timeout: 60_000 }, () => {
       ...['--prompt', prompt, '--prompt-permission-mode', 'fail-on-ask'],
       ...['--format', 'result-json', '--timeout', '900', '--max-model-requests', '50'],
       ...['--build-base-model', 'some-model'],
-      ...['--deny-tool', 'mcp_*', '--deny-tool', 'web*'],
+      ...['--deny-tool', 'shell', '--deny-tool', 'monitor', '--deny-tool', 'cargo_*'],
+      ...['--deny-tool', 'session_create', '--deny-tool', 'mcp_*', '--deny-tool', 'web*'],
       ...['--deny-tool', 'browser_*', '--deny-tool', 'computer_*'],
       ...['--no-subagents', '--no-memory-auto-save'],
     ]);
@@ -86,6 +87,12 @@ describe('TirionCliCodeFixer with fake tirion', { timeout: 60_000 }, () => {
         '<feedback>\nAppTest failed: expected &lt;1>\n</feedback>\n',
       ].join('\n\n'),
     );
+  });
+
+  it('tells Tirion to run nothing, because the crew tests the change afterwards', () => {
+    expect(INSTRUCTIONS).toContain('Prompt version: 3\n');
+    expect(INSTRUCTIONS).toContain('Do not run builds, tests or any other command');
+    expect(INSTRUCTIONS).toMatch(/crew compiles and tests your change\s+afterwards/);
   });
 
   it.each([0, 75])('removes the prompt file after exit %i', async (exitCode) => {
@@ -155,19 +162,6 @@ describe('TirionCliCodeFixer', () => {
             outcome: { status: 'incomplete', reason: 'step_limit' },
             exit_classification: 'incomplete',
             final_text: 'Still working.',
-          }),
-        },
-      ],
-      [
-        'a refused permission',
-        { status: 'FAILED', summary: 'permission_fail: shell needs approval' },
-        {
-          exitCode: 1,
-          stdout: tirionResult({
-            outcome: { status: 'failed' },
-            exit_classification: 'permission_fail',
-            final_text: undefined,
-            error: 'shell needs approval',
           }),
         },
       ],

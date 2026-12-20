@@ -1,0 +1,58 @@
+{
+  "app_version": "recorded",
+  "metadata": { "schema_version": 1, "session_id": "sess_1", "status": "cancelled" },
+  "events": [
+    {
+      "ts_unix_ms": 1797778058929,
+      "kind": "approval_decided",
+      "turn_id": "turn-1",
+      "summary": "policy allow",
+      "payload": {
+        "decision": "allow",
+        "decision_source": "policy",
+        "capability": "edit",
+        "reason": "Editing files is allowed by default"
+      }
+    },
+    {
+      "ts_unix_ms": 1797778064200,
+      "kind": "tool_result",
+      "turn_id": "turn-1",
+      "payload": {
+        "output": { "type": "function_call_output", "call_id": "call_1", "output": "exit=1" },
+        "tool_result": { "call_id": "call_1", "tool_name": "shell", "status": "Success" }
+      }
+    },
+    {
+      "ts_unix_ms": 1797778070512,
+      "kind": "permission_card_raised",
+      "turn_id": "turn-1",
+      "summary": "no_reviewer",
+      "payload": { "card": 1, "call_id": "call_2", "tool": "shell", "cause": "no_reviewer" }
+    },
+    {
+      "ts_unix_ms": 1797778070513,
+      "kind": "approval_requested",
+      "turn_id": "turn-1",
+      "summary": "shell",
+      "payload": {
+        "tool": "shell",
+        "call_id": "call_2",
+        "permission": {
+          "call_id": "call_2",
+          "tool_name": "shell",
+          "capability": "Shell",
+          "target": "mvn -q test",
+          "risk": "High"
+        }
+      }
+    },
+    {
+      "ts_unix_ms": 1797778070787,
+      "kind": "permission_effect_committed",
+      "turn_id": "turn-1",
+      "summary": "permission.unsandboxed_rerun.deny.once",
+      "payload": { "decision": "deny", "scope": "once", "receipt_id": 1 }
+    }
+  ]
+}

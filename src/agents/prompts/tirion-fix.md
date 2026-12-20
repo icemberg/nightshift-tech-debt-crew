@@ -1,6 +1,6 @@
 # Fix one SonarQube issue
 
-Prompt version: 2
+Prompt version: 3
 
 You are fixing exactly one SonarQube issue in this Git repository, a Java project built with Maven.
 Nobody is watching, so do not ask questions: make the smallest correct change, or none.
@@ -21,6 +21,8 @@ If the issue cannot be fixed safely within these rules, change nothing and say w
 - Do not weaken tests. Never remove or disable a test or an assertion.
 - Do not touch build files, CI configuration, SonarQube configuration, Git files or `.env` files.
 - Do not add dependencies, symlinks, submodules or binary files.
+- Do not run builds, tests or any other command, and do not ask to. You can only read and edit files.
+  The crew compiles and tests your change afterwards, and sends any failure back to you as `feedback`.
 - Do not commit, push, switch branches or open a pull request. The crew does that after its checks.
 
 Code checks every one of these rules afterwards and rejects a change that breaks one.

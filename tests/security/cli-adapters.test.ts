@@ -15,7 +15,14 @@ import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { fileExists, readText } from '../support/harness-fs.ts';
 import { loadInjectionCorpus, renderPayload } from '../support/injections.ts';
-import { INSTRUCTIONS, tirionFixer, tirionResult } from '../support/tirion.ts';
+import {
+  ExportingRunner,
+  INSTRUCTIONS,
+  exportAsking,
+  permissionFailure,
+  tirionFixer,
+  tirionResult,
+} from '../support/tirion.ts';
 
 const MAX = 4_000;
 const TASK = taskIn('FIXING');
@@ -146,5 +153,30 @@ describe('the prompt for Tirion', () => {
     const harmless = await promptFor('Remove the variable.');
 
     expect(normalised(hostile.request)).toEqual(normalised(harmless.request));
+  });
+});
+
+describe('a permission failure of Tirion', () => {
+  const fixer = (runner: CommandRunner) =>
+    tirionFixer(runner, new InMemoryRunLog(new FixedClock()));
+
+  it.each(CORPUS)('keeps a tool named %s out of the feedback', async (_id, payload) => {
+    const runner = new ExportingRunner(exportAsking('shell', payload), permissionFailure(), {});
+
+    const outcome = await fixer(runner).fix({ task: TASK, brief: 'Fix.' });
+
+    expect(outcome).toEqual({
+      status: 'FAILED',
+      summary: 'tirion asked for permission: unknown tool (session sess_1)',
+    });
+  });
+
+  it.each(CORPUS)('never uses a session id such as %s as an argument', async (_id, payload) => {
+    const runner = new ExportingRunner('', permissionFailure({ session_id: payload }));
+
+    const outcome = await fixer(runner).fix({ task: TASK, brief: 'Fix.' });
+
+    expect(outcome.summary).toBe('tirion asked for permission: unknown tool (no session id)');
+    expect(runner.requests).toHaveLength(1);
   });
 });

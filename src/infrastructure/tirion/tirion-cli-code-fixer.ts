@@ -7,6 +7,7 @@ import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 import { withTempFile } from '../process/temp-file.ts';
 import { fixPrompt } from './fix-prompt.ts';
+import { permissionFailure } from './permission-request.ts';
 import {
   costOf,
   mayHaveSpent,
@@ -21,9 +22,14 @@ export const SPEND_UNKNOWN_EVENT = 'spend.unknown';
 /** How much longer we wait than Tirion's own timeout, so it can finish and report its cost. */
 const EXTRA_WAIT_SECONDS = 60;
 
-// What a fix does not need. Without them, text in the code cannot send Tirion to the network. A call to
-// one would also ask for approval, and with fail-on-ask that ends the whole run.
-const DENIED_TOOLS = ['mcp_*', 'web*', 'browser_*', 'computer_*'];
+// What a fix does not need. A call to one of these can also ask for approval, and with fail-on-ask that
+// ends the whole run.
+const DENIED_TOOLS = [
+  // Everything that can run a command, or open a session that can: the crew builds and tests itself.
+  ...['shell', 'monitor', 'cargo_*', 'session_create'],
+  // Without these, text in the code cannot send Tirion to the network.
+  ...['mcp_*', 'web*', 'browser_*', 'computer_*'],
+];
 
 export interface TirionCliCodeFixerOptions {
   readonly repoPath: string;
@@ -50,7 +56,7 @@ export class TirionCliCodeFixer implements CodeFixer {
   }
 
   public fix(request: FixRequest): Promise<FixOutcome> {
-    const { instructions, maxUntrustedTextChars } = this.#options;
+    const { instructions, maxUntrustedTextChars, repoPath } = this.#options;
     const prompt = fixPrompt(instructions, request, maxUntrustedTextChars);
     return withTempFile('prompt.md', prompt, async (path) => {
       const run = await this.#run(path);
@@ -58,7 +64,10 @@ export class TirionCliCodeFixer implements CodeFixer {
       // Before the outcome, which may be an error: the money is spent either way.
       await this.#recordSpend(request.task, run, parse);
       refuseInterrupted('tirion', run);
-      return outcomeOf(run, parse);
+      const outcome = outcomeOf(run, parse);
+      return outcome.status === 'PERMISSION_REFUSED'
+        ? permissionFailure(this.#runner, { repoPath, sessionId: outcome.sessionId })
+        : outcome;
     });
   }
 

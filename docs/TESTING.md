@@ -75,7 +75,7 @@ Built once, shared by every suite:
 | `CliWorld` | the real container and commands on a `TempGitRepo`, the fake binaries and `StubSonarServer` |
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
 | `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens, names and keys stripped; the failed gate is edited by hand until a real one exists) |
-| `fixtures/tirion/*.json` | result-json of two real Tirion runs, ids replaced; the refusal and the timeout are edited by hand until real ones exist |
+| `fixtures/tirion/*.json` | result-json of two real Tirion runs, ids replaced; the refusal and the timeout are edited by hand until real ones exist. `session-export.json` is a shortened export of a real session that ended on a refused permission |
 | `fixtures/injections/*` | the prompt-injection corpus (§5.8) |
 | `CanarySecrets` | sets fake secrets with unique markers and scans every output for them |
 
@@ -146,7 +146,8 @@ For each adapter, with fake executables or the stub server:
   runs against both the fake and the real adapter. If the fake drifts from reality, this fails.
 - **API schema contracts:** recorded SonarQube responses must parse with our zod schemas.
   Re-record when SonarQube changes its API.
-- **Tirion contract:** the `result-json` shape from a recorded real run must parse.
+- **Tirion contract:** the `result-json` shape from a recorded real run must parse, and a recorded session
+  export must name the tool that asked for a permission.
 
 ### 5.6 Agent tests (scripted model)
 - Scout calls `queue_task` only with candidates it was given; invalid tool input is rejected and

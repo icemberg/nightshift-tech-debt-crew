@@ -292,6 +292,7 @@ tirion --cd <targetRepo> --mode build --access workspace
        --format result-json --timeout <TIRION_TIMEOUT_SECONDS>
        --max-model-requests <TIRION_MAX_MODEL_REQUESTS>
        [--build-base-model <FIXER_TIRION_MODEL>]
+       --deny-tool shell --deny-tool monitor --deny-tool cargo_* --deny-tool session_create
        --deny-tool mcp_* --deny-tool web* --deny-tool browser_* --deny-tool computer_*
        --no-subagents --no-memory-auto-save
 ```
@@ -299,6 +300,11 @@ tirion --cd <targetRepo> --mode build --access workspace
 `FIXER_TIRION_PROFILE` goes in the variable `TIRION_BUILD_PROVIDER_PROFILE`, because the flag for it
 refuses a built-in profile that has no saved record. `ProcessRunner` waits 60 s longer than
 `--timeout`, so Tirion can finish and report its cost.
+
+**No commands.** The fixing model can read and edit files, but never run a command: its tool `shell` is
+denied, and so are the other tools that can start one. The crew compiles and tests the change itself
+(`VerifyFix`) and sends a failure back as feedback. Maven's local repository is also outside Tirion's
+workspace, so a build in there would ask for a permission that nobody can give at night.
 
 **Prompt.** The fixed instructions (`src/agents/prompts/tirion-fix.md`) come first. The issue, the
 brief and any feedback follow, each in its own labelled block (§17). The file is removed after the run.
@@ -309,12 +315,17 @@ brief and any feedback follow, each in its own labelled block (§17). The file i
 |---|---|
 | exit 0 | `COMPLETED` |
 | `stop_reason: refusal`, or exit 0 with an empty answer | `REFUSED` (goes to a human, no retry) |
-| exit 1 after the run started | `FAILED`, with the reason |
+| a refused permission: `permission_fail`, `fail_on_ask` or `permissions.denied` above 0, also with exit 0 | `FAILED`: `tirion asked for permission: <tool>` |
+| exit 1 after the run started, for another reason | `FAILED`, with the reason |
 | exit 1 before it started, exit 2 or 3 | `PermanentError` `TIRION_NOT_STARTED` |
 | exit 75 | `TransientError` (retry safe) |
 | exit 130 or 143, or our own timeout | `TIMED_OUT` |
 | the crew is stopping (§20) | `PermanentError` `INTERRUPTED` |
 | exit 0 or 1 with an unreadable result | `PermanentError` `INVALID_RESPONSE` |
+
+The result never names the tool that asked for a permission, so only then the adapter reads it from
+`tirion sessions export <session id>` (60 s at most, no model call, a temp file removed afterwards). When
+that fails, the feedback says `unknown tool (session <id>)`.
 
 **Spend.** Every run logs `spend.recorded` before its outcome is returned, with the id
 `<issue key>/<attempt>/<session id>`, so two paid runs of one attempt both count. `usd` is Tirion's full
@@ -482,7 +493,8 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 
 ## 14. Security
 
-- Tirion runs with Workspace access and `fail-on-ask`, without MCP, web, browser and computer tools.
+- Tirion runs with Workspace access and `fail-on-ask`, without the tools that run commands and without
+  MCP, web, browser and computer tools.
 - Child processes get an explicit argument array and an allow-listed environment (`ProcessRunner`):
   - **Program lookup:** only in the absolute folders of `PATH`, never in the working folder, so a
     `gh.exe` planted in the target repository cannot run.
@@ -594,7 +606,7 @@ Defences, in layers:
 | Stage | Guardrail |
 |---|---|
 | Before | `IssueSpecification`, `MAX_TASKS_PER_NIGHT`, budget check |
-| During | Tirion: Workspace access, `fail-on-ask`, `--timeout`, `--max-model-requests`, Vortex checks |
+| During | Tirion: Workspace access, no command tools, `fail-on-ask`, `--timeout`, `--max-model-requests`, Vortex checks |
 | After | `FixLimits` and `NoGamingPolicy` on the real diff, tests, SonarQube PR gate, retry cap |
 | Always | default branch protected in code, no auto-merge unless `AUTO_MERGE=true` |
 

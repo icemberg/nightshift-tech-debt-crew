@@ -25,6 +25,8 @@ export const tirionResultSchema = z.object({
   stop_reason: z.string().nullish(),
   final_text: z.string().nullish(),
   error: z.string().nullish(),
+  /** How many requests were refused. The tools that asked are not named here. */
+  permissions: z.object({ denied: z.int().nonnegative().default(0) }).nullish(),
   usage: z.object({
     /** The whole run. Missing when Tirion could not settle every charge in time. */
     session: costSchema.nullish(),
@@ -77,6 +79,12 @@ export function mayHaveSpent(run: ProcessResult, parse: JsonParse<TirionResult>)
   return parse.ok ? hasStarted(parse.value) : !USAGE_EXIT_CODES.has(run.exitCode);
 }
 
+/** A run that asked for a permission nobody was there to give. Its session says which tool asked. */
+export interface PermissionRefused {
+  readonly status: 'PERMISSION_REFUSED';
+  readonly sessionId: string | null | undefined;
+}
+
 /**
  * What a finished run means for the fix.
  *
@@ -84,7 +92,10 @@ export function mayHaveSpent(run: ProcessResult, parse: JsonParse<TirionResult>)
  * @throws PermanentError TIRION_NOT_STARTED when it never began, or INVALID_RESPONSE when its result
  *   cannot be read.
  */
-export function outcomeOf(run: ProcessResult, parse: JsonParse<TirionResult>): FixOutcome {
+export function outcomeOf(
+  run: ProcessResult,
+  parse: JsonParse<TirionResult>,
+): FixOutcome | PermissionRefused {
   const result = parse.ok ? parse.value : undefined;
   if (run.status === 'TIMED_OUT' || STOPPED_EXIT_CODES.has(run.exitCode)) {
     return outcome('TIMED_OUT', `Tirion was stopped before it finished. ${answerOf(result)}`);
@@ -103,10 +114,14 @@ export function outcomeOf(run: ProcessResult, parse: JsonParse<TirionResult>): F
   return outcomeOfResult(run, parse.value);
 }
 
-function outcomeOfResult(run: ProcessResult, result: TirionResult): FixOutcome {
+function outcomeOfResult(run: ProcessResult, result: TirionResult): FixOutcome | PermissionRefused {
   const answer = answerOf(result);
   if (result.stop_reason === 'refusal') {
     return outcome('REFUSED', answer === '' ? 'The model declined the task.' : answer);
+  }
+  // Before the exit code: a run can go on after a refused request and still exit 0.
+  if (askedForPermission(result)) {
+    return { status: 'PERMISSION_REFUSED', sessionId: result.session_id };
   }
   if (run.exitCode === 0) {
     return answer === ''
@@ -119,6 +134,14 @@ function outcomeOfResult(run: ProcessResult, result: TirionResult): FixOutcome {
   const reason = [result.exit_classification, result.outcome.reason].filter(isPresent).join(', ');
   const text = [result.error, answer].filter(isPresent).join(' ');
   return outcome('FAILED', `${reason}: ${text}`);
+}
+
+function askedForPermission(result: TirionResult): boolean {
+  return (
+    result.exit_classification === 'permission_fail' ||
+    result.outcome.reason === 'fail_on_ask' ||
+    (result.permissions?.denied ?? 0) > 0
+  );
 }
 
 function notStarted(run: ProcessResult, result: TirionResult | undefined): PermanentError {

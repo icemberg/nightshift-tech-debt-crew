@@ -192,6 +192,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
     expect(tirion).toHaveLength(2 * CORPUS.length);
     for (const { args } of tirion) {
       expect(args).toEqual(expect.arrayContaining(['workspace', 'fail-on-ask', '--no-subagents']));
+      expect(args.join(' ')).toContain('--deny-tool shell --deny-tool monitor');
     }
   });
 
