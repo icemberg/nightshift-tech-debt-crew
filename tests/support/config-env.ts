@@ -23,6 +23,16 @@ export function validConfigEnv(overrides: Env = {}): Env {
   };
 }
 
+/** The settings for a crew whose agents all use a model of aicredits. */
+export const AICREDITS_ENV: Readonly<Env> = {
+  SCOUT_MODEL: 'aicredits:openai/gpt-6-luna',
+  FIXER_MODEL: 'aicredits:anthropic/claude-haiku-5.5',
+  VERIFIER_MODEL: 'aicredits:anthropic/claude-haiku-5.5',
+  REPORTER_MODEL: 'aicredits:openai/gpt-6-luna',
+  AICREDITS_API_KEY: 'the-aicredits-key',
+  MODEL_PRICES: 'aicredits:openai/gpt-6-luna=1/4,aicredits:anthropic/claude-haiku-5.5=1/5',
+};
+
 /** Runs loadConfig and returns the InvalidConfigError it must throw. */
 export function configErrorFor(env: Env): InvalidConfigError {
   try {

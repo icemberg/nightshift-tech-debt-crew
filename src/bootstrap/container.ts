@@ -66,7 +66,7 @@ export function createPlatform(env: Environment): Platform & { readonly runner: 
     clock: new SystemClock(),
     sonarUrl: SONAR_CLOUD_URL,
     aicreditsUrl: AICREDITS_URL,
-    createModel: (model: string, apiKey: string) => createVendorModel(model, apiKey),
+    createModel: createVendorModel,
   });
 }
 

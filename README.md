@@ -64,7 +64,7 @@ npm start -- report
 |---|---|---|
 | `doctor` | one line per check: tools, settings, model API keys (present or missing), target repository, SonarQube, folders, and the aicredits balance when a model uses it | 1 if a check fails |
 | `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
-| `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, or when too many steps failed in a row |
+| `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, or when too many steps failed in a row; 0 when it stops early for `MAX_RUN_USD`, an empty aicredits wallet or a rate limit |
 | `shift --dry-run` | the same work, **paid model and Tirion runs included**, but pushes nothing and opens no pull request | as `shift` |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
 
@@ -75,6 +75,10 @@ leaves those out. To let the crew try one again, close its pull request and dele
 If a shift is stopped, by Ctrl+C, a crash or a power cut, start the same command again: it goes on where it
 stopped, after up to a minute. The log, the Omega trace and `morning-report.md` of each night are in
 `runs/<date>/`. `MAX_RUN_USD` caps what you pay; runs of Tirion that your subscription covers do not count.
+
+When the aicredits wallet runs empty, the shift writes its report and stops. Top up and start it again before
+`SHIFT_END_TIME`: it goes on with the task it had to leave. A refused key stops the shift at once, without a
+report; `npm start -- report` still shows the numbers.
 
 Until the test sandbox is built (BUILD_PLAN.md Step 4b), the target's tests run directly on your
 machine, with your rights.

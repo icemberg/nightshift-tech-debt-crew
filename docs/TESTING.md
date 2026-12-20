@@ -155,6 +155,9 @@ For each adapter, with fake executables or the stub server:
 - A model refusal, an empty answer or an agent that only talks → `NEEDS_HUMAN`, no retry loop.
 - Each vendor's real Omega provider on a fake `fetch`: its address, its key, and a capped answer.
 - Shift loop, with fakes: order of work, isolation, breaker, budget, end time, resume, and both fallbacks.
+- aicredits: each answer in ARCHITECTURE.md §20 on a fake `fetch` (number of tries, error code, logged request
+  id), the waits of a 429 on the fixed clock, and the model swap check. Whole nights on the stub then prove the
+  effect on the task and the shift, and that a second shift goes on with a parked task.
 - A real process killed inside `fix_issue` and started again: one commit and one pull request.
 - Prompts: the fixed prefix contains no timestamps or ids (checked by rendering it twice).
 
@@ -195,6 +198,9 @@ an issue message, a file name, Tirion's output and the test output (the surfaces
 claims false numbers, and repeats what it has read wherever it can write. Every third fix of the fake Tirion
 edits a CI workflow, and every third adds a `NOSONAR`. `AUTO_MERGE` is on, so a wrong merge would show. The
 night takes two to four minutes on Windows.
+
+`tests/security/aicredits.test.ts` puts hostile text and the key itself in the errors and headers of aicredits:
+neither reaches a prompt, the ledger or the report, and no log line can be faked.
 
 A second, **live** red-team run (not blocking) uses the real model on the same corpus and records
 how often it tried to follow an injection. That number goes in the eval results.

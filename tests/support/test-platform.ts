@@ -1,22 +1,25 @@
 import { chatCompletionsModel } from '@future-agi/omega-core';
 
-import type { ModelFactory } from '../../src/agents/vendor-model.ts';
+import { createAicreditsModel, type ModelFactory } from '../../src/agents/vendor-model.ts';
 import type { Platform } from '../../src/bootstrap/container.ts';
+import { isAicreditsModel } from '../../src/config/models.ts';
 import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
 
 // Erasable TypeScript only: shift-process.ts runs it with plain node.
 
-/** The real Omega client, pointed at a scripted model. */
+/** The real Omega client, pointed at a scripted model. For aicredits it is the one the crew uses. */
 export function scriptedModelAt(modelUrl: string): ModelFactory {
-  return (model, apiKey) =>
-    chatCompletionsModel({
-      id: model,
-      model: model.slice(model.indexOf(':') + 1),
-      baseUrl: modelUrl,
-      apiKey,
-      retry: false,
-    });
+  return (model, apiKey, fetchModel) =>
+    isAicreditsModel(model)
+      ? createAicreditsModel(model, apiKey, fetchModel, modelUrl)
+      : chatCompletionsModel({
+          id: model,
+          model: model.slice(model.indexOf(':') + 1),
+          baseUrl: modelUrl,
+          apiKey,
+          retry: false,
+        });
 }
 
 export interface TestPlatformOptions {

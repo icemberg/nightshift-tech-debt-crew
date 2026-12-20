@@ -14,6 +14,11 @@ const ENDINGS: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
   ['BUDGET_REACHED', 'The shift stopped early: MAX_RUN_USD was reached'],
   ['CIRCUIT_OPEN', 'The shift stopped early: MAX_CONSECUTIVE_FAILURES failures in a row'],
   [
+    'QUOTA_REACHED',
+    'The shift stopped early: the aicredits wallet is empty, or the budget of its key is used up. Top up and start it again to go on',
+  ],
+  ['RATE_LIMITED', 'The shift stopped early: aicredits asked to wait past SHIFT_END_TIME'],
+  [
     'TOO_LATE',
     'Nothing was done: SHIFT_END_TIME is past and the next night begins 6 hours after it. Set a later SHIFT_END_TIME to start now',
   ],

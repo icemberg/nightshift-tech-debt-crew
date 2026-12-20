@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import type { JsonObject, ModelProvider, ToolDefinition, TraceSink } from '@future-agi/omega-core';
 
 import { AgentRunner } from '../agents/agent-runner.ts';
+import { aicreditsFetch } from '../agents/aicredits-fetch.ts';
 import { CandidateBoard } from '../agents/candidate-board.ts';
 import { CrewAgents } from '../agents/crew-agents.ts';
 import { DurableRuns } from '../agents/durable-runs.ts';
 import { IssueRuns } from '../agents/issue-runs.ts';
+import { ModelCalls } from '../agents/model-calls.ts';
 import type { AgentName } from '../agents/prompts.ts';
 import { RunBudget, type RunBudgetOptions } from '../agents/run-budget.ts';
 import { openRunStore } from '../agents/run-store.ts';
@@ -21,7 +23,7 @@ import { ToolErrors } from '../agents/tools/tool-errors.ts';
 import { verifyFixTool } from '../agents/tools/verify-fix.ts';
 import { nightTrace } from '../agents/trace.ts';
 import { retryTransient } from '../application/retry.ts';
-import { apiKeyVariableOf } from '../config/models.ts';
+import { apiKeyVariableOf, isAicreditsModel } from '../config/models.ts';
 import type { Config } from '../config/schema.ts';
 import { toLogValue } from '../infrastructure/logging/log-value.ts';
 import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
@@ -52,7 +54,7 @@ export async function openShift(
 ): Promise<OpenShift> {
   const { clock, recoverStaleAfterMs } = platform;
   const crew = createCrew(config, platform, options.night, { dryRun: options.dryRun });
-  const { agents, runner, board, trace } = createAgents(config, platform, crew, options.night);
+  const { agents, runner, board, trace, calls } = createAgents(config, platform, crew, options);
   const store = await openRunStore(join(config.STATE_DIR, options.night, 'runs.sqlite'));
   const runtime = agents.runtime(MAX_TURNS);
   const runs = new DurableRuns({ runtime, store, trace, clock, recoverStaleAfterMs });
@@ -67,7 +69,8 @@ export async function openShift(
   // The Scout may queue its candidates one per turn.
   const scout = call('scout', config.MAX_TASKS_PER_NIGHT + MAX_TURNS);
   const reporter = call('reporter', MAX_TURNS);
-  const parts = { ...crew, clock, board, issueRuns, scout, reporter };
+  const modelStop = () => calls.stop;
+  const parts = { ...crew, clock, board, issueRuns, scout, reporter, modelStop };
   const close = (): void => {
     store.close();
   };
@@ -79,10 +82,17 @@ interface AgentParts {
   readonly runner: AgentRunner;
   readonly board: CandidateBoard;
   readonly trace: TraceSink;
+  readonly calls: ModelCalls;
 }
 
-function createAgents(config: Config, platform: Platform, crew: Crew, night: string): AgentParts {
+function createAgents(
+  config: Config,
+  platform: Platform,
+  crew: Crew,
+  { night, endsAt }: NightOptions,
+): AgentParts {
   const { runLog, listCandidates } = crew;
+  const calls = new ModelCalls();
   const errors = new ToolErrors();
   const retries = { clock: platform.clock, random: Math.random, runLog };
   const board = new CandidateBoard(() =>
@@ -95,12 +105,14 @@ function createAgents(config: Config, platform: Platform, crew: Crew, night: str
   );
   const agents = new CrewAgents({
     agents: crewAgents(config),
-    providers: createProviders(config, platform),
+    providers: createProviders(config, platform, (model) =>
+      isAicreditsModel(model) ? aicreditsFetch({ ...retries, model, calls, endsAt }) : undefined,
+    ),
     tools: createTools(config, crew, { board, errors, night }),
     trace,
   });
-  const runner = new AgentRunner(new RunBudget(runLog, budgetOptions(config)), errors);
-  return { agents, runner, board, trace };
+  const runner = new AgentRunner(new RunBudget(runLog, calls, budgetOptions(config)), errors);
+  return { agents, runner, board, trace, calls };
 }
 
 function createTools(
@@ -121,12 +133,17 @@ function createTools(
 }
 
 /** One provider per model in use, each with the key of its vendor. loadConfig has checked the keys. */
-function createProviders(config: Config, platform: Platform): readonly ModelProvider[] {
+function createProviders(
+  config: Config,
+  platform: Platform,
+  fetchFor: (model: string) => typeof fetch | undefined,
+): readonly ModelProvider[] {
   const settings = new Map<string, unknown>(Object.entries(config));
   const models = new Set([...crewAgents(config).values()].map(({ model }) => model));
-  return [...models].map((model) =>
-    platform.createModel(model, String(settings.get(apiKeyVariableOf(model) ?? ''))),
-  );
+  return [...models].map((model) => {
+    const apiKey = String(settings.get(apiKeyVariableOf(model) ?? ''));
+    return platform.createModel(model, apiKey, fetchFor(model));
+  });
 }
 
 function budgetOptions({ MAX_RUN_USD, MODEL_PRICES }: Config): RunBudgetOptions {

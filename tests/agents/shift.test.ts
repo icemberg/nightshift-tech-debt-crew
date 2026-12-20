@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEnding } from '../../src/agents/agent-runner.ts';
 import { CandidateBoard } from '../../src/agents/candidate-board.ts';
 import type { IssueEnding } from '../../src/agents/issue-runs.ts';
+import type { ModelStop } from '../../src/agents/model-calls.ts';
 import { Shift, type ShiftOptions } from '../../src/agents/shift.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import {
@@ -32,6 +33,8 @@ interface Script {
   readonly work?: (key: string, mayStart: () => boolean) => Promise<IssueEnding>;
   readonly scout?: () => Promise<AgentEnding<unknown>>;
   readonly reporter?: (input: string) => Promise<AgentEnding<unknown>>;
+  /** Why a model vendor takes no more calls, if it does not. */
+  readonly modelStop?: () => ModelStop | undefined;
   readonly options?: Partial<ShiftOptions>;
 }
 
@@ -55,6 +58,7 @@ function shiftOn(world: World, script: Script = {}) {
           return (script.work ?? escalate)(key, mayStart);
         },
       },
+      modelStop: script.modelStop ?? (() => undefined),
       scoutIssues: scoutIssues(world),
       publishReport: publishReport(world),
       escalateTask,
@@ -248,7 +252,7 @@ describe('the shift loop', () => {
   });
 
   describe('what stops the whole shift', () => {
-    it.each(['INTERRUPTED', 'LEDGER_WRITE_FAILED', 'RUN_LOG_CORRUPT'])(
+    it.each(['INTERRUPTED', 'LEDGER_WRITE_FAILED', 'RUN_LOG_CORRUPT', 'MODEL_KEY_REFUSED'])(
       '%s is thrown on, and the task keeps its status',
       async (code) => {
         const world = worldWith('AX-1');
@@ -260,6 +264,61 @@ describe('the shift loop', () => {
         expect(world.runLog.names()).not.toContain('shift.ended');
       },
     );
+  });
+
+  it('is stopped by a refused model key in the Scout too, with nothing queued', async () => {
+    const world = worldWith('AX-1');
+    const error = new PermanentError('MODEL_KEY_REFUSED', 'bad key');
+    const { shift } = shiftOn(world, {
+      scout: () => Promise.resolve({ kind: 'failed', source: 'agent', error }),
+    });
+
+    expect(await rejectionOf(shift.run())).toBe(error);
+    expect(await world.ledger.all()).toEqual([]);
+    expect(world.publisher.reports()).toEqual([]);
+  });
+
+  describe.each<[ModelStop, string]>([
+    ['QUOTA_REACHED', 'the aicredits wallet is empty, or the budget of its key is used up'],
+    ['RATE_LIMITED', 'aicredits asked to wait past SHIFT_END_TIME'],
+  ])('when the model vendor stops it with %s', (stop, why) => {
+    it('takes no new task, leaves the parked one as it is and reports at once', async () => {
+      const world = worldWith('AX-1', 'AX-2');
+      let stopped: ModelStop | undefined;
+      const { shift, worked } = shiftOn(world, {
+        work: () => {
+          stopped = stop;
+          return Promise.resolve('PARKED');
+        },
+        modelStop: () => stopped,
+      });
+
+      expect(await shift.run()).toBe(stop);
+
+      expect(worked).toEqual(['AX-1']);
+      expect(await statuses(world)).toEqual(['QUEUED', 'QUEUED']);
+      expect(world.clock.now()).toEqual(NOW);
+      expect(world.publisher.reports()[0]?.narrative).toContain(why);
+      expect(world.runLog.names().at(-1)).toBe('shift.ended');
+    });
+
+    it('queues nothing for a Scout that could not choose', async () => {
+      const world = worldWith('AX-1');
+      let stopped: ModelStop | undefined;
+      const { shift, worked } = shiftOn(world, {
+        scout: () => {
+          stopped = stop;
+          return Promise.resolve({ kind: 'blocked' });
+        },
+        modelStop: () => stopped,
+      });
+
+      expect(await shift.run()).toBe(stop);
+
+      expect(worked).toEqual([]);
+      expect(await world.ledger.all()).toEqual([]);
+      expect(world.runLog.names()).not.toContain('scout.fallback');
+    });
   });
 
   it('stops when the budget is reached, with the queue as it is', async () => {
@@ -382,6 +441,7 @@ describe('the shift loop', () => {
     it.each<[string, AgentEnding<unknown>]>([
       ['says nothing useful', FINISHED],
       ['has no budget left', { kind: 'budget_reached' }],
+      ['has no money left at its vendor', { kind: 'blocked' }],
       ['fails', { kind: 'failed', source: 'agent', error: new Error('503') }],
     ])('is written by code when the Reporter %s', async (_what, ending) => {
       const world = aWorld();

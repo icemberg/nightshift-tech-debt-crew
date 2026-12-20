@@ -159,33 +159,38 @@ describe('createVendorModel', () => {
     expect((sent[0] as { tool_choice?: unknown }).tool_choice ?? 'auto').toBe('auto');
   });
 
-  it('gives a call to aicredits 120 seconds', async () => {
+  it('leaves the time limit and the retries of aicredits to its fetch, which may pause for an hour', async () => {
     vi.useFakeTimers();
-    let abortedAt: number | undefined;
-    const startedAt = Date.now();
-    const model = createVendorModel('aicredits:openai/gpt-6-luna', KEY, (_input, init) => {
-      return new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          abortedAt ??= Date.now() - startedAt;
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    let calls = 0;
+    const model = createVendorModel('aicredits:openai/gpt-6-luna', KEY, async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 3_600_000));
+      return calls === 1
+        ? Response.json(answerFor('/chat/completions'))
+        : new Response('{}', { status: 502 });
     });
-    const call = model
-      .generate({
-        agent: { id: 'a', name: 'A', instructions: 'Work.', model: model.id },
-        messages: [{ role: 'user', content: 'Go.' }],
-        tools: [],
-        modalities: ['text'],
-      })
-      .catch((error: unknown) => error);
+    const generate = () =>
+      model
+        .generate({
+          agent: { id: 'a', name: 'A', instructions: 'Work.', model: model.id },
+          messages: [{ role: 'user', content: 'Go.' }],
+          tools: [],
+          modalities: ['text'],
+        })
+        .catch((error: unknown) => error);
 
-    await vi.advanceTimersByTimeAsync(119_999);
-    expect(abortedAt).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
+    const first = generate();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(await first).toMatchObject({ content: 'Done.' });
 
-    expect(abortedAt).toBe(120_000);
-    expect(await call).toBeInstanceOf(Error);
+    const second = generate();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(await second).toBeInstanceOf(Error);
+    expect(calls).toBe(2);
+  });
+
+  it('refuses aicredits without that fetch, as nothing would then limit a call', () => {
+    expect(() => createVendorModel('aicredits:openai/gpt-6-luna', KEY)).toThrow(TypeError);
   });
 
   it('names the provider after the model, which is how an agent finds it', () => {

@@ -18,6 +18,7 @@ import type { AgentEnding } from './agent-runner.ts';
 import type { CandidateBoard } from './candidate-board.ts';
 import { reporterInput, SCOUT_INPUT } from './inputs.ts';
 import type { IssueEnding, IssueRuns } from './issue-runs.ts';
+import type { ModelStop } from './model-calls.ts';
 
 /** Runs an agent once, with this input. Its tools have done their work when it ends. */
 export type AgentCall = (input: string) => Promise<AgentEnding<unknown>>;
@@ -30,6 +31,8 @@ export interface ShiftParts {
   readonly scout: AgentCall;
   readonly reporter: AgentCall;
   readonly issueRuns: Pick<IssueRuns, 'work'>;
+  /** Why a model vendor takes no more calls tonight, once that has happened. */
+  readonly modelStop: () => ModelStop | undefined;
   /** What code does when the Scout, or the Reporter, does not do its work. */
   readonly scoutIssues: ScoutIssues;
   readonly publishReport: PublishReport;
@@ -46,17 +49,19 @@ export interface ShiftOptions {
 }
 
 /** TOO_LATE: the shift began after its end, with nothing to resume, so it did nothing. */
-export type ShiftEnding = 'SHIFT_OVER' | 'BUDGET_REACHED' | 'CIRCUIT_OPEN' | 'TOO_LATE';
+export type ShiftEnding = 'SHIFT_OVER' | 'BUDGET_REACHED' | 'CIRCUIT_OPEN' | 'TOO_LATE' | ModelStop;
 
 const WHY: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
   ['SHIFT_OVER', 'SHIFT_END_TIME came'],
   ['BUDGET_REACHED', 'MAX_RUN_USD was reached'],
   ['CIRCUIT_OPEN', 'too many steps failed in a row for reasons outside the crew'],
+  ['QUOTA_REACHED', 'the aicredits wallet is empty, or the budget of its key is used up'],
+  ['RATE_LIMITED', 'aicredits asked to wait past SHIFT_END_TIME'],
 ]);
 
-// The crew is being stopped, or it can no longer trust or write its own records. Going on could repeat
-// finished work or lose count of the spend.
-const STOPS_THE_SHIFT = /^(?:INTERRUPTED$|LEDGER_|RUN_LOG_)/;
+// The crew is being stopped, its model key is refused, or it can no longer trust or write its own records.
+// Going on could repeat finished work, lose count of the spend, or send every task to a human for nothing.
+const STOPS_THE_SHIFT = /^(?:INTERRUPTED$|MODEL_KEY_REFUSED$|LEDGER_|RUN_LOG_)/;
 
 /**
  * One night's work (ARCHITECTURE.md §8): scout when the queue is empty, take one issue at a time, and write
@@ -109,6 +114,10 @@ export class Shift {
       }
       const task = await this.#nextTask();
       const isNewWork = task === undefined || task.status === 'QUEUED';
+      const modelStop = this.#parts.modelStop();
+      if (isNewWork && modelStop !== undefined) {
+        return modelStop;
+      }
       if (isNewWork && this.#isOver()) {
         return 'SHIFT_OVER';
       }
@@ -161,12 +170,15 @@ export class Shift {
     }
     const before = (await ledger.all()).length;
     const ending = await scout(SCOUT_INPUT);
-    if (ending.kind === 'failed' && ending.source === 'tool') {
+    if (ending.kind === 'failed' && (ending.source === 'tool' || stopsTheShift(ending.error))) {
       throw ending.error;
     }
     const queued = (await ledger.all()).slice(before).map(({ issue }) => issue.key);
     if (queued.length > 0) {
       await this.#log('scout.selected', { queued, ...counts });
+      return;
+    }
+    if (ending.kind === 'blocked') {
       return;
     }
     const error = ending.kind === 'failed' ? ending.error : undefined;
@@ -199,10 +211,10 @@ export class Shift {
     try {
       await step();
     } catch (error) {
-      const code = error instanceof NightShiftError ? error.code : 'UNEXPECTED_ERROR';
-      if (STOPS_THE_SHIFT.test(code)) {
+      if (stopsTheShift(error)) {
         throw error;
       }
+      const code = codeOf(error);
       const event = key === undefined ? 'scout.failed' : 'task.failed';
       await this.#log(event, { code, error }, 'error', key);
       if (key !== undefined) {
@@ -245,4 +257,12 @@ export class Shift {
   ): Promise<void> {
     await this.#parts.runLog.append({ level, event, taskKey, data });
   }
+}
+
+function stopsTheShift(error: unknown): boolean {
+  return STOPS_THE_SHIFT.test(codeOf(error));
+}
+
+function codeOf(error: unknown): string {
+  return error instanceof NightShiftError ? error.code : 'UNEXPECTED_ERROR';
 }

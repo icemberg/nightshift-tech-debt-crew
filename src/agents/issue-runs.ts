@@ -29,8 +29,17 @@ export interface IssueRunsOptions {
   readonly maxUntrustedTextChars: number;
 }
 
-/** DONE: nothing is left to do. Otherwise the task keeps its status for another shift of this night. */
-export type IssueEnding = 'DONE' | 'BUDGET_REACHED' | 'SHIFT_OVER';
+/**
+ * DONE: nothing is left to do. Otherwise the task keeps its status for another shift of this night. PARKED:
+ * the vendor of a model takes no more calls tonight.
+ */
+export type IssueEnding = 'DONE' | 'BUDGET_REACHED' | 'SHIFT_OVER' | 'PARKED';
+
+/** How a step leaves the issue: with an ending, with a diagnosis for the Fixer, or just ready for the next step. */
+interface StepResult {
+  readonly diagnosis?: string;
+  readonly ending?: IssueEnding;
+}
 
 /**
  * Takes one issue through its runs: the Fixer, then the Verifier, with at most one handoff back
@@ -59,15 +68,14 @@ export class IssueRuns {
       if (step === undefined || (await this.#isVerifiedInDryRun(task))) {
         return 'DONE';
       }
-      if (step === 'VERIFY') {
-        diagnosis = await this.#verify(task, mayStartAttempt);
-      } else {
-        const ending = await this.#fix(task, diagnosis, mayStartAttempt);
-        if (ending !== undefined) {
-          return ending;
-        }
-        diagnosis = undefined;
+      const { ending, diagnosis: next }: StepResult =
+        step === 'VERIFY'
+          ? await this.#verify(task, mayStartAttempt)
+          : await this.#fix(task, diagnosis, mayStartAttempt);
+      if (ending !== undefined) {
+        return ending;
       }
+      diagnosis = next;
     }
   }
 
@@ -76,7 +84,7 @@ export class IssueRuns {
     task: FixTask,
     diagnosis: string | undefined,
     mayStartAttempt: () => boolean,
-  ): Promise<IssueEnding | undefined> {
+  ): Promise<StepResult> {
     const isNew = task.status !== 'FIXING';
     if (isNew && !mayStartAttempt()) {
       return this.#stopBefore(task, 'SHIFT_OVER', 'The shift ended before another attempt');
@@ -86,21 +94,21 @@ export class IssueRuns {
     const ending = await this.#run({ agent: 'fixer', taskKey: task.key, attempt }, input, false);
     const after = await this.#load(task.key);
     if (after.attempts.length >= attempt && after.status !== 'FIXING') {
-      return undefined;
+      return {};
+    }
+    if (ending.kind === 'blocked') {
+      return this.#park(after);
     }
     if (await this.#budgetReached(ending)) {
-      return this.#stopBefore(
-        after,
-        'BUDGET_REACHED',
-        'MAX_RUN_USD was reached before another attempt',
-      );
+      const why = 'MAX_RUN_USD was reached before another attempt';
+      return this.#stopBefore(after, 'BUDGET_REACHED', why);
     }
     await this.#giveUp(after, ending, 'The Fixer ended without a fix attempt');
-    return undefined;
+    return {};
   }
 
-  /** Verifies the fix, or decides about a failed attempt. Returns the diagnosis when it is handed back. */
-  async #verify(task: FixTask, mayStartAttempt: () => boolean): Promise<string | undefined> {
+  /** Verifies the fix, or decides about a failed attempt. */
+  async #verify(task: FixTask, mayStartAttempt: () => boolean): Promise<StepResult> {
     const step: RunStep = { agent: 'verifier', taskKey: task.key, attempt: task.attempts.length };
     const input = verifierInput(task, this.#options.maxUntrustedTextChars);
     const couldHandBack = mayHandBack({ status: 'RETRYABLE', attempts: task.attempts });
@@ -108,17 +116,17 @@ export class IssueRuns {
     let after = await this.#load(task.key);
     const isUntouched = after.status === 'FIXED' || after.status === 'AWAITING_GATE';
     const budgetReached = await this.#budgetReached(ending);
-    if (isUntouched && budgetReached) {
+    if (isUntouched && (budgetReached || ending.kind === 'blocked')) {
       // The fix is paid for, and checking it needs no model.
       await this.#parts.verifyFix.execute({ key: task.key });
       after = await this.#load(task.key);
     } else if (isUntouched && !(await this.#isVerifiedInDryRun(after))) {
       await this.#giveUp(after, ending, 'The Verifier ended without verifying the fix');
-      return undefined;
+      return {};
     }
     return after.status === 'RETRYABLE'
       ? this.#decide(after, ending, { mayStart: mayStartAttempt(), budgetReached })
-      : undefined;
+      : {};
   }
 
   /** A RETRYABLE task goes back to the Fixer or to a human, so it never waits for someone to decide. */
@@ -126,19 +134,29 @@ export class IssueRuns {
     task: FixTask,
     ending: AgentEnding<RunOutput>,
     { mayStart, budgetReached }: { readonly mayStart: boolean; readonly budgetReached: boolean },
-  ): Promise<string | undefined> {
-    if (budgetReached) {
-      await this.#stopBefore(task, 'DONE', 'MAX_RUN_USD was reached before another attempt');
-    } else if (!mayStart) {
-      await this.#stopBefore(task, 'DONE', 'The shift ended before another attempt');
-    } else {
-      const handoff = ending.kind === 'finished' ? ending.value.handoff : undefined;
-      if (handoff?.toAgentId === 'fixer' && mayHandBack(task)) {
-        return handoff.reason;
-      }
-      await this.#giveUp(task, ending, 'The Verifier ended without a decision');
+  ): Promise<StepResult> {
+    if (ending.kind === 'blocked') {
+      return this.#park(task);
     }
-    return undefined;
+    if (budgetReached) {
+      return this.#stopBefore(task, 'DONE', 'MAX_RUN_USD was reached before another attempt');
+    }
+    if (!mayStart) {
+      return this.#stopBefore(task, 'DONE', 'The shift ended before another attempt');
+    }
+    const handoff = ending.kind === 'finished' ? ending.value.handoff : undefined;
+    if (handoff?.toAgentId === 'fixer' && mayHandBack(task)) {
+      return { diagnosis: handoff.reason };
+    }
+    await this.#giveUp(task, ending, 'The Verifier ended without a decision');
+    return {};
+  }
+
+  /** Leaves the task as it is. Nobody has judged it, so it waits for a shift that can call its model. */
+  async #park({ key: taskKey, status }: FixTask): Promise<StepResult> {
+    const data = { status };
+    await this.#parts.runLog.append({ level: 'warn', event: 'task.parked', taskKey, data });
+    return { ending: 'PARKED' };
   }
 
   async #run(
@@ -160,12 +178,12 @@ export class IssueRuns {
   }
 
   /** A task that has failed once goes to a human; one that was never tried can wait in the queue. */
-  async #stopBefore(task: FixTask, ending: IssueEnding, why: string): Promise<IssueEnding> {
+  async #stopBefore(task: FixTask, ending: IssueEnding, why: string): Promise<StepResult> {
     if (task.status !== 'RETRYABLE') {
-      return ending;
+      return { ending };
     }
     await this.#escalate(task, why);
-    return 'DONE';
+    return { ending: 'DONE' };
   }
 
   async #giveUp(task: FixTask, ending: AgentEnding<RunOutput>, why: string): Promise<void> {

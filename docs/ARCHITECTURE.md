@@ -254,6 +254,9 @@ next one, so code links the runs:
 - The Verifier is offered Omega's handoff tool only while a handoff is left and the shift still takes new
   work. Every attempt after the first came from a handoff, so the attempts in the ledger count them.
 - Once `MAX_RUN_USD` is spent, code verifies a paid fix without a model, and starts no other attempt.
+- When the vendor of a model takes no more calls tonight (an empty aicredits wallet, or a rate limit that
+  outlasts the shift), code verifies a paid fix in the same way. Any other task is parked: it keeps its
+  status, logs `task.parked`, and is the next shift's to go on with.
 - The store holds at most one active run. After a crash the interrupted run is resumed first.
 
 **Shift loop (`agents/shift.ts`):**
@@ -264,9 +267,10 @@ next one, so code links the runs:
 3. When the queue is empty, and at most every `SCOUT_INTERVAL_MINUTES`: code lists the candidates, and Scout
    chooses among them. With no candidates no model is called. When Scout queues none of them, code queues
    them all, in SonarQube's order.
-4. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, or when the circuit breaker opens
-   (§20). The current issue is finished, but gets no new attempt.
-5. Run Reporter, at once after a budget or breaker stop. When it publishes nothing, code publishes the same
+4. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, when the circuit breaker opens, or
+   when a model vendor takes no more calls tonight (§20). The current issue is finished, but gets no new
+   attempt. Started again before `SHIFT_END_TIME`, the shift goes on with what is left.
+5. Run Reporter, at once after an early stop. When it publishes nothing, code publishes the same
    numbers with a standard text. Then log `shift.ended`.
 
 **Dry run** (`shift --dry-run`): the same night, paid model and Tirion runs included, but `VerifyFix` stops
@@ -375,13 +379,17 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 
 - `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
   `data`. Events include `shift.started`, `shift.resumed`, `shift.circuit_opened`, `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
-  `agent.ended`, `task.failed`, `report.fallback`, `fix.started`,
+  `agent.ended`, `task.failed`, `task.parked`, `report.fallback`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `verify.not_published`, `task.needs_human`, `task.escalated`, `retry.scheduled`, `spend.recorded`
   (`data: { id, usd, coveredUsd }`, each id counted once; `usd` minus `coveredUsd` counts towards
   `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
+- For aicredits also `model.error` (each failed try: status, error type, the server's message cut short, and
+  `requestId` from `X-Request-Id`), `shift.paused` (`waitMs`), `model.request_healed` (what aicredits changed in
+  a request) and `model.name_differs` (`X-Model-Used` names another model, with no sign of a redirect). Its
+  `spend.recorded` holds `costInr`, from `X-AICredits-Cost-INR`, next to our estimate.
 - `omega-trace.json`: Omega's own trace, a JSON array. Omega gets the path as `OMEGA_TRACE_FILE` in an
   environment of its own, so an exporter that the real environment configures stays off. Omega does not
   redact a trace, so the crew redacts every event first.
@@ -598,10 +606,16 @@ Defences, in layers:
 - **Calls** go straight to the vendor with exactly the key of the settings: Omega gets an empty environment,
   and its gateway, priority service and server-side web search are off. A refused call (HTTP 429, 502 to 504)
   is sent again at most 3 times.
-- **aicredits** is reached through Omega's OpenAI-compatible client at `https://api.aicredits.in/v1`. A call may
-  take 120 seconds, which is how long aicredits itself waits for the vendor behind it.
+- **aicredits** is reached through Omega's OpenAI-compatible client at `https://api.aicredits.in/v1`. Omega's
+  errors drop the response headers, so `aicreditsFetch` under that client reads them and does all the waiting
+  and retrying (§20). One try may take 120 seconds, which is how long aicredits itself waits for the vendor
+  behind it.
+- **No silent model swap:** with `X-Redirected-From`, an answer of aicredits counts only when `X-Model-Used`
+  names the model we asked for. Names are compared in lower case and without an optional `<provider>/`.
+  Otherwise the call fails with `MODEL_SWAPPED`, and its answer is never used.
 - **Budget:** each run may spend what is left of `MAX_RUN_USD`; Omega refuses a call that could go over it,
-  and a call outside a budget. A failed call counts with the most it can have cost. A call may use 8,192
+  and a call outside a budget. A failed call counts with the most it can have cost. aicredits does not charge
+  for a request it refuses, so that adds nothing; a try it left unanswered still counts. A call may use 8,192
   output tokens (4,096 for Anthropic models, which is Omega's own limit), or fewer when less money is left.
 - **Default:** one capable model for every agent, then measure. Moving an agent to a cheaper
   model is a deliberate decision made from eval results (§19), not a default.
@@ -659,6 +673,22 @@ NightShiftError (code, message, cause, context)
   `domain/policies/backoff.ts`): 3 tries in all, each wait a random time up to 2 s × 2^(n−1),
   capped at 30 s (full jitter), waited through the `Clock`; after the last try the error is thrown
   on, and in a use case the task keeps its status.
+- **aicredits** (`aicreditsFetch`):
+
+  | Answer | Error | Effect |
+  |---|---|---|
+  | 400, 403, 404, 413, any other 4xx or a redirect | permanent `MODEL_REQUEST_REFUSED` | the task goes to a human |
+  | 401 | permanent `MODEL_KEY_REFUSED` | stops the shift; the task keeps its status |
+  | 402 | permanent `MODEL_QUOTA_REACHED` | no new work, the task is parked, the report is written |
+  | 429 | none | waits for the longer of `Retry-After` and `X-RateLimit-Reset`, or 60 s without them |
+  | 500, 502, 504, a timeout or a network failure | transient `MODEL_HTTP_<status>`, `MODEL_TIMEOUT`, `MODEL_NETWORK` | 3 tries, then the task goes to a human |
+  | 503 | permanent `MODEL_UNAVAILABLE` | the task goes to a human |
+
+  A wait of over 30 s logs `shift.paused`. It happens inside the model call, so the same run and task go on, and
+  no wait counts towards the circuit breaker. A pause that would go past `SHIFT_END_TIME`, or a third 429 after
+  it, is `MODEL_RATE_LIMITED`, which ends the shift like a 402. When the Reporter is the one that fails, code
+  writes the report. The server's own words go to the log only, never into an error, since its message can reach
+  the report and a prompt.
 - **Git:** a timeout or a failed remote call is transient. A rejected login or push, a missing remote
   and any local failure are permanent. Credentials in URLs are removed from the messages.
 - **gh:** a timeout, a network failure, a rate limit or an HTTP 5xx is transient. A rejected login
@@ -676,8 +706,9 @@ NightShiftError (code, message, cause, context)
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
   key (`task.failed`), moves that task to `NEEDS_HUMAN`, and continues with the next task.
-  One bad issue never stops the night. Only `INTERRUPTED`, `LEDGER_*` and `RUN_LOG_*` stop the whole shift:
-  the crew is being stopped, or it can no longer trust its own records. The task then keeps its status.
+  One bad issue never stops the night. Only `INTERRUPTED`, `MODEL_KEY_REFUSED`, `LEDGER_*` and `RUN_LOG_*` stop
+  the whole shift: the crew is being stopped, its model key is refused, or it can no longer trust its own
+  records. The task then keeps its status, and no report is written.
 - **Circuit breaker for the night:** after `MAX_CONSECUTIVE_FAILURES` (default 3) steps in a row fail for
   infrastructure reasons (listing the issues counts as a step), the shift stops taking new work and writes
   the report. This avoids burning the budget while a provider or SonarQube is down. A `DomainError` does
@@ -707,6 +738,9 @@ NightShiftError (code, message, cause, context)
 | SonarQube gate never reports | `GATE_TIMEOUT_MINUTES` | `NEEDS_HUMAN` with the PR link |
 | Flaky target tests | same test fails then passes | Verifier notes it; the report flags it; no auto-merge |
 | Budget reached | spend counter | stop new work, finish current task, report |
+| aicredits wallet empty | HTTP 402 | stop new work, park the current task, report; the next shift goes on |
+| aicredits rate limit | HTTP 429 | wait, or pause the shift; end it when the wait outlasts the night |
+| aicredits answers with another model | `X-Redirected-From` | refuse the answer, `NEEDS_HUMAN` |
 | Disk full | write errors from ledger or log | stop the shift cleanly; the report says why |
 | Injected instructions in code or issues | n/a (assumed) | capabilities limit the damage (§17) |
 

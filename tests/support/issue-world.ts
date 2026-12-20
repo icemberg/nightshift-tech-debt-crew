@@ -7,15 +7,13 @@ import { IssueRuns } from '../../src/agents/issue-runs.ts';
 import { openRunStore } from '../../src/agents/run-store.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { TOOL_TEXT_CHARS } from './agent-tools.ts';
-import { startAgentWorld, type AgentWorld } from './agent-world.ts';
+import { startAgentWorld, type AgentWorld, type AgentWorldOptions } from './agent-world.ts';
 import { makeTempDir, removeTree } from './harness-fs.ts';
 import type { ScriptedTurn } from './scripted-model-server.ts';
 import { aWorld, queueTask, verifyFix, type World } from './use-case-world.ts';
 
-export interface IssueWorldOptions {
+export interface IssueWorldOptions extends AgentWorldOptions {
   readonly world?: World;
-  readonly maxRunUsd?: number;
-  readonly dryRun?: boolean;
   /** A run silent for this long is taken over; real time, since Omega has its own clock. */
   readonly recoverStaleAfterMs?: number;
 }
@@ -46,8 +44,9 @@ export async function startIssueWorld(
   turns: readonly ScriptedTurn[],
   options: IssueWorldOptions = {},
 ): Promise<IssueWorld> {
-  const { world = aWorld(), maxRunUsd = 2, dryRun = false, recoverStaleAfterMs } = options;
-  const crew = await startAgentWorld(turns, world, { maxRunUsd, dryRun });
+  const { world = aWorld(), recoverStaleAfterMs, ...agentOptions } = options;
+  const { maxRunUsd = 2, dryRun = false } = agentOptions;
+  const crew = await startAgentWorld(turns, world, agentOptions);
   const folder = makeTempDir('runs');
   const store = await openRunStore(join(folder, 'night', 'runs.sqlite'));
   const runs = new DurableRuns({

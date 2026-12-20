@@ -13,12 +13,13 @@ export interface ScriptedUsage {
   readonly output: number;
 }
 
-/** One model reply: tool calls, text, a refusal, or an HTTP error. */
-export type ScriptedTurn =
+/** One model reply: tool calls, text, a refusal, or an HTTP error. Each may come with extra headers. */
+export type ScriptedTurn = { readonly headers?: Readonly<Record<string, string>> } & (
   | { readonly toolCalls: readonly ScriptedToolCall[]; readonly usage?: ScriptedUsage }
   | { readonly content: string; readonly usage?: ScriptedUsage }
   | { readonly refusal: string; readonly usage?: ScriptedUsage }
-  | { readonly httpError: number; readonly message?: string };
+  | { readonly httpError: number; readonly message?: string }
+);
 
 /** Fixed turns, each used once, or a function that answers each request body by what it says. */
 export type ModelScript = readonly ScriptedTurn[] | ((body: unknown) => ScriptedTurn);
@@ -124,6 +125,9 @@ export class ScriptedModelServer {
     if (turn === undefined) {
       sendJson(response, 500, apiError('The model script has no turns left', 'server_error'));
       return;
+    }
+    for (const [name, value] of Object.entries(turn.headers ?? {})) {
+      response.setHeader(name, value);
     }
     if ('httpError' in turn) {
       sendJson(
