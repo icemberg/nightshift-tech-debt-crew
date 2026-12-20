@@ -2,12 +2,8 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  createPlatform,
-  fixOptions,
-  scoutOptions,
-  verifyOptions,
-} from '../../../src/bootstrap/container.ts';
+import { createPlatform } from '../../../src/bootstrap/container.ts';
+import { fixOptions, scoutOptions, verifyOptions } from '../../../src/bootstrap/options.ts';
 import { loadConfig } from '../../../src/config/schema.ts';
 import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
 import { SystemClock } from '../../../src/infrastructure/clock/system-clock.ts';
@@ -127,6 +123,7 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     world.sonar.analyse(1, { sha, status: 'PASSED', failedConditions: [] });
     const verified = await crew.verifyFix.execute({ key: 'AX-1' });
     const summary = await crew.buildNightSummary.execute();
+    await crew.publishReport.execute({ shiftDate: CLI_NIGHT, narrative: 'One fix is ready.' });
 
     expect(fix).toMatchObject({ status: 'FIXED', outcome: 'COMMITTED' });
     expect(verified).toMatchObject({
@@ -135,6 +132,9 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     });
     expect(await world.repo.originSha('nightshift/AX-1')).toBe(sha);
     expect(summary).toMatchObject({ totalTasks: 1, spend: { billableUsd: 0.00351 } });
+    const report = readText(join(world.runsDir, CLI_NIGHT, 'morning-report.md'));
+    expect(report).toContain('| READY | 1 |');
+    expect(report).toContain('- fixer: openai:gpt-4.1, prompt version 1');
     const calls = world.fakes.calls();
     const tirion = calls.find(({ bin }) => bin === 'tirion');
     const mvn = calls.find(({ bin }) => bin === 'mvn');

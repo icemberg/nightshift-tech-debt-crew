@@ -200,7 +200,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `TestRunner` | run the target's tests | `MavenTestRunner` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
-| `ReportPublisher` | deliver the morning report | `HtmlReportRenderer`, `DiscordWebhookNotifier` |
+| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
 Ports are small and role-specific (Interface Segregation). A use case depends only on the ports it
@@ -356,8 +356,11 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   (`data: { id, usd, coveredUsd }`, each id counted once; `usd` minus `coveredUsd` counts towards
   `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
-- `omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
-- `morning-report.html` + `.md`: the report.
+- `omega-trace.json`: Omega's own trace, a JSON array. Omega gets the path as `OMEGA_TRACE_FILE` in an
+  environment of its own, so an exporter that the real environment configures stays off. Omega does not
+  redact a trace, so the crew redacts every event first.
+- `morning-report.md`: the report, with the numbers of the ledger, the text of the Reporter, and the model
+  and prompt version of each agent. Step 7 adds `morning-report.html`.
 
 Secrets (tokens, webhook URLs) are never written to any log. `JsonlRunLog` redacts every string before
 it is written: the exact secrets it is given (also URL-encoded, JSON-escaped or in base64), known token
@@ -563,6 +566,12 @@ Defences, in layers:
 - **Provider-neutral.** Each agent's model is a config value (`SCOUT_MODEL`, `FIXER_MODEL`,
   `VERIFIER_MODEL`, `REPORTER_MODEL`) in the form `vendor:model`, with one of the nine vendors in §11.
   Choosing the provider is a setup decision, not a code change.
+- **Calls** go straight to the vendor with exactly the key of the settings: Omega gets an empty environment,
+  and its gateway, priority service and server-side web search are off. A refused call (HTTP 429, 502 to 504)
+  is sent again at most 3 times.
+- **Budget:** each run may spend what is left of `MAX_RUN_USD`; Omega refuses a call that could go over it,
+  and a call outside a budget. A failed call counts with the most it can have cost. A call may use 8,192
+  output tokens (4,096 for Anthropic models, which is Omega's own limit), or fewer when less money is left.
 - **Default:** one capable model for every agent, then measure. Moving an agent to a cheaper
   model is a deliberate decision made from eval results (§19), not a default.
 - **Prompts are versioned files** (`src/agents/prompts/<agent>.md`), reviewed like code. The

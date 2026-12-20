@@ -82,6 +82,18 @@ describe('ScriptedModelServer', () => {
     });
   });
 
+  it('reports the scripted token usage, or none', async () => {
+    const model = await start([
+      { content: 'a', usage: { input: 1000, output: 50 } },
+      { content: 'b' },
+    ]);
+
+    expect(await (await post(model, REQUEST)).json()).toMatchObject({
+      usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050 },
+    });
+    expect(await (await post(model, REQUEST)).json()).toMatchObject({ usage: { total_tokens: 0 } });
+  });
+
   it('streams text as server-sent events', async () => {
     const model = await start([{ content: 'Streamed.' }]);
 

@@ -7,7 +7,9 @@ import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runne
 import { SystemClock } from '../../src/infrastructure/clock/system-clock.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
+import { SecretRedactor } from '../../src/infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
+import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { installFakeBinaries } from '../support/bin/fake-binaries.ts';
@@ -31,6 +33,7 @@ import { codeFixerContract } from './suites/code-fixer-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
+import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
@@ -52,6 +55,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'issue-source': registerIssueSource,
   'quality-gate': registerQualityGate,
   clock: registerClock,
+  'report-publisher': registerReportPublisher,
 };
 
 /** The ports some class in src/infrastructure implements: `implements TaskLedger` -> `task-ledger`. */
@@ -85,6 +89,34 @@ describe('port contracts against the real adapters', () => {
     register();
   }
 });
+
+function registerReportPublisher(): void {
+  reportPublisherContract('MarkdownReportPublisher', () => {
+    const { path, cleanup } = tempFolder();
+    const nights = new Set<string>();
+    const publisherFor = (night: string): MarkdownReportPublisher =>
+      new MarkdownReportPublisher(new FixedClock(), {
+        folder: join(path, night),
+        redactor: new SecretRedactor([]),
+        crew: [],
+      });
+    return Promise.resolve({
+      port: {
+        publish: (report) => {
+          nights.add(report.id);
+          return publisherFor(report.id).publish(report);
+        },
+      },
+      driver: {
+        deliveries: () => {
+          const files = [...nights].map((night) => join(path, night, 'morning-report.md'));
+          return Promise.resolve(files.filter(fileExists).length);
+        },
+      },
+      cleanup,
+    });
+  });
+}
 
 function registerTaskLedger(): void {
   taskLedgerContract('FileTaskLedger', () => {

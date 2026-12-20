@@ -7,11 +7,17 @@ export interface ScriptedToolCall {
   readonly arguments: unknown;
 }
 
+/** The tokens a reply says it used; none when a turn names none, so most runs cost nothing. */
+export interface ScriptedUsage {
+  readonly input: number;
+  readonly output: number;
+}
+
 /** One model reply: tool calls, text, a refusal, or an HTTP error. */
 export type ScriptedTurn =
-  | { readonly toolCalls: readonly ScriptedToolCall[] }
-  | { readonly content: string }
-  | { readonly refusal: string }
+  | { readonly toolCalls: readonly ScriptedToolCall[]; readonly usage?: ScriptedUsage }
+  | { readonly content: string; readonly usage?: ScriptedUsage }
+  | { readonly refusal: string; readonly usage?: ScriptedUsage }
   | { readonly httpError: number; readonly message?: string };
 
 export interface RecordedModelRequest {
@@ -30,6 +36,7 @@ interface AssistantReply {
   readonly content: string | null;
   readonly refusal: string | null;
   readonly toolCalls: readonly WireToolCall[];
+  readonly usage: ScriptedUsage;
 }
 
 const COMPLETIONS_PATH = '/v1/chat/completions';
@@ -108,14 +115,15 @@ export class ScriptedModelServer {
   }
 
   private replyFor(turn: Exclude<ScriptedTurn, { httpError: number }>): AssistantReply {
+    const usage = turn.usage ?? { input: 0, output: 0 };
     if ('toolCalls' in turn) {
       const toolCalls = turn.toolCalls.map((call) => this.wireToolCall(call));
-      return { content: null, refusal: null, toolCalls };
+      return { content: null, refusal: null, toolCalls, usage };
     }
     if ('refusal' in turn) {
-      return { content: null, refusal: turn.refusal, toolCalls: [] };
+      return { content: null, refusal: turn.refusal, toolCalls: [], usage };
     }
-    return { content: turn.content, refusal: null, toolCalls: [] };
+    return { content: turn.content, refusal: null, toolCalls: [], usage };
   }
 
   private wireToolCall(call: ScriptedToolCall): WireToolCall {
@@ -148,7 +156,11 @@ function completion(id: string, model: string, reply: AssistantReply): unknown {
         finish_reason: finishReason(reply),
       },
     ],
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    usage: {
+      prompt_tokens: reply.usage.input,
+      completion_tokens: reply.usage.output,
+      total_tokens: reply.usage.input + reply.usage.output,
+    },
   };
 }
 

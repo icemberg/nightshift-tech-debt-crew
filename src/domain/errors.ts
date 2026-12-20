@@ -112,6 +112,13 @@ export class TruncationLimitError extends DomainError {
   }
 }
 
+/** An agent whose run ended without an answer, such as one that called tools until it was stopped. */
+export class AgentGaveUpError extends DomainError {
+  public constructor(agent: string, cause: unknown) {
+    super('AGENT_GAVE_UP', `The ${agent} stopped without an answer`, { cause, context: { agent } });
+  }
+}
+
 /** Something outside the crew failed: a CLI, an HTTP API, the file system or the config. */
 export abstract class InfrastructureError extends NightShiftError {}
 

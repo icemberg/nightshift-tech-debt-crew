@@ -11,7 +11,8 @@ export interface Report {
 export type PublishOutcome = 'SENT' | 'ALREADY_SENT';
 
 /**
- * Delivers the morning report (adapters: HtmlReportRenderer, DiscordWebhookNotifier).
+ * Delivers the morning report (adapter: MarkdownReportPublisher; BUILD_PLAN.md Step 7 adds HTML and
+ * Discord).
  *
  * - Errors: TransientError on a timeout, HTTP 429 or 5xx; PermanentError when the target rejects
  *   the report (bad webhook, unwritable folder).

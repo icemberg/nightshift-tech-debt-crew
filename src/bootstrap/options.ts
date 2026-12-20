@@ -1,0 +1,62 @@
+import type { CrewAgent } from '../agents/crew-agents.ts';
+import { AGENT_NAMES, loadPrompt, type AgentName } from '../agents/prompts.ts';
+import type { FixIssueOptions } from '../application/use-cases/fix-issue.ts';
+import type { ScoutIssuesOptions } from '../application/use-cases/scout-issues.ts';
+import type { VerifyFixOptions } from '../application/use-cases/verify-fix.ts';
+import type { Config } from '../config/schema.ts';
+import { FixLimits } from '../domain/policies/fix-limits.ts';
+import { safeIssuePolicy } from '../domain/policies/issue-specification.ts';
+import { NoGamingPolicy } from '../domain/policies/no-gaming-policy.ts';
+
+// Turns the settings into the options of the use cases and the agents. container.ts builds them.
+
+export function scoutOptions(config: Config): ScoutIssuesOptions {
+  return {
+    policy: safeIssuePolicy({
+      allowedRules: config.ALLOWED_RULES,
+      allowedTypes: config.ALLOWED_TYPES,
+      maxSeverity: config.MAX_SEVERITY,
+      maxEffortMinutes: config.MAX_EFFORT_MINUTES,
+      excludedPaths: config.EXCLUDED_PATHS,
+    }),
+    maxTasksPerNight: config.MAX_TASKS_PER_NIGHT,
+    maxAttemptsPerTask: config.MAX_ATTEMPTS_PER_TASK,
+    maxRunUsd: config.MAX_RUN_USD,
+  };
+}
+
+export function fixOptions(config: Config): FixIssueOptions {
+  return {
+    fixLimits: new FixLimits({
+      maxFiles: config.MAX_FILES_PER_FIX,
+      maxLines: config.MAX_LINES_PER_FIX,
+      excludedPaths: config.EXCLUDED_PATHS,
+    }),
+    noGaming: new NoGamingPolicy(),
+    maxRunUsd: config.MAX_RUN_USD,
+    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
+  };
+}
+
+export function verifyOptions(config: Config): VerifyFixOptions {
+  return {
+    defaultBranch: config.TARGET_DEFAULT_BRANCH,
+    gateTimeoutMinutes: config.GATE_TIMEOUT_MINUTES,
+    autoMerge: config.AUTO_MERGE,
+    dryRun: false,
+    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
+  };
+}
+
+/** The model and the prompt of each agent. */
+export function crewAgents(config: Config): ReadonlyMap<AgentName, CrewAgent> {
+  const models = new Map<AgentName, string>([
+    ['scout', config.SCOUT_MODEL],
+    ['fixer', config.FIXER_MODEL],
+    ['verifier', config.VERIFIER_MODEL],
+    ['reporter', config.REPORTER_MODEL],
+  ]);
+  return new Map(
+    AGENT_NAMES.map((name) => [name, { prompt: loadPrompt(name), model: models.get(name) ?? '' }]),
+  );
+}

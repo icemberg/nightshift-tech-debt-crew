@@ -2,28 +2,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
-import {
-  FixIssue,
-  type FixIssueOptions,
-  type FixIssuePorts,
-} from '../application/use-cases/fix-issue.ts';
+import { FixIssue, type FixIssuePorts } from '../application/use-cases/fix-issue.ts';
 import { ListCandidates } from '../application/use-cases/list-candidates.ts';
-import {
-  ScoutIssues,
-  type ScoutIssuesOptions,
-  type ScoutIssuesPorts,
-} from '../application/use-cases/scout-issues.ts';
-import {
-  VerifyFix,
-  type VerifyFixOptions,
-  type VerifyFixPorts,
-} from '../application/use-cases/verify-fix.ts';
+import { PublishReport, type PublishReportPorts } from '../application/use-cases/publish-report.ts';
+import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
+import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { SECRET_KEYS, type Config } from '../config/schema.ts';
-import { FixLimits } from '../domain/policies/fix-limits.ts';
-import { safeIssuePolicy } from '../domain/policies/issue-specification.ts';
-import { NoGamingPolicy } from '../domain/policies/no-gaming-policy.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
+import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import { localRepositoryArgs, MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../infrastructure/clock/system-clock.ts';
@@ -37,6 +24,7 @@ import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
+import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
 import { writableFolderCheck } from '../infrastructure/setup/folder-check.ts';
 import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
@@ -46,9 +34,9 @@ import { SonarCloudIssueSource } from '../infrastructure/sonar/sonar-cloud-issue
 import { SonarCloudQualityGate } from '../infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { SONAR_CLOUD_URL, type SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
 import { TirionCliCodeFixer } from '../infrastructure/tirion/tirion-cli-code-fixer.ts';
+import { crewAgents, fixOptions, scoutOptions, verifyOptions } from './options.ts';
 
-// The composition root (ARCHITECTURE.md §12): the only place that builds adapters and turns settings
-// into the options of the use cases.
+// The composition root (ARCHITECTURE.md §12): the only place that builds adapters.
 
 const FIX_INSTRUCTIONS = new URL('../agents/prompts/tirion-fix.md', import.meta.url);
 
@@ -69,7 +57,7 @@ export function createPlatform(env: Environment): Platform & { readonly runner: 
   });
 }
 
-type CrewPorts = ScoutIssuesPorts & FixIssuePorts & VerifyFixPorts;
+type CrewPorts = ScoutIssuesPorts & FixIssuePorts & VerifyFixPorts & PublishReportPorts;
 
 export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
   readonly listCandidates: ListCandidates;
@@ -77,12 +65,14 @@ export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
   readonly fixIssue: FixIssue;
   readonly verifyFix: VerifyFix;
   readonly buildNightSummary: BuildNightSummary;
+  readonly publishReport: PublishReport;
 }
 
 /** The use cases for one night (`nightDate`), which has its own ledger and its own run log. */
 export function createCrew(config: Config, platform: Platform, night: string): Crew {
   const ports = createPorts(config, platform, night);
   const scouting = scoutOptions(config);
+  const buildNightSummary = new BuildNightSummary(ports);
   return Object.freeze({
     ledger: ports.ledger,
     runLog: ports.runLog,
@@ -90,7 +80,8 @@ export function createCrew(config: Config, platform: Platform, night: string): C
     scoutIssues: new ScoutIssues(ports, scouting),
     fixIssue: new FixIssue(ports, fixOptions(config)),
     verifyFix: new VerifyFix(ports, verifyOptions(config)),
-    buildNightSummary: new BuildNightSummary(ports),
+    buildNightSummary,
+    publishReport: new PublishReport(ports, buildNightSummary),
   });
 }
 
@@ -118,7 +109,18 @@ function createPorts(config: Config, platform: Platform, night: string): CrewPor
     fixer: createFixer(config, runner, runLog),
     testRunner: new MavenTestRunner(runner, { repoPath, localRepository: config.MAVEN_REPO_LOCAL }),
     pullRequests: new GhCliPullRequestHost(runner, { repoSlug }),
+    publisher: createPublisher(config, clock, night),
   };
+}
+
+function createPublisher(config: Config, clock: Clock, night: string): ReportPublisher {
+  return new MarkdownReportPublisher(clock, {
+    folder: join(config.RUNS_DIR, night),
+    redactor: new SecretRedactor(secretsIn(config)),
+    crew: [...crewAgents(config)].map(
+      ([name, { model, prompt }]) => `${name}: ${model}, prompt version ${prompt.version}`,
+    ),
+  });
 }
 
 function createFixer(config: Config, runner: CommandRunner, runLog: RunLog): CodeFixer {
@@ -144,44 +146,6 @@ function sonarConnection(config: Config, platform: Platform): SonarConnection {
     token: config.SONAR_TOKEN,
     organization: config.SONAR_ORGANIZATION,
     projectKey: config.SONAR_PROJECT_KEY,
-  };
-}
-
-export function scoutOptions(config: Config): ScoutIssuesOptions {
-  return {
-    policy: safeIssuePolicy({
-      allowedRules: config.ALLOWED_RULES,
-      allowedTypes: config.ALLOWED_TYPES,
-      maxSeverity: config.MAX_SEVERITY,
-      maxEffortMinutes: config.MAX_EFFORT_MINUTES,
-      excludedPaths: config.EXCLUDED_PATHS,
-    }),
-    maxTasksPerNight: config.MAX_TASKS_PER_NIGHT,
-    maxAttemptsPerTask: config.MAX_ATTEMPTS_PER_TASK,
-    maxRunUsd: config.MAX_RUN_USD,
-  };
-}
-
-export function fixOptions(config: Config): FixIssueOptions {
-  return {
-    fixLimits: new FixLimits({
-      maxFiles: config.MAX_FILES_PER_FIX,
-      maxLines: config.MAX_LINES_PER_FIX,
-      excludedPaths: config.EXCLUDED_PATHS,
-    }),
-    noGaming: new NoGamingPolicy(),
-    maxRunUsd: config.MAX_RUN_USD,
-    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
-  };
-}
-
-export function verifyOptions(config: Config): VerifyFixOptions {
-  return {
-    defaultBranch: config.TARGET_DEFAULT_BRANCH,
-    gateTimeoutMinutes: config.GATE_TIMEOUT_MINUTES,
-    autoMerge: config.AUTO_MERGE,
-    dryRun: false,
-    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
   };
 }
 
