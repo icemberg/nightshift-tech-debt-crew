@@ -91,7 +91,7 @@ export function createCrew(
   config: Config,
   platform: Platform,
   night: string,
-  { dryRun }: { readonly dryRun: boolean } = { dryRun: false },
+  { dryRun = false }: { readonly dryRun?: boolean } = {},
 ): Crew {
   const ports = createPorts(config, platform, night);
   const scouting = scoutOptions(config);

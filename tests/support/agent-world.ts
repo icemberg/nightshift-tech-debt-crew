@@ -21,10 +21,12 @@ export const MODEL = 'openai:gpt-4.1';
 export const AICREDITS_MODEL = 'aicredits:anthropic/claude-haiku-5.5';
 export const PRICE = { inputPerMillionUsd: 2, outputPerMillionUsd: 8 };
 
+const NO_TOKENS: ScriptedUsage = { input: 0, output: 0 };
+
 export function call(
   name: string,
   input: JsonObject = {},
-  usage: ScriptedUsage = { input: 0, output: 0 },
+  usage: ScriptedUsage = NO_TOKENS,
 ): ScriptedTurn {
   return { toolCalls: [{ name, arguments: input }], usage };
 }

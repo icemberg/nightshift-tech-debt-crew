@@ -30,6 +30,8 @@ import {
 export const TOOL_TEXT_CHARS = 200;
 export const TOOL_NIGHT = '2026-01-01';
 
+const FIRST_ATTEMPT: JsonObject = { taskKey: 'AX-1', attempt: 1 };
+
 export interface CrewTools {
   readonly tools: readonly ToolDefinition[];
   readonly board: CandidateBoard;
@@ -60,7 +62,7 @@ export function crewTools(world: World, { dryRun = false } = {}): CrewTools {
     tools,
     board,
     errors,
-    run: (name, input = {}, metadata = { taskKey: 'AX-1', attempt: 1 }) =>
+    run: (name, input = {}, metadata = FIRST_ATTEMPT) =>
       registry.execute(name, input, { metadata } as unknown as ToolExecutionContext),
   };
 }
