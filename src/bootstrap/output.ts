@@ -1,3 +1,4 @@
+import type { NightSummary } from '../domain/model/night-summary.ts';
 import type { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 
 /** What a command wants to print, one entry per line, and how the process ends. */
@@ -17,6 +18,37 @@ export function printable(lines: readonly string[], redactor: SecretRedactor): s
     .map((line) => redactor.redact(line).replaceAll(UNPRINTABLE, ' '))
     .map((line) => (line.length <= MAX_LINE_CHARS ? line : `${line.slice(0, MAX_LINE_CHARS)}...`))
     .join('\n');
+}
+
+export const NO_SANDBOX_WARNING =
+  "the target's tests run directly on this machine, with your rights (BUILD_PLAN.md Step 4b)";
+
+/** The numbers of a night, and who needs a human. */
+export function summaryLines(summary: NightSummary): readonly string[] {
+  const { estimatedUsd, coveredUsd, billableUsd } = summary.spend;
+  const counts = Object.entries(summary.countsByStatus).map(([status, count]) => [
+    `  ${status}`,
+    String(count),
+  ]);
+  const needsHuman = summary.needsHuman.map(({ key, reason }) => [
+    `  ${key}`,
+    reason ?? 'no reason recorded',
+  ]);
+  return [
+    ...columns([
+      ['Tasks', String(summary.totalTasks)],
+      ...counts,
+      ['Spend, full estimate', dollars(estimatedUsd)],
+      ['  covered by subscription', dollars(coveredUsd)],
+      ['  billable', dollars(billableUsd)],
+      ['Recovered crashes', String(summary.recoveredCrashes)],
+    ]),
+    ...(needsHuman.length === 0 ? [] : ['Needs a human', ...columns(needsHuman)]),
+  ];
+}
+
+function dollars(usd: number): string {
+  return `$${usd.toFixed(4)}`;
 }
 
 /** Lines the cells of each row up in columns; the last cell of a row keeps its own length. */

@@ -1,12 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AgentEnding } from '../../src/agents/agent-runner.ts';
-import { REPORTER_INPUT, SCOUT_INPUT } from '../../src/agents/inputs.ts';
+import { reporterInput, SCOUT_INPUT } from '../../src/agents/inputs.ts';
 import { AGENT_NAMES, loadPrompt, type AgentName } from '../../src/agents/prompts.ts';
 import { PermanentError } from '../../src/domain/errors.ts';
 import { nightSpend } from '../../src/domain/policies/budget.ts';
 import { TOOL_NIGHT } from '../support/agent-tools.ts';
 import { call, MODEL, say, startAgentWorld, type AgentWorld } from '../support/agent-world.ts';
+import { LOAD_OMEGA_TIMEOUT_MS, loadOmega } from '../support/issue-world.ts';
 import type { ScriptedTurn } from '../support/scripted-model-server.ts';
 import { aSafeIssue, aWorld, spend, type World } from '../support/use-case-world.ts';
 
@@ -20,6 +21,8 @@ interface WireRequest {
 
 describe('the agents on a scripted model', () => {
   let crew: AgentWorld | undefined;
+
+  beforeAll(loadOmega, LOAD_OMEGA_TIMEOUT_MS);
 
   afterEach(async () => {
     await crew?.server.close();
@@ -101,7 +104,7 @@ describe('the agents on a scripted model', () => {
       say('Published.'),
     ]);
 
-    await run(target, 'reporter', REPORTER_INPUT);
+    await run(target, 'reporter', reporterInput('SHIFT_END_TIME came'));
 
     expect(target.world.publisher.reports()).toMatchObject([
       { id: TOOL_NIGHT, narrative: 'We fixed 99 issues.', summary: { totalTasks: 0 } },

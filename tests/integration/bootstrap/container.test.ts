@@ -74,7 +74,8 @@ describe('the options of the use cases', () => {
   });
 
   it('give VerifyFix its branch, its deadline and the merge switch', () => {
-    expect(verifyOptions(config)).toEqual({
+    expect(verifyOptions(config, true)).toMatchObject({ dryRun: true });
+    expect(verifyOptions(config, false)).toEqual({
       defaultBranch: 'trunk',
       gateTimeoutMinutes: 12,
       autoMerge: true,

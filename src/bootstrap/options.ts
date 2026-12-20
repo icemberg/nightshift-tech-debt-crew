@@ -38,12 +38,12 @@ export function fixOptions(config: Config): FixIssueOptions {
   };
 }
 
-export function verifyOptions(config: Config): VerifyFixOptions {
+export function verifyOptions(config: Config, dryRun: boolean): VerifyFixOptions {
   return {
     defaultBranch: config.TARGET_DEFAULT_BRANCH,
     gateTimeoutMinutes: config.GATE_TIMEOUT_MINUTES,
     autoMerge: config.AUTO_MERGE,
-    dryRun: false,
+    dryRun,
     maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
   };
 }

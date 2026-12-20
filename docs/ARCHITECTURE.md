@@ -257,11 +257,26 @@ next one, so code links the runs:
 - The store holds at most one active run. After a crash the interrupted run is resumed first.
 
 **Shift loop (`agents/shift.ts`):**
-1. Start (or resume) the durable worker.
-2. Run Scout; it queues one durable run per selected issue (respecting `MAX_TASKS_PER_NIGHT`).
-3. The worker processes runs one at a time.
-4. Every `SCOUT_INTERVAL_MINUTES`, if the queue is empty and the budget allows, run Scout again.
-5. At `SHIFT_END_TIME`, stop taking new work, finish the current run, run Reporter.
+1. Log `shift.started`, or `shift.resumed` when the night's last shift never ended. A shift that begins
+   after `SHIFT_END_TIME` with nothing to resume does nothing, so it changes no finished report.
+2. Take a task in progress first (as after a crash), then the queue, one issue at a time. A process never
+   takes the same task twice.
+3. When the queue is empty, and at most every `SCOUT_INTERVAL_MINUTES`: code lists the candidates, and Scout
+   chooses among them. With no candidates no model is called. When Scout queues none of them, code queues
+   them all, in SonarQube's order.
+4. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, or when the circuit breaker opens
+   (§20). The current issue is finished, but gets no new attempt.
+5. Run Reporter, at once after a budget or breaker stop. When it publishes nothing, code publishes the same
+   numbers with a standard text. Then log `shift.ended`.
+
+**Dry run** (`shift --dry-run`): the same night, paid model and Tirion runs included, but `VerifyFix` stops
+after the tests, so nothing is pushed, opened or merged. Its ledger, log, trace, report and run store go in
+`<night>-dry-run` folders, so it never mixes with a real night.
+
+**Omega on Windows.** The crew uses nothing that fails there: the SQLite run store, resuming after a kill, the
+trace file, strict tools and the spend limit are tested on Windows. Not used: Omega's local sandbox with
+networking off (its docs: it refuses every command on Windows) and its command-line subagents (its docs:
+untested there). Node calls `node:sqlite` experimental on every system; `npm start` hides that warning.
 
 ### 8.1 Calling Tirion
 
@@ -359,7 +374,8 @@ On restart:
 In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 
 - `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
-  `data`. Events include `shift.started`, `shift.resumed`, `scout.selected`, `task.queued`, `fix.started`,
+  `data`. Events include `shift.started`, `shift.resumed`, `shift.circuit_opened`, `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
+  `agent.ended`, `task.failed`, `report.fallback`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `verify.not_published`, `task.needs_human`, `task.escalated`, `retry.scheduled`, `spend.recorded`
@@ -507,7 +523,7 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 | Requirement | Target |
 |---|---|
 | Unattended run | ≥ 6 h without human input (answering an agent counts as touching it) |
-| Crash recovery | resume within one worker poll after restart; zero duplicated side effects |
+| Crash recovery | resume within about a minute after a restart (`recoverStaleAfterMs`); zero duplicated side effects |
 | Correctness | 0 changes land without passing tests and the SonarQube gate |
 | Cost | hard cap per night on billable spend (`MAX_RUN_USD`, agents and Tirion together), plus Tirion's time and request caps |
 | Portability | Windows 11 and Pop!_OS with the same code |
@@ -654,11 +670,13 @@ NightShiftError (code, message, cause, context)
 - **Locked files (Windows):** replacing the ledger while another program has it open fails, so the
   rename gets 5 tries over about a second, then `LEDGER_WRITE_FAILED`; the old ledger stays intact.
 - **Per-task isolation:** the shift loop catches any error from one task, logs it with the task
-  key, moves that task to `NEEDS_HUMAN` or `RETRYABLE`, and continues with the next task.
-  One bad issue never stops the night.
-- **Circuit breaker for the night:** after `MAX_CONSECUTIVE_FAILURES` (default 3) tasks fail for
-  infrastructure reasons, the shift stops taking new work and writes the report. This avoids
-  burning the budget while a provider or SonarQube is down.
+  key (`task.failed`), moves that task to `NEEDS_HUMAN`, and continues with the next task.
+  One bad issue never stops the night. Only `INTERRUPTED`, `LEDGER_*` and `RUN_LOG_*` stop the whole shift:
+  the crew is being stopped, or it can no longer trust its own records. The task then keeps its status.
+- **Circuit breaker for the night:** after `MAX_CONSECUTIVE_FAILURES` (default 3) steps in a row fail for
+  infrastructure reasons (listing the issues counts as a step), the shift stops taking new work and writes
+  the report. This avoids burning the budget while a provider or SonarQube is down. A `DomainError` does
+  not count: it says nothing about the world outside.
 - **Start-up checks (`doctor`)** turn missing tools, tokens and config into one clear line each before
   the shift starts. One failed check never hides the others:
   - `tirion`, `git` and `mvn` tell their version; Maven also gets the real `-Dmaven.repo.local`.

@@ -27,8 +27,8 @@ morning you get a short report of what was fixed and what needs you.
 
 ## Status
 
-Work in progress: the checks, the dry run and the report below work; the night shift itself is
-being built.
+Work in progress: the crew runs a whole night, tested against scripted models and fake tools. It has not yet
+run a real night. The HTML report, Discord, the test sandbox and the evaluation are still to come.
 
 - [Architecture](docs/ARCHITECTURE.md): layers, agents, crash recovery
 - [Test strategy](docs/TESTING.md): unit to chaos and red-team testing, coverage and CI gates
@@ -49,6 +49,13 @@ your `PATH`, and a target repository that SonarQube Cloud has analysed.
 ```
 npm start -- doctor
 npm start -- scout --dry-run
+```
+
+4. Try a night that pushes nothing, then run the real one. Leave the terminal open:
+
+```
+npm start -- shift --dry-run
+npm start -- shift
 npm start -- report
 ```
 
@@ -56,11 +63,17 @@ npm start -- report
 |---|---|---|
 | `doctor` | one line per check: tools, settings, model API keys (present or missing), target repository, SonarQube, folders | 1 if a check fails |
 | `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
+| `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, or when too many steps failed in a row |
+| `shift --dry-run` | the same work, **paid model and Tirion runs included**, but pushes nothing and opens no pull request | as `shift` |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
 
 The dry run also asks GitHub, through git and `gh`, which issues an earlier night already published, and
 leaves those out. To let the crew try one again, close its pull request and delete its
 `nightshift/<issue key>` branch.
+
+If a shift is stopped, by Ctrl+C, a crash or a power cut, start the same command again: it goes on where it
+stopped, after up to a minute. The log, the Omega trace and `morning-report.md` of each night are in
+`runs/<date>/`. `MAX_RUN_USD` caps what you pay; runs of Tirion that your subscription covers do not count.
 
 Until the test sandbox is built (BUILD_PLAN.md Step 4b), the target's tests run directly on your
 machine, with your rights.

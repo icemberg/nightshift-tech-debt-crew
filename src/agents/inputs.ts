@@ -7,7 +7,11 @@ import { untrustedBlock } from '../domain/policies/untrusted-text.ts';
 
 export const SCOUT_INPUT =
   'Choose the issues to fix now, best first, and queue each one with a brief.';
-export const REPORTER_INPUT = 'The shift is over. Write and publish the morning report.';
+
+/** `why` is a fixed text of the shift that says why it ended. */
+export function reporterInput(why: string): string {
+  return `The shift is over, because ${why}. Write and publish the morning report.`;
+}
 
 /** The task of the Fixer. `diagnosis` is what the Verifier said when it handed the task back. */
 export function fixerInput(

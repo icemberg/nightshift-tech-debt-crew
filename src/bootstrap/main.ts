@@ -18,6 +18,9 @@ for (const [signal, stoppedExitCode] of STOP_SIGNALS) {
   });
 }
 
-const { text, exitCode } = await runCli(process.argv.slice(2), process.env, platform);
-console.log(text);
+const print = (line: string): void => {
+  console.log(line);
+};
+const { text, exitCode } = await runCli(process.argv.slice(2), process.env, platform, print);
+print(text);
 process.exitCode = exitCode;

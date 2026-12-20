@@ -20,6 +20,9 @@ export type ScriptedTurn =
   | { readonly refusal: string; readonly usage?: ScriptedUsage }
   | { readonly httpError: number; readonly message?: string };
 
+/** Fixed turns, each used once, or a function that answers each request body by what it says. */
+export type ModelScript = readonly ScriptedTurn[] | ((body: unknown) => ScriptedTurn);
+
 export interface RecordedModelRequest {
   readonly path: string;
   /** The request body as sent: model, messages, tools, stream. */
@@ -51,18 +54,20 @@ export class ScriptedModelServer {
   public readonly url: string;
   private readonly server: Server;
   private readonly turns: ScriptedTurn[];
+  private readonly answer: ((body: unknown) => ScriptedTurn) | undefined;
   private readonly received: RecordedModelRequest[] = [];
   private toolCallCount = 0;
 
-  private constructor(server: Server, origin: string, turns: readonly ScriptedTurn[]) {
+  private constructor(server: Server, origin: string, script: ModelScript) {
     this.server = server;
     this.url = `${origin}/v1`;
-    this.turns = [...turns];
+    this.turns = typeof script === 'function' ? [] : [...script];
+    this.answer = typeof script === 'function' ? script : undefined;
   }
 
-  public static async start(turns: readonly ScriptedTurn[]): Promise<ScriptedModelServer> {
+  public static async start(script: ModelScript): Promise<ScriptedModelServer> {
     const { server, origin } = await listenOnLoopback();
-    const stub = new ScriptedModelServer(server, origin, turns);
+    const stub = new ScriptedModelServer(server, origin, script);
     server.on('request', (request: IncomingMessage, response: ServerResponse) => {
       stub.respond(request, response).catch((error: unknown) => {
         response.destroy(error instanceof Error ? error : undefined);
@@ -92,7 +97,7 @@ export class ScriptedModelServer {
     }
     const body = parseJson(text);
     this.received.push(Object.freeze({ path, body }));
-    const turn = this.turns.shift();
+    const turn = this.answer?.(body) ?? this.turns.shift();
     if (turn === undefined) {
       sendJson(response, 500, apiError('The model script has no turns left', 'server_error'));
       return;

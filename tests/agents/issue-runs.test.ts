@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { PermanentError, TransientError } from '../../src/domain/errors.ts';
 import { gateResultForCommit } from '../../src/domain/policies/gate-result.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { call, say } from '../support/agent-world.ts';
 import {
+  LOAD_OMEGA_TIMEOUT_MS,
+  loadOmega,
   startIssueWorld,
   type IssueWorld,
   type IssueWorldOptions,
@@ -37,6 +39,8 @@ function passEveryGate(world: World): void {
 
 describe('the runs of one issue', () => {
   let crew: IssueWorld | undefined;
+
+  beforeAll(loadOmega, LOAD_OMEGA_TIMEOUT_MS);
 
   afterEach(async () => {
     await crew?.close();

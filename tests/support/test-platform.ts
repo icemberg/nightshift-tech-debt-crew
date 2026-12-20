@@ -1,0 +1,42 @@
+import { chatCompletionsModel } from '@future-agi/omega-core';
+
+import type { ModelFactory } from '../../src/agents/vendor-model.ts';
+import type { Platform } from '../../src/bootstrap/container.ts';
+import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
+import { FixedClock } from './fakes/fixed-clock.ts';
+
+// Erasable TypeScript only: shift-process.ts runs it with plain node.
+
+/** The real Omega client, pointed at a scripted model. */
+export function scriptedModelAt(modelUrl: string): ModelFactory {
+  return (model, apiKey) =>
+    chatCompletionsModel({
+      id: model,
+      model: model.slice(model.indexOf(':') + 1),
+      baseUrl: modelUrl,
+      apiKey,
+      retry: false,
+    });
+}
+
+export interface TestPlatformOptions {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** What every child process gets on top: the fake tools. */
+  readonly extraEnv: Readonly<Record<string, string>>;
+  readonly sonarUrl: string;
+  readonly modelUrl: string;
+}
+
+/** The real process runner with fake tools, a clock that never sleeps, a stub SonarQube and model. */
+export function testPlatform(options: TestPlatformOptions): Platform {
+  const runner = new ProcessRunner({ env: options.env });
+  return {
+    runner: {
+      run: (request) => runner.run({ ...request, env: { ...request.env, ...options.extraEnv } }),
+    },
+    clock: new FixedClock(),
+    sonarUrl: options.sonarUrl,
+    createModel: scriptedModelAt(options.modelUrl),
+    recoverStaleAfterMs: 500,
+  };
+}

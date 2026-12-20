@@ -111,8 +111,8 @@ user's account can read (including stored `gh` and Tirion sign-ins).
 > `scout --dry-run` and `report`. Tests: doctor reports each missing binary, token and config
 > value with exit code 1; config errors never show secrets.
 
-`scout` without `--dry-run` is refused: real queueing arrives with `shift` in Step 6. `report` prints the
-night's numbers as text; Step 7 adds the HTML and Markdown files, Discord and `PublishReport`.
+`scout` without `--dry-run` is refused: only `shift` (Step 6) queues tasks. `report` prints the night's
+numbers as text; `shift` writes them as Markdown, and Step 7 adds the HTML file and Discord.
 
 **Done when:** `doctor` passes on this machine and `scout --dry-run` lists safe candidates from
 the target project without changing anything.
@@ -125,15 +125,18 @@ Study Omega cookbook recipes 39, 41, 45, 46 and 52 first.
 > §20): Omega tools wrapping the use cases with strict zod schemas, versioned prompts in
 > src/agents/prompts with untrusted text in labelled, truncated blocks, the Scout, Fixer,
 > Verifier and Reporter agents, the per-issue durable run (Fixer → Verifier, one handoff back),
-> and shift.ts. Use SqliteDurableRunStore under .omega/, recoverStaleAfterMs, spendBudget and
+> and shift.ts. Use SqliteDurableRunStore under STATE_DIR, recoverStaleAfterMs, spendBudget and
 > OMEGA_TRACE_FILE. Add the `shift` command. Tests: agent tests with ScriptedModelServer
 > (TESTING.md §5.6) and the full red-team suite with a malicious scripted model (§5.8).
 
+**Built differently than first planned** (ARCHITECTURE.md §8 and §9): one durable run per step, linked by
+code, because a durable run ends at a handoff; and a small Markdown report, so that `shift` has something to
+publish.
+
 ## Step 7: Morning report
 
-> Wire PublishReport into the container and the `report` command, which so far only prints the numbers.
-> Implement report rendering (HTML + Markdown in RUNS_DIR/<night>/) and the optional Discord webhook
-> via ReportPublisher. Numbers come only from NightSummary. Tests: snapshot tests, HTML escaping of
+> `shift` already publishes a Markdown report (MarkdownReportPublisher, Step 6). Add the HTML report in
+> RUNS_DIR/<night>/ and the optional Discord webhook via ReportPublisher. Numbers come only from NightSummary. Tests: snapshot tests, HTML escaping of
 > hostile issue text, Discord length limits, and "report numbers ignore what the model claims".
 
 ## Step 8: End-to-end and chaos

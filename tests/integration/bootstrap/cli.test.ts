@@ -326,7 +326,8 @@ describe('the command line', { timeout: 60_000 }, () => {
 
   it.each([
     [],
-    ['shift'],
+    ['shift', 'now'],
+    ['shift', '--dry-run', 'now'],
     ['doctor', 'now'],
     ['scout'],
     ['scout', '--dry-run', 'now'],

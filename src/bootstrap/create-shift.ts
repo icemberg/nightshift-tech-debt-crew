@@ -1,0 +1,145 @@
+import { join } from 'node:path';
+
+import type { JsonObject, ModelProvider, ToolDefinition, TraceSink } from '@future-agi/omega-core';
+
+import { AgentRunner } from '../agents/agent-runner.ts';
+import { CandidateBoard } from '../agents/candidate-board.ts';
+import { CrewAgents } from '../agents/crew-agents.ts';
+import { DurableRuns } from '../agents/durable-runs.ts';
+import { IssueRuns } from '../agents/issue-runs.ts';
+import type { AgentName } from '../agents/prompts.ts';
+import { RunBudget, type RunBudgetOptions } from '../agents/run-budget.ts';
+import { openRunStore } from '../agents/run-store.ts';
+import { Shift, type AgentCall, type ShiftOptions } from '../agents/shift.ts';
+import { fixIssueTool } from '../agents/tools/fix-issue.ts';
+import { listCandidatesTool } from '../agents/tools/list-candidates.ts';
+import { markNeedsHumanTool } from '../agents/tools/mark-needs-human.ts';
+import { nightSummaryTool } from '../agents/tools/night-summary.ts';
+import { publishReportTool } from '../agents/tools/publish-report.ts';
+import { queueTaskTool } from '../agents/tools/queue-task.ts';
+import { ToolErrors } from '../agents/tools/tool-errors.ts';
+import { verifyFixTool } from '../agents/tools/verify-fix.ts';
+import { nightTrace } from '../agents/trace.ts';
+import { retryTransient } from '../application/retry.ts';
+import { apiKeyVariableOf } from '../config/models.ts';
+import type { Config } from '../config/schema.ts';
+import { toLogValue } from '../infrastructure/logging/log-value.ts';
+import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
+import { crewAgents } from './options.ts';
+
+/** Turns with tool calls a run may take: enough for each tool and a correction, too few to loop. */
+const MAX_TURNS = 6;
+
+export interface NightOptions {
+  /** The name of the night's folders, and the id of its report. */
+  readonly night: string;
+  readonly endsAt: Date;
+  readonly dryRun: boolean;
+}
+
+export interface OpenShift {
+  readonly shift: Shift;
+  readonly crew: Crew;
+  /** Releases the run store. */
+  close(): void;
+}
+
+/** Wires the agents, their tools and their runs around the use cases of one night. */
+export async function openShift(
+  config: Config,
+  platform: Platform,
+  options: NightOptions,
+): Promise<OpenShift> {
+  const { clock, recoverStaleAfterMs } = platform;
+  const crew = createCrew(config, platform, options.night, { dryRun: options.dryRun });
+  const { agents, runner, board, trace } = createAgents(config, platform, crew, options.night);
+  const store = await openRunStore(join(config.STATE_DIR, options.night, 'runs.sqlite'));
+  const runtime = agents.runtime(MAX_TURNS);
+  const runs = new DurableRuns({ runtime, store, trace, clock, recoverStaleAfterMs });
+  const issueRuns = new IssueRuns(
+    { ...crew, agents, runner, runs },
+    { maxRunUsd: config.MAX_RUN_USD, maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS },
+  );
+  const call = (name: AgentName, maxTurns: number): AgentCall => {
+    const runtime = agents.runtime(maxTurns);
+    return (input) => runner.run(name, () => runtime.run(agents.spec(name), { input }));
+  };
+  // The Scout may queue its candidates one per turn.
+  const scout = call('scout', config.MAX_TASKS_PER_NIGHT + MAX_TURNS);
+  const reporter = call('reporter', MAX_TURNS);
+  const parts = { ...crew, clock, board, issueRuns, scout, reporter };
+  const close = (): void => {
+    store.close();
+  };
+  return { shift: new Shift(parts, shiftOptions(config, options)), crew, close };
+}
+
+interface AgentParts {
+  readonly agents: CrewAgents;
+  readonly runner: AgentRunner;
+  readonly board: CandidateBoard;
+  readonly trace: TraceSink;
+}
+
+function createAgents(config: Config, platform: Platform, crew: Crew, night: string): AgentParts {
+  const { runLog, listCandidates } = crew;
+  const errors = new ToolErrors();
+  const retries = { clock: platform.clock, random: Math.random, runLog };
+  const board = new CandidateBoard(() =>
+    retryTransient(retries, { name: 'issues.list' }, () => listCandidates.execute()),
+  );
+  const redactor = createRedactor(config);
+  const trace = nightTrace(
+    join(config.RUNS_DIR, night, 'omega-trace.json'),
+    (data) => toLogValue(data, redactor) as JsonObject,
+  );
+  const agents = new CrewAgents({
+    agents: crewAgents(config),
+    providers: createProviders(config, platform),
+    tools: createTools(config, crew, { board, errors, night }),
+    trace,
+  });
+  const runner = new AgentRunner(new RunBudget(runLog, budgetOptions(config)), errors);
+  return { agents, runner, board, trace };
+}
+
+function createTools(
+  config: Config,
+  crew: Crew,
+  { board, errors, night }: { board: CandidateBoard; errors: ToolErrors; night: string },
+): readonly ToolDefinition[] {
+  const maxChars = config.MAX_UNTRUSTED_TEXT_CHARS;
+  return [
+    listCandidatesTool(board, errors, maxChars),
+    queueTaskTool(crew.queueTask, board, errors),
+    fixIssueTool(crew.fixIssue, errors, maxChars),
+    verifyFixTool(crew.verifyFix, errors, maxChars),
+    markNeedsHumanTool(crew.escalateTask, errors),
+    nightSummaryTool(crew.buildNightSummary, errors, maxChars),
+    publishReportTool(crew.publishReport, errors, night),
+  ];
+}
+
+/** One provider per model in use, each with the key of its vendor. loadConfig has checked the keys. */
+function createProviders(config: Config, platform: Platform): readonly ModelProvider[] {
+  const settings = new Map<string, unknown>(Object.entries(config));
+  const models = new Set([...crewAgents(config).values()].map(({ model }) => model));
+  return [...models].map((model) =>
+    platform.createModel(model, String(settings.get(apiKeyVariableOf(model) ?? ''))),
+  );
+}
+
+function budgetOptions({ MAX_RUN_USD, MODEL_PRICES }: Config): RunBudgetOptions {
+  const prices = Object.fromEntries(MODEL_PRICES.map(({ model, ...price }) => [model, price]));
+  return { maxRunUsd: MAX_RUN_USD, prices };
+}
+
+function shiftOptions(config: Config, { night, endsAt }: NightOptions): ShiftOptions {
+  return {
+    night,
+    endsAt,
+    scoutIntervalMinutes: config.SCOUT_INTERVAL_MINUTES,
+    maxConsecutiveFailures: config.MAX_CONSECUTIVE_FAILURES,
+    maxRunUsd: config.MAX_RUN_USD,
+  };
+}

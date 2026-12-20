@@ -9,7 +9,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "start": "node --env-file=.env src/bootstrap/main.ts",
+    "start": "node --disable-warning=ExperimentalWarning --env-file=.env src/bootstrap/main.ts",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",

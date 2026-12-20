@@ -3,15 +3,11 @@ import { InvalidConfigError, loadConfig, type Config } from '../config/schema.ts
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { runChecks, type SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { SETTINGS_CHECK_NAMES, settingsChecks, toolChecks, type Platform } from './container.ts';
-import { columns, type CommandOutput } from './output.ts';
+import { columns, NO_SANDBOX_WARNING, type CommandOutput } from './output.ts';
 
 type Row = readonly [status: 'OK' | 'FAIL' | 'WARN' | 'SKIP', name: string, detail: string];
 
-const NO_SANDBOX: Row = [
-  'WARN',
-  'test sandbox',
-  "the target's tests run directly on this machine, with your rights (BUILD_PLAN.md Step 4b)",
-];
+const NO_SANDBOX: Row = ['WARN', 'test sandbox', NO_SANDBOX_WARNING];
 
 /**
  * Checks what a night needs, one line each; any FAIL gives exit code 1. With invalid settings it still

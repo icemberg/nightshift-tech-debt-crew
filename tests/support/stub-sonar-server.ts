@@ -56,6 +56,7 @@ export class StubSonarServer {
   private readonly current = new Map<string, GateAnalysis>();
   private readonly log: StubSonarRequest[] = [];
   private readonly failures: ScriptedFailure[] = [];
+  private passedHeads: () => Readonly<Record<string, string>> = () => ({});
 
   private constructor(server: Server, url: string, scenario: StubSonarScenario) {
     this.server = server;
@@ -83,6 +84,11 @@ export class StubSonarServer {
   public analyse(pr: number | string, ...analyses: GateAnalysis[]): void {
     const key = String(pr);
     this.analyses.set(key, [...(this.analyses.get(key) ?? []), ...analyses]);
+  }
+
+  /** From now on SonarQube passes every pull request of this list, by number, at its current commit. */
+  public passPullRequests(heads: () => Readonly<Record<string, string>>): void {
+    this.passedHeads = heads;
   }
 
   /** The analysis the last pull request list served for this pull request, SHA included. */
@@ -201,6 +207,9 @@ export class StubSonarServer {
   private pullRequestList(params: URLSearchParams): Reply {
     if (params.get('project') !== this.scenario.projectKey) {
       return [404, errors('Project not found')];
+    }
+    for (const [key, sha] of Object.entries(this.passedHeads())) {
+      this.analyses.set(key, [{ sha, status: 'PASSED', failedConditions: [] }]);
     }
     const pullRequests = [...this.analyses.keys()].flatMap((key) => {
       const analysis = this.nextAnalysis(key);

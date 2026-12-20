@@ -1,13 +1,13 @@
 import type { CandidateList } from '../application/use-cases/list-candidates.ts';
 import { InvalidConfigError, loadConfig } from '../config/schema.ts';
 import { NightShiftError } from '../domain/errors.ts';
-import type { NightSummary } from '../domain/model/night-summary.ts';
 import type { SonarIssue } from '../domain/model/sonar-issue.ts';
 import { nightDate } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
 import { doctor } from './doctor.ts';
-import { columns, printable, type CommandOutput } from './output.ts';
+import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
+import { shiftCommand, type Announce } from './shift-command.ts';
 
 export interface CliResult {
   /** Safe to print: it holds no secret and no control character but its own line breaks. */
@@ -15,7 +15,7 @@ export interface CliResult {
   readonly exitCode: number;
 }
 
-type Command = (env: Environment, platform: Platform) => Promise<CommandOutput>;
+type Command = (env: Environment, platform: Platform, announce: Announce) => Promise<CommandOutput>;
 
 const USAGE_EXIT_CODE = 2;
 const USAGE = [
@@ -23,20 +23,30 @@ const USAGE = [
   '',
   '  doctor               check the tools, the settings, the target, SonarQube and the folders',
   '  scout --dry-run      list the issues the crew would queue now, and change nothing',
+  '  shift [--dry-run]    run the night: fix issues until SHIFT_END_TIME, then write the report;',
+  '                       a dry run pays for models and Tirion too, but pushes nothing',
   '  report [YYYY-MM-DD]  show the numbers of this night, or of the night that began on that date',
 ];
 
 // It becomes part of a path, so nothing but a date may pass.
 const NIGHT = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Runs one command. Every failure is a result too, so nothing unchecked reaches the terminal. */
+/**
+ * Runs one command. Every failure is a result too, so nothing unchecked reaches the terminal. `print` gets
+ * what a long command says before its result, just as safe to show.
+ */
 export async function runCli(
   args: readonly string[],
   env: Environment,
   platform: Platform,
+  print: (text: string) => void = () => undefined,
 ): Promise<CliResult> {
-  const { lines, exitCode } = await outputOf(commandFor(args), env, platform);
-  return Object.freeze({ text: printable(lines, createRedactor(env)), exitCode });
+  const redactor = createRedactor(env);
+  const announce: Announce = (lines) => {
+    print(printable(lines, redactor));
+  };
+  const { lines, exitCode } = await outputOf(commandFor(args), env, platform, announce);
+  return Object.freeze({ text: printable(lines, redactor), exitCode });
 }
 
 function commandFor([name, ...rest]: readonly string[]): Command | undefined {
@@ -44,9 +54,13 @@ function commandFor([name, ...rest]: readonly string[]): Command | undefined {
   if (name === 'doctor' && rest.length === 0) {
     return doctor;
   }
-  // Without --dry-run it would queue tasks that nothing can work on yet (BUILD_PLAN.md Step 6).
+  // Only the shift queues tasks, so that the Scout's choice and its briefs are never skipped.
   if (name === 'scout' && rest.length === 1 && option === '--dry-run') {
     return scoutDryRun;
+  }
+  if (name === 'shift' && (rest.length === 0 || (rest.length === 1 && option === '--dry-run'))) {
+    return (env, platform, announce) =>
+      shiftCommand(env, platform, announce, option === '--dry-run');
   }
   if (name === 'report' && rest.length <= 1 && (option === undefined || NIGHT.test(option))) {
     return (env, platform) => report(env, platform, option);
@@ -58,12 +72,13 @@ async function outputOf(
   command: Command | undefined,
   env: Environment,
   platform: Platform,
+  announce: Announce,
 ): Promise<CommandOutput> {
   if (command === undefined) {
     return { lines: USAGE, exitCode: USAGE_EXIT_CODE };
   }
   try {
-    return await command(env, platform);
+    return await command(env, platform, announce);
   } catch (error) {
     return { lines: errorLines(error), exitCode: 1 };
   }
@@ -135,30 +150,4 @@ async function report(
     return { lines: [`Night ${night}: nothing was recorded`], exitCode: 1 };
   }
   return { lines: [`Night ${night}`, ...summaryLines(summary)], exitCode: 0 };
-}
-
-function dollars(usd: number): string {
-  return `$${usd.toFixed(4)}`;
-}
-
-function summaryLines(summary: NightSummary): readonly string[] {
-  const counts = Object.entries(summary.countsByStatus).map(([status, count]) => [
-    `  ${status}`,
-    String(count),
-  ]);
-  const needsHuman = summary.needsHuman.map(({ key, reason }) => [
-    `  ${key}`,
-    reason ?? 'no reason recorded',
-  ]);
-  return [
-    ...columns([
-      ['Tasks', String(summary.totalTasks)],
-      ...counts,
-      ['Spend, full estimate', dollars(summary.spend.estimatedUsd)],
-      ['  covered by subscription', dollars(summary.spend.coveredUsd)],
-      ['  billable', dollars(summary.spend.billableUsd)],
-      ['Recovered crashes', String(summary.recoveredCrashes)],
-    ]),
-    ...(needsHuman.length === 0 ? [] : ['Needs a human', ...columns(needsHuman)]),
-  ];
 }

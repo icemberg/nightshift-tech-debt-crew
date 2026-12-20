@@ -4,14 +4,16 @@ import { runCli, type CliResult } from '../../src/bootstrap/cli.ts';
 import { createCrew, type Crew, type Platform } from '../../src/bootstrap/container.ts';
 import { loadConfig } from '../../src/config/schema.ts';
 import { nightDate } from '../../src/domain/policies/night-date.ts';
-import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
 import { installFakeBinaries, type FakeBinaries } from './bin/fake-binaries.ts';
+import { readGitHub } from './bin/fake-github.ts';
 import { validConfigEnv, type Env } from './config-env.ts';
 import { NOW } from './domain.ts';
-import { FixedClock } from './fakes/fixed-clock.ts';
+import { readText } from './harness-fs.ts';
+import { ScriptedModelServer, type ModelScript } from './scripted-model-server.ts';
 import { startStubSonar } from './sonar.ts';
 import type { StubSonarServer } from './stub-sonar-server.ts';
 import { TempGitRepo } from './temp-git-repo.ts';
+import { testPlatform } from './test-platform.ts';
 import { APP, APP_SOURCE } from './use-case-world.ts';
 
 export const CLI_NIGHT = nightDate(NOW, '06:00');
@@ -26,19 +28,18 @@ export class CliWorld {
   public readonly repo: TempGitRepo;
   public readonly fakes: FakeBinaries;
   public readonly sonar: StubSonarServer;
+  public readonly model: ScriptedModelServer;
   public readonly runsDir: string;
   public readonly stateDir: string;
   public readonly mavenDir: string;
   public readonly env: Env;
   public readonly platform: Platform;
 
-  private constructor(
-    parts: { repo: TempGitRepo; fakes: FakeBinaries; sonar: StubSonarServer },
-    settings: Env,
-  ) {
+  private constructor(parts: Pick<CliWorld, 'repo' | 'fakes' | 'sonar' | 'model'>, settings: Env) {
     this.repo = parts.repo;
     this.fakes = parts.fakes;
     this.sonar = parts.sonar;
+    this.model = parts.model;
     this.runsDir = join(this.repo.root, 'runs');
     this.stateDir = join(this.repo.root, 'state');
     this.mavenDir = join(this.repo.root, 'm2');
@@ -49,18 +50,21 @@ export class CliWorld {
       MAX_SEVERITY: 'MAJOR',
       ...settings,
     });
-    const runner = new ProcessRunner({ env: this.repo.env });
-    const { extraEnv } = this.fakes;
-    this.platform = {
-      runner: {
-        run: (request) => runner.run({ ...request, env: { ...request.env, ...extraEnv } }),
-      },
-      clock: new FixedClock(),
+    this.platform = testPlatform({
+      env: this.repo.env,
+      extraEnv: this.fakes.extraEnv,
       sonarUrl: this.sonar.url,
-    };
+      modelUrl: this.model.url,
+    });
   }
 
-  public static async create(settings: Env = {}): Promise<CliWorld> {
+  /** SonarQube passes every pull request from now on, at the commit its branch has then. */
+  public passEveryGate(): void {
+    this.sonar.passPullRequests(() => this.pullRequestHeads());
+  }
+
+  /** Without a model script, every model call fails. */
+  public static async create(settings: Env = {}, model: ModelScript = []): Promise<CliWorld> {
     const sonar = await startStubSonar(settings.SONAR_TOKEN ?? SONAR_TOKEN);
     const repo = await TempGitRepo.create({ files: { [APP]: APP_SOURCE } });
     const version = (stdout: string) => ({ rules: [{ args: [], exitCode: 0, stdout }] });
@@ -69,11 +73,27 @@ export class CliWorld {
       gh: { rules: [{ args: ['auth', 'status'], exitCode: 0 }], stateful: true },
       mvn: version('Apache Maven 3.9.6\nMaven home: /opt/maven\n'),
     });
-    return new CliWorld({ repo, fakes, sonar }, settings);
+    const server = await ScriptedModelServer.start(model);
+    return new CliWorld({ repo, fakes, sonar, model: server }, settings);
   }
 
-  public run(args: readonly string[], overrides: Env = {}): Promise<CliResult> {
-    return runCli(args, { ...this.env, ...overrides }, this.platform);
+  /** The commit on origin of each pull request fake gh knows, by number. */
+  public pullRequestHeads(): Readonly<Record<string, string>> {
+    const { pullRequests } = readGitHub(this.fakes.dir);
+    return Object.fromEntries(
+      pullRequests.map(({ number, branch }) => [
+        String(number),
+        readText(join(this.repo.originDir, 'refs', 'heads', ...branch.split('/'))).trim(),
+      ]),
+    );
+  }
+
+  public run(
+    args: readonly string[],
+    overrides: Env = {},
+    print?: (text: string) => void,
+  ): Promise<CliResult> {
+    return runCli(args, { ...this.env, ...overrides }, this.platform, print);
   }
 
   /** The wired use cases, on the same files as the commands. */
@@ -91,6 +111,7 @@ export class CliWorld {
 
   public async close(): Promise<void> {
     await this.sonar.close();
+    await this.model.close();
     this.fakes.cleanup();
     this.repo.cleanup();
   }

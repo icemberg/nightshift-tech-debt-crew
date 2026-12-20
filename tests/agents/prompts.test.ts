@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fixerInput, REPORTER_INPUT, SCOUT_INPUT, verifierInput } from '../../src/agents/inputs.ts';
+import { fixerInput, reporterInput, SCOUT_INPUT, verifierInput } from '../../src/agents/inputs.ts';
 import { AGENT_NAMES, loadPrompt } from '../../src/agents/prompts.ts';
 import { FixTask } from '../../src/domain/model/fix-task.ts';
 import { crewTools } from '../support/agent-tools.ts';
@@ -84,6 +84,6 @@ describe('the input of a run', () => {
   });
 
   it('holds no outside text for the Scout and the Reporter', () => {
-    expect(SCOUT_INPUT + REPORTER_INPUT).not.toMatch(/[<>]/);
+    expect(SCOUT_INPUT + reporterInput('SHIFT_END_TIME came')).not.toMatch(/[<>]/);
   });
 });

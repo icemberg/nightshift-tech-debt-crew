@@ -10,7 +10,7 @@ import { TOOL_TEXT_CHARS } from './agent-tools.ts';
 import { startAgentWorld, type AgentWorld } from './agent-world.ts';
 import { makeTempDir, removeTree } from './harness-fs.ts';
 import type { ScriptedTurn } from './scripted-model-server.ts';
-import { aWorld, verifyFix, type World } from './use-case-world.ts';
+import { aWorld, queueTask, verifyFix, type World } from './use-case-world.ts';
 
 export interface IssueWorldOptions {
   readonly world?: World;
@@ -26,6 +26,20 @@ export interface IssueWorld extends AgentWorld {
   readonly runs: DurableRuns;
   readonly issueRuns: IssueRuns;
   close(): Promise<void>;
+}
+
+/** The time `loadOmega` may take on a busy machine. */
+export const LOAD_OMEGA_TIMEOUT_MS = 60_000;
+
+/**
+ * Runs one agent once. Omega loads much of itself only then, which can take longer than a test may, so a
+ * suite does it first, in `beforeAll` with a limit of its own.
+ */
+export async function loadOmega(): Promise<void> {
+  const crew = await startIssueWorld([{ content: 'Hello.' }]);
+  await queueTask(crew.world);
+  await crew.issueRuns.work('AX-1', () => true);
+  await crew.close();
 }
 
 export async function startIssueWorld(

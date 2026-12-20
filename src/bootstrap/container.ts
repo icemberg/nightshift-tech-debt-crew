@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { createVendorModel, type ModelFactory } from '../agents/vendor-model.ts';
 import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
+import { EscalateTask } from '../application/use-cases/escalate-task.ts';
 import { FixIssue, type FixIssuePorts } from '../application/use-cases/fix-issue.ts';
 import { ListCandidates } from '../application/use-cases/list-candidates.ts';
 import { PublishReport, type PublishReportPorts } from '../application/use-cases/publish-report.ts';
+import { QueueTask } from '../application/use-cases/queue-task.ts';
 import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
 import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { SECRET_KEYS, type Config } from '../config/schema.ts';
@@ -46,6 +49,10 @@ export interface Platform {
   readonly clock: Clock;
   /** SonarQube Cloud, or a stub server in tests. */
   readonly sonarUrl: string;
+  /** The vendor of each model, or a scripted model in tests. */
+  readonly createModel: ModelFactory;
+  /** Replaces RECOVER_STALE_AFTER_MS, so that a test need not wait a minute after a crash. */
+  readonly recoverStaleAfterMs?: number;
 }
 
 /** The real machine. Its runner can also stop everything it started. */
@@ -54,6 +61,7 @@ export function createPlatform(env: Environment): Platform & { readonly runner: 
     runner: new ProcessRunner({ env }),
     clock: new SystemClock(),
     sonarUrl: SONAR_CLOUD_URL,
+    createModel: (model: string, apiKey: string) => createVendorModel(model, apiKey),
   });
 }
 
@@ -62,24 +70,37 @@ type CrewPorts = ScoutIssuesPorts & FixIssuePorts & VerifyFixPorts & PublishRepo
 export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
   readonly listCandidates: ListCandidates;
   readonly scoutIssues: ScoutIssues;
+  readonly queueTask: QueueTask;
+  readonly escalateTask: EscalateTask;
   readonly fixIssue: FixIssue;
   readonly verifyFix: VerifyFix;
   readonly buildNightSummary: BuildNightSummary;
   readonly publishReport: PublishReport;
 }
 
-/** The use cases for one night (`nightDate`), which has its own ledger and its own run log. */
-export function createCrew(config: Config, platform: Platform, night: string): Crew {
+/**
+ * The use cases for one night, which has its own ledger and its own run log. `night` names their folders:
+ * `nightDate`, or another name for a dry run. A dry run never pushes and opens no pull request.
+ */
+export function createCrew(
+  config: Config,
+  platform: Platform,
+  night: string,
+  { dryRun }: { readonly dryRun: boolean } = { dryRun: false },
+): Crew {
   const ports = createPorts(config, platform, night);
   const scouting = scoutOptions(config);
+  const { MAX_UNTRUSTED_TEXT_CHARS: maxUntrustedTextChars } = config;
   const buildNightSummary = new BuildNightSummary(ports);
   return Object.freeze({
     ledger: ports.ledger,
     runLog: ports.runLog,
     listCandidates: new ListCandidates(ports, scouting),
     scoutIssues: new ScoutIssues(ports, scouting),
+    queueTask: new QueueTask(ports, { ...scouting, maxUntrustedTextChars }),
+    escalateTask: new EscalateTask(ports, { maxUntrustedTextChars }),
     fixIssue: new FixIssue(ports, fixOptions(config)),
-    verifyFix: new VerifyFix(ports, verifyOptions(config)),
+    verifyFix: new VerifyFix(ports, verifyOptions(config, dryRun)),
     buildNightSummary,
     publishReport: new PublishReport(ports, buildNightSummary),
   });
@@ -180,9 +201,9 @@ export function settingsChecks(config: Config, platform: Platform): readonly Set
   ];
 }
 
-/** Removes the crew's secrets from text. Takes the environment, so it works with invalid settings. */
-export function createRedactor(env: Environment): SecretRedactor {
-  return new SecretRedactor(secretsIn(env));
+/** Removes the crew's secrets from text. Also takes the environment, to work with invalid settings. */
+export function createRedactor(settings: Environment | Config): SecretRedactor {
+  return new SecretRedactor(secretsIn(settings));
 }
 
 function secretsIn(settings: object): readonly string[] {

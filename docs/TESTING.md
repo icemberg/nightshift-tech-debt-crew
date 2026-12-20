@@ -69,7 +69,8 @@ Built once, shared by every suite:
 | `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, clock) |
 | `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
-| `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, so agent runs are deterministic and free |
+| `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, or answers each request by what it says (`honestCrew` plays every agent well), so agent runs are deterministic and free |
+| `shift-process.ts` | a whole `shift` in a process of its own, on the fake tools and stubs, for tests that kill it |
 | `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub; its home folder has its own git config, as `ProcessRunner` drops `GIT_*` variables |
 | `CliWorld` | the real container and commands on a `TempGitRepo`, the fake binaries and `StubSonarServer` |
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
@@ -151,7 +152,10 @@ For each adapter, with fake executables or the stub server:
 - Scout calls `queue_task` only with candidates it was given; invalid tool input is rejected and
   the agent gets an error result, not a crash.
 - Verifier hands back to Fixer at most once, then `mark_needs_human`.
-- A model refusal or empty answer → `NEEDS_HUMAN`, no retry loop.
+- A model refusal, an empty answer or an agent that only talks → `NEEDS_HUMAN`, no retry loop.
+- Each vendor's real Omega provider on a fake `fetch`: its address, its key, and a capped answer.
+- Shift loop, with fakes: order of work, isolation, breaker, budget, end time, resume, and both fallbacks.
+- A real process killed inside `fix_issue` and started again: one commit and one pull request.
 - Prompts: the fixed prefix contains no timestamps or ids (checked by rendering it twice).
 
 ### 5.7 E2E (hermetic)
