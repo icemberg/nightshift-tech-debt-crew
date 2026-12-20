@@ -155,6 +155,57 @@ describe('the command line', { timeout: 60_000 }, () => {
       expect(result.text).not.toContain(world.env.OPENAI_API_KEY);
     });
 
+    describe('with a model of aicredits', () => {
+      const AICREDITS = {
+        SCOUT_MODEL: 'aicredits:openai/gpt-6-luna',
+        REPORTER_MODEL: 'aicredits:anthropic/claude-haiku-5.5',
+        AICREDITS_API_KEY: 'the-aicredits-key',
+        MODEL_PRICES:
+          'openai:gpt-4.1=2/8,aicredits:openai/gpt-6-luna=1/4,aicredits:anthropic/claude-haiku-5.5=1/5',
+      };
+
+      it.each([
+        [99.99, 'OK', '₹99.99'],
+        [59.99, 'WARN', '₹59.99, below ₹60: the wallet may run out during the night'],
+      ])('shows a balance of %d, which does not fail it', async (rupees, status, detail) => {
+        world.model.setBalance(rupees);
+
+        const result = await world.run(['doctor'], AICREDITS);
+
+        expect(result.exitCode).toBe(0);
+        expect(rowsOf(result)).toContainEqual(['OK', 'AICREDITS_API_KEY', 'present']);
+        expect(rowsOf(result)).toContainEqual([status, 'aicredits balance', detail]);
+        expect(result.text).not.toContain(AICREDITS.AICREDITS_API_KEY);
+      });
+
+      it.each([401, 402])('fails when the credits answer HTTP %i', async (status) => {
+        world.model.answerCredits(status, { error: { message: 'no', type: 'x', code: status } });
+
+        const result = await world.run(['doctor'], AICREDITS);
+
+        expect(result.exitCode).toBe(1);
+        expect(namesWith('FAIL', result)).toEqual(['aicredits balance']);
+      });
+
+      it('says only that the key is missing when it is, and asks for no balance', async () => {
+        const before = world.model.creditsRequests().length;
+
+        const result = await world.run(['doctor'], { ...AICREDITS, AICREDITS_API_KEY: ' ' });
+
+        expect(namesWith('FAIL', result)).toEqual(['AICREDITS_API_KEY']);
+        expect(world.model.creditsRequests()).toHaveLength(before);
+      });
+    });
+
+    it('asks aicredits for nothing when no model uses it, also with a key', async () => {
+      const before = world.model.creditsRequests().length;
+
+      const result = await world.run(['doctor'], { AICREDITS_API_KEY: 'the-aicredits-key' });
+
+      expect(result.text).not.toContain('aicredits');
+      expect(world.model.creditsRequests()).toHaveLength(before);
+    });
+
     it('fails when a model in use has no price', async () => {
       const result = await world.run(['doctor'], { MODEL_PRICES: undefined });
 

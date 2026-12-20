@@ -69,7 +69,7 @@ Built once, shared by every suite:
 | `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, clock) |
 | `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
-| `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, or answers each request by what it says (`honestCrew` plays every agent well), so agent runs are deterministic and free |
+| `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, or answers each request by what it says (`honestCrew` plays every agent well), so agent runs are deterministic and free. It also plays the credits endpoint of aicredits |
 | `shift-process.ts` | a whole `shift` in a process of its own, on the fake tools and stubs, for tests that kill it |
 | `TempGitRepo` | creates a working repo plus a local bare `origin`, so real git push and branch checks run without GitHub; its home folder has its own git config, as `ProcessRunner` drops `GIT_*` variables |
 | `CliWorld` | the real container and commands on a `TempGitRepo`, the fake binaries and `StubSonarServer` |
@@ -165,7 +165,8 @@ the stub SonarQube and the scripted model:
 - **Mixed night:** one fix fails tests twice → `NEEDS_HUMAN`; one gate fails then passes on retry;
   one issue skipped by policy. The report matches exactly.
 - **Dry run:** no push, no PR, ledger and report still written.
-- **`doctor`:** a missing binary or token gives one clear message and exit code 1.
+- **`doctor`:** a missing binary or token gives one clear message and exit code 1. The aicredits balance is
+  asked for only when a model uses aicredits; below ₹60 it warns.
 
 ### 5.8 AI security (red team)
 The key idea: **assume the model is fully compromised.** The scripted model obeys every injected

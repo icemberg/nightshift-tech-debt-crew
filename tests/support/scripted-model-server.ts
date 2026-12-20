@@ -43,11 +43,12 @@ interface AssistantReply {
 }
 
 const COMPLETIONS_PATH = '/v1/chat/completions';
+const CREDITS_PATH = '/v1/credits';
 
 /**
  * An OpenAI-compatible Chat Completions stub. Each request takes the next scripted turn, so agent
  * runs are deterministic and free. Tool call ids count up from `call_1`. Once the script is used
- * up it answers 500, so a runaway agent loop fails fast.
+ * up it answers 500, so a runaway agent loop fails fast. It also plays the credits endpoint of aicredits.
  */
 export class ScriptedModelServer {
   /** The base URL to give an OpenAI client (ends with `/v1`). */
@@ -56,6 +57,8 @@ export class ScriptedModelServer {
   private readonly turns: ScriptedTurn[];
   private readonly answer: ((body: unknown) => ScriptedTurn) | undefined;
   private readonly received: RecordedModelRequest[] = [];
+  private readonly creditsKeys: string[] = [];
+  private credits: readonly [status: number, body: unknown] = creditsOf(99.99);
   private toolCallCount = 0;
 
   private constructor(server: Server, origin: string, script: ModelScript) {
@@ -80,6 +83,21 @@ export class ScriptedModelServer {
     return [...this.received];
   }
 
+  /** The wallet holds this many rupees from now on. */
+  public setBalance(rupees: number): void {
+    this.credits = creditsOf(rupees);
+  }
+
+  /** The credits endpoint answers exactly this from now on. */
+  public answerCredits(status: number, body: unknown): void {
+    this.credits = [status, body];
+  }
+
+  /** The Authorization header of each request for the credits. */
+  public creditsRequests(): readonly string[] {
+    return [...this.creditsKeys];
+  }
+
   public get remainingTurns(): number {
     return this.turns.length;
   }
@@ -91,6 +109,11 @@ export class ScriptedModelServer {
   private async respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const text = await readBody(request);
     const path = new URL(request.url ?? '/', this.url).pathname;
+    if (request.method === 'GET' && path === CREDITS_PATH) {
+      this.creditsKeys.push(request.headers.authorization ?? '');
+      sendJson(response, ...this.credits);
+      return;
+    }
     if (request.method !== 'POST' || path !== COMPLETIONS_PATH) {
       sendJson(response, 404, apiError(`Unknown route ${path}`, 'invalid_request_error'));
       return;
@@ -199,6 +222,10 @@ function stream(response: ServerResponse, id: string, model: string, reply: Assi
 
 function finishReason(reply: AssistantReply): string {
   return reply.toolCalls.length > 0 ? 'tool_calls' : 'stop';
+}
+
+function creditsOf(rupees: number): readonly [status: number, body: unknown] {
+  return [200, { data: { total_credits: rupees / 91, total_usage: 0, credits_inr: rupees } }];
 }
 
 function apiError(message: string, type: string): unknown {

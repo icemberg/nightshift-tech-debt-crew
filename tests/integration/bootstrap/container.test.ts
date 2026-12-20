@@ -86,11 +86,12 @@ describe('the options of the use cases', () => {
 });
 
 describe('createPlatform', () => {
-  it('uses the system clock and the real SonarQube Cloud', () => {
+  it('uses the system clock and the real SonarQube Cloud and aicredits', () => {
     const platform = createPlatform({});
 
     expect(platform.clock).toBeInstanceOf(SystemClock);
     expect(platform.sonarUrl).toBe('https://sonarcloud.io');
+    expect(platform.aicreditsUrl).toBe('https://api.aicredits.in/v1');
   });
 });
 

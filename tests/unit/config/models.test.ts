@@ -26,7 +26,7 @@ function envFor(vendor: string, overrides: Env = {}): Env {
 }
 
 describe('the model vendors', () => {
-  it('are the nine the crew supports, each with its own key', () => {
+  it('are the ten the crew supports, each with its own key', () => {
     expect(MODEL_API_KEYS).toEqual({
       openai: 'OPENAI_API_KEY',
       anthropic: 'ANTHROPIC_API_KEY',
@@ -37,6 +37,7 @@ describe('the model vendors', () => {
       sarvam: 'SARVAM_API_KEY',
       groq: 'GROQ_API_KEY',
       mistral: 'MISTRAL_API_KEY',
+      aicredits: 'AICREDITS_API_KEY',
     });
   });
 
@@ -64,6 +65,26 @@ describe('the model vendors', () => {
     expect(configErrorFor(env).context).toEqual({ variables: ['OPENAI_API_KEY', 'GROQ_API_KEY'] });
   });
 
+  it.each(['anthropic/claude-haiku-5.5', 'openai/gpt-6-luna'])(
+    'take the aicredits model %s, whose name holds a slash, with its price',
+    (name) => {
+      const env = envFor('aicredits', {
+        SCOUT_MODEL: `aicredits:${name}`,
+        MODEL_PRICES: `aicredits:some-model=1/2, aicredits:${name}=1/5`,
+        AICREDITS_API_KEY: 'a-key',
+      });
+
+      const config = loadConfig(env);
+
+      expect(config.SCOUT_MODEL).toBe(`aicredits:${name}`);
+      expect(config.MODEL_PRICES).toContainEqual({
+        model: `aicredits:${name}`,
+        inputPerMillionUsd: 1,
+        outputPerMillionUsd: 5,
+      });
+    },
+  );
+
   it.each([
     'glm:glm-4.6',
     'ollama:llama3',
@@ -77,7 +98,7 @@ describe('the model vendors', () => {
     expect(apiKeyVariableOf(model)).toBeUndefined();
     expect(error.context).toEqual({ variables: ['SCOUT_MODEL'] });
     expect(error.message).toContain(
-      'must be vendor:model, with one of the vendors openai, anthropic, gemini, deepseek, qwen, zai, sarvam, groq, mistral',
+      'must be vendor:model, with one of the vendors openai, anthropic, gemini, deepseek, qwen, zai, sarvam, groq, mistral, aicredits',
     );
   });
 

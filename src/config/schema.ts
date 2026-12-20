@@ -87,6 +87,7 @@ const SettingsSchema = z.object({
   SARVAM_API_KEY: text().optional(),
   GROQ_API_KEY: text().optional(),
   MISTRAL_API_KEY: text().optional(),
+  AICREDITS_API_KEY: text().optional(),
   MODEL_PRICES: modelPrices(),
   FIXER_TIRION_PROFILE: tirionName().optional(),
   FIXER_TIRION_MODEL: tirionName().optional(),

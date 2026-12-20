@@ -5,7 +5,7 @@ import {
   type ModelRequest,
   type ModelResponse,
 } from '@future-agi/omega-core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createVendorModel } from '../../src/agents/vendor-model.ts';
 import type { MODEL_API_KEYS } from '../../src/config/models.ts';
@@ -25,6 +25,7 @@ const ADDRESSES: Readonly<Record<keyof typeof MODEL_API_KEYS, string>> = {
   sarvam: 'https://api.sarvam.ai/v1/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
   mistral: 'https://api.mistral.ai/v1/chat/completions',
+  aicredits: 'https://api.aicredits.in/v1/chat/completions',
 };
 
 interface SentRequest {
@@ -90,6 +91,10 @@ async function callVendor(
 }
 
 describe('createVendorModel', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it.each(Object.entries(ADDRESSES))(
     'sends a call of %s to %s with its key and a capped answer',
     async (vendor, address) => {
@@ -114,6 +119,73 @@ describe('createVendorModel', () => {
 
     expect(openai.sent[0]?.body).not.toHaveProperty('service_tier');
     expect(JSON.stringify(anthropic.sent[0]?.body)).not.toMatch(/web_search|web_fetch/);
+  });
+
+  it('speaks the OpenAI tool format to aicredits, with the whole model name behind the vendor', async () => {
+    const sent: unknown[] = [];
+    const headers: Headers[] = [];
+    const model = createVendorModel('aicredits:anthropic/claude-haiku-5.5', KEY, (_input, init) => {
+      headers.push(new Headers(init?.headers));
+      sent.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+      return Promise.resolve(Response.json(answerFor('/chat/completions')));
+    });
+
+    await model.generate({
+      agent: { id: 'a', name: 'A', instructions: 'Work.', model: model.id },
+      messages: [
+        { role: 'user', content: 'Go.' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'call_1', name: 'do_work', arguments: { key: 'AX-1' } }],
+        },
+        { role: 'tool', toolCallId: 'call_1', name: 'do_work', content: '{"ok":true}' },
+      ],
+      tools: [{ name: 'do_work', description: 'Work.', inputSchema: { type: 'object' } }],
+      modalities: ['text'],
+    });
+
+    expect(headers[0]?.get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(sent).toMatchObject([
+      {
+        model: 'anthropic/claude-haiku-5.5',
+        tools: [{ type: 'function', function: { name: 'do_work' } }],
+        messages: expect.arrayContaining([
+          { role: 'tool', tool_call_id: 'call_1', content: '{"ok":true}' },
+        ]) as unknown,
+      },
+    ]);
+    // Left out means "auto" in this format.
+    expect((sent[0] as { tool_choice?: unknown }).tool_choice ?? 'auto').toBe('auto');
+  });
+
+  it('gives a call to aicredits 120 seconds', async () => {
+    vi.useFakeTimers();
+    let abortedAt: number | undefined;
+    const startedAt = Date.now();
+    const model = createVendorModel('aicredits:openai/gpt-6-luna', KEY, (_input, init) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          abortedAt ??= Date.now() - startedAt;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    });
+    const call = model
+      .generate({
+        agent: { id: 'a', name: 'A', instructions: 'Work.', model: model.id },
+        messages: [{ role: 'user', content: 'Go.' }],
+        tools: [],
+        modalities: ['text'],
+      })
+      .catch((error: unknown) => error);
+
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(abortedAt).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(abortedAt).toBe(120_000);
+    expect(await call).toBeInstanceOf(Error);
   });
 
   it('names the provider after the model, which is how an agent finds it', () => {

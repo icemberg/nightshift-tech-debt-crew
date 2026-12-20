@@ -36,6 +36,7 @@ export function testPlatform(options: TestPlatformOptions): Platform {
     },
     clock: new FixedClock(),
     sonarUrl: options.sonarUrl,
+    aicreditsUrl: options.modelUrl,
     createModel: scriptedModelAt(options.modelUrl),
     recoverStaleAfterMs: 500,
   };

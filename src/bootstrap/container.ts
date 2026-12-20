@@ -10,6 +10,7 @@ import { PublishReport, type PublishReportPorts } from '../application/use-cases
 import { QueueTask } from '../application/use-cases/queue-task.ts';
 import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
 import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
+import { AICREDITS_URL, isAicreditsModel } from '../config/models.ts';
 import { SECRET_KEYS, type Config } from '../config/schema.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
@@ -28,6 +29,7 @@ import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.t
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
+import { aicreditsBalanceCheck } from '../infrastructure/setup/aicredits-balance-check.ts';
 import { writableFolderCheck } from '../infrastructure/setup/folder-check.ts';
 import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
@@ -49,6 +51,8 @@ export interface Platform {
   readonly clock: Clock;
   /** SonarQube Cloud, or a stub server in tests. */
   readonly sonarUrl: string;
+  /** The API of aicredits, or a stub server in tests. */
+  readonly aicreditsUrl: string;
   /** The vendor of each model, or a scripted model in tests. */
   readonly createModel: ModelFactory;
   /** Replaces RECOVER_STALE_AFTER_MS, so that a test need not wait a minute after a crash. */
@@ -61,6 +65,7 @@ export function createPlatform(env: Environment): Platform & { readonly runner: 
     runner: new ProcessRunner({ env }),
     clock: new SystemClock(),
     sonarUrl: SONAR_CLOUD_URL,
+    aicreditsUrl: AICREDITS_URL,
     createModel: (model: string, apiKey: string) => createVendorModel(model, apiKey),
   });
 }
@@ -198,7 +203,22 @@ export function settingsChecks(config: Config, platform: Platform): readonly Set
     ...(MAVEN_REPO_LOCAL === undefined
       ? []
       : [writableFolderCheck('Maven repository', MAVEN_REPO_LOCAL)]),
+    ...balanceChecks(config, platform),
   ];
+}
+
+/** Only when an agent uses aicredits: nobody else needs its wallet. */
+function balanceChecks(config: Config, platform: Platform): readonly SetupCheck[] {
+  const { AICREDITS_API_KEY: apiKey } = config;
+  const inUse = [...crewAgents(config).values()].some(({ model }) => isAicreditsModel(model));
+  return apiKey === undefined || !inUse
+    ? []
+    : [
+        aicreditsBalanceCheck(createHttp(platform.clock), {
+          baseUrl: platform.aicreditsUrl,
+          apiKey,
+        }),
+      ];
 }
 
 /** Removes the crew's secrets from text. Also takes the environment, to work with invalid settings. */

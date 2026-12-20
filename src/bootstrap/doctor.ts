@@ -1,7 +1,11 @@
 import { modelKeyStatuses } from '../config/models.ts';
 import { InvalidConfigError, loadConfig, type Config } from '../config/schema.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
-import { runChecks, type SetupCheck } from '../infrastructure/setup/setup-check.ts';
+import {
+  runChecks,
+  type CheckResult,
+  type SetupCheck,
+} from '../infrastructure/setup/setup-check.ts';
 import { SETTINGS_CHECK_NAMES, settingsChecks, toolChecks, type Platform } from './container.ts';
 import { columns, NO_SANDBOX_WARNING, type CommandOutput } from './output.ts';
 
@@ -70,5 +74,12 @@ async function withInvalidSettings(
 
 async function rowsOf(checks: readonly SetupCheck[]): Promise<readonly Row[]> {
   const results = await runChecks(checks);
-  return results.map(({ name, ok, detail }): Row => [ok ? 'OK' : 'FAIL', name, detail]);
+  return results.map((result): Row => [statusOf(result), result.name, result.detail]);
+}
+
+function statusOf({ ok, warn }: CheckResult): Row[0] {
+  if (!ok) {
+    return 'FAIL';
+  }
+  return warn === true ? 'WARN' : 'OK';
 }

@@ -428,7 +428,10 @@ Main groups:
   | `anthropic` | `ANTHROPIC_API_KEY` | `sarvam` | `SARVAM_API_KEY` |
   | `gemini` | `GEMINI_API_KEY` | `groq` | `GROQ_API_KEY` |
   | `deepseek` | `DEEPSEEK_API_KEY` | `mistral` | `MISTRAL_API_KEY` |
-  | `qwen` | `DASHSCOPE_API_KEY` | | |
+  | `qwen` | `DASHSCOPE_API_KEY` | `aicredits` | `AICREDITS_API_KEY` |
+
+  `aicredits` is aicredits.in, a gateway to the models of other vendors, paid from a wallet in rupees. Its model
+  names hold a slash: `aicredits:anthropic/claude-haiku-5.5`.
 
 A setting may come from `.env` or from the real environment of the process. Node keeps a variable that is
 already set, so the real environment wins over `.env`, and an empty line in `.env` does not blank it.
@@ -590,11 +593,13 @@ Defences, in layers:
 ## 18. Models and prompts
 
 - **Provider-neutral.** Each agent's model is a config value (`SCOUT_MODEL`, `FIXER_MODEL`,
-  `VERIFIER_MODEL`, `REPORTER_MODEL`) in the form `vendor:model`, with one of the nine vendors in §11.
+  `VERIFIER_MODEL`, `REPORTER_MODEL`) in the form `vendor:model`, with one of the ten vendors in §11.
   Choosing the provider is a setup decision, not a code change.
 - **Calls** go straight to the vendor with exactly the key of the settings: Omega gets an empty environment,
   and its gateway, priority service and server-side web search are off. A refused call (HTTP 429, 502 to 504)
   is sent again at most 3 times.
+- **aicredits** is reached through Omega's OpenAI-compatible client at `https://api.aicredits.in/v1`. A call may
+  take 120 seconds, which is how long aicredits itself waits for the vendor behind it.
 - **Budget:** each run may spend what is left of `MAX_RUN_USD`; Omega refuses a call that could go over it,
   and a call outside a budget. A failed call counts with the most it can have cost. A call may use 8,192
   output tokens (4,096 for Anthropic models, which is Omega's own limit), or fewer when less money is left.
@@ -687,7 +692,9 @@ NightShiftError (code, message, cause, context)
     `api/issues/search` answers a project that does not exist with an empty list.
   - The ledger, run-log and Maven folders take new files.
   - Each API key the four models need is `present` or `missing`, also when other settings are invalid.
-    Its value is never shown, and whether the vendor accepts it is not checked.
+    Its value is never shown, and whether the vendor accepts it is not checked, except for aicredits.
+  - When a model uses aicredits, `GET /v1/credits` tells the balance of its wallet in rupees. Below ₹60 is a
+    `WARN`. A refused key, an empty wallet or a used-up key budget is a `FAIL`.
 
 ## 21. Failure modes
 

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { ProcessRunner } from '../../../src/infrastructure/process/process-runner.ts';
+import type { SetupCheck } from '../../../src/infrastructure/setup/setup-check.ts';
 import {
   githubSlugOf,
   targetRepoCheck,
@@ -64,7 +65,7 @@ describe('targetRepoCheck', { timeout: 60_000 }, () => {
     folders.removeAll();
   });
 
-  function check(repoPath = repo.workDir, repoSlug = SLUG): Promise<string> {
+  function check(repoPath = repo.workDir, repoSlug = SLUG): ReturnType<SetupCheck['run']> {
     const runner = new ProcessRunner({ env: repo.env });
     return targetRepoCheck(runner, { repoPath, repoSlug }).run();
   }

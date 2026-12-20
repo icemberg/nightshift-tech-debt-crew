@@ -11,11 +11,15 @@ export const MODEL_API_KEYS = Object.freeze({
   sarvam: 'SARVAM_API_KEY',
   groq: 'GROQ_API_KEY',
   mistral: 'MISTRAL_API_KEY',
+  aicredits: 'AICREDITS_API_KEY',
 } as const);
 
 export type ModelApiKey = (typeof MODEL_API_KEYS)[keyof typeof MODEL_API_KEYS];
 
 const KEY_BY_VENDOR: ReadonlyMap<string, ModelApiKey> = new Map(Object.entries(MODEL_API_KEYS));
+
+/** The API of aicredits.in, a gateway to the models of many vendors. Omega does not know it. */
+export const AICREDITS_URL = 'https://api.aicredits.in/v1';
 
 /** The variables that name the model of an agent. */
 export const MODEL_SETTINGS = [
@@ -38,6 +42,10 @@ const MODEL_ID = /^([a-z]+):\S+$/;
 /** The key a vendor:model id needs, or undefined when it has another form or an unknown vendor. */
 export function apiKeyVariableOf(model: string): ModelApiKey | undefined {
   return KEY_BY_VENDOR.get(MODEL_ID.exec(model)?.[1] ?? '');
+}
+
+export function isAicreditsModel(model: string): boolean {
+  return apiKeyVariableOf(model) === MODEL_API_KEYS.aicredits;
 }
 
 /** Reads vendor:model=input/output, or gives undefined when the text is anything else. */
