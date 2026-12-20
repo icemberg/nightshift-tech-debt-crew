@@ -133,7 +133,7 @@ describe('the wired crew', { timeout: 120_000 }, () => {
       pullRequestUrl: 'https://github.com/icemberg/sample-java/pull/1',
     });
     expect(await world.repo.originSha('nightshift/AX-1')).toBe(sha);
-    expect(summary).toMatchObject({ totalTasks: 1, spendUsd: 0.00351 });
+    expect(summary).toMatchObject({ totalTasks: 1, spend: { billableUsd: 0.00351 } });
     const calls = world.fakes.calls();
     const tirion = calls.find(({ bin }) => bin === 'tirion');
     const mvn = calls.find(({ bin }) => bin === 'mvn');

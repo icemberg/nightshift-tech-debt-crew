@@ -275,25 +275,28 @@ describe('the command line', { timeout: 60_000 }, () => {
       const stuck = FixTask.queue(aSafeIssue('AX-2'), { maxAttempts: 2, now: NOW });
       await ledger.save(queued);
       await ledger.save(stuck.transition({ type: 'escalate', reason: 'merge\nconflict' }, NOW));
-      await runLog.append({ level: 'info', event: SPEND_EVENT, data: { id: 'a', usd: 1.25 } });
+      const data = { id: 'a', usd: 1.25, coveredUsd: 1 };
+      await runLog.append({ level: 'info', event: SPEND_EVENT, data });
       await runLog.append({ level: 'info', event: 'shift.resumed', data: {} });
 
       expect(await world.run(['report'])).toEqual({
         exitCode: 0,
         text: [
           `Night ${CLI_NIGHT}`,
-          'Tasks              2',
-          '  QUEUED           1',
-          '  FIXING           0',
-          '  FIXED            0',
-          '  AWAITING_GATE    0',
-          '  READY            0',
-          '  MERGED           0',
-          '  RETRYABLE        0',
-          '  NEEDS_HUMAN      1',
-          '  SKIPPED          0',
-          'Spend              $1.2500',
-          'Recovered crashes  1',
+          'Tasks                      2',
+          '  QUEUED                   1',
+          '  FIXING                   0',
+          '  FIXED                    0',
+          '  AWAITING_GATE            0',
+          '  READY                    0',
+          '  MERGED                   0',
+          '  RETRYABLE                0',
+          '  NEEDS_HUMAN              1',
+          '  SKIPPED                  0',
+          'Spend, full estimate       $1.2500',
+          '  covered by subscription  $1.0000',
+          '  billable                 $0.2500',
+          'Recovered crashes          1',
           'Needs a human',
           '  AX-2  merge conflict',
         ].join('\n'),

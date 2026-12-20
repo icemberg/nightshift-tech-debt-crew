@@ -1,6 +1,6 @@
 import type { SonarIssue } from '../../domain/model/sonar-issue.ts';
 import { branchFor, isSafeIssueKey } from '../../domain/policies/branch-policy.ts';
-import { isBudgetReached, spentUsd } from '../../domain/policies/budget.ts';
+import { isBudgetReached, nightSpend } from '../../domain/policies/budget.ts';
 import type { IssueSpecification } from '../../domain/policies/issue-specification.ts';
 import type { IssueSource } from '../../domain/ports/issue-source.ts';
 import type { PullRequestHost } from '../../domain/ports/pull-request-host.ts';
@@ -69,7 +69,7 @@ export class ListCandidates {
 
   public async execute(): Promise<CandidateList> {
     const { issueSource, ledger, runLog, workspace } = this.#ports;
-    if (isBudgetReached(spentUsd(await runLog.readAll()), this.#options.maxRunUsd)) {
+    if (isBudgetReached(nightSpend(await runLog.readAll()), this.#options.maxRunUsd)) {
       return BUDGET_REACHED;
     }
     const issues = await issueSource.listOpenIssues();

@@ -33,7 +33,11 @@ describe('recorded Tirion results', () => {
     const outcome = await tirionFixer(runner, runLog).fix(REQUEST);
 
     expect(outcome.status).toBe(status);
-    expect((await runLog.readAll())[0]).toMatchObject({ event: 'spend.recorded', data: { usd } });
+    // The recorded runs were on a subscription that covered everything.
+    expect((await runLog.readAll())[0]).toMatchObject({
+      event: 'spend.recorded',
+      data: { usd, coveredUsd: usd },
+    });
   });
 
   it('not-started.json (exit 1) is an error that says why, and cost nothing', async () => {

@@ -137,6 +137,10 @@ async function report(
   return { lines: [`Night ${night}`, ...summaryLines(summary)], exitCode: 0 };
 }
 
+function dollars(usd: number): string {
+  return `$${usd.toFixed(4)}`;
+}
+
 function summaryLines(summary: NightSummary): readonly string[] {
   const counts = Object.entries(summary.countsByStatus).map(([status, count]) => [
     `  ${status}`,
@@ -150,7 +154,9 @@ function summaryLines(summary: NightSummary): readonly string[] {
     ...columns([
       ['Tasks', String(summary.totalTasks)],
       ...counts,
-      ['Spend', `$${summary.spendUsd.toFixed(4)}`],
+      ['Spend, full estimate', dollars(summary.spend.estimatedUsd)],
+      ['  covered by subscription', dollars(summary.spend.coveredUsd)],
+      ['  billable', dollars(summary.spend.billableUsd)],
       ['Recovered crashes', String(summary.recoveredCrashes)],
     ]),
     ...(needsHuman.length === 0 ? [] : ['Needs a human', ...columns(needsHuman)]),

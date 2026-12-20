@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { summarizeNight } from '../../../src/domain/model/night-summary.ts';
 import { NOW, taskIn } from '../../support/domain.ts';
 
-const EXTRAS = { recoveredCrashes: 1, spendUsd: 3.25 };
+const SPEND = { estimatedUsd: 3.25, coveredUsd: 3, billableUsd: 0.25 };
+const EXTRAS = { recoveredCrashes: 1, spend: SPEND };
 
 describe('summarizeNight', () => {
   it('counts every status, zeros included', () => {
@@ -35,7 +36,7 @@ describe('summarizeNight', () => {
     const summary = summarizeNight([], EXTRAS);
 
     expect(summary.recoveredCrashes).toBe(1);
-    expect(summary.spendUsd).toBe(3.25);
+    expect(summary.spend).toEqual(SPEND);
     expect(summary.totalTasks).toBe(0);
   });
 

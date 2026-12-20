@@ -7,12 +7,16 @@ import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 import { withTempFile } from '../process/temp-file.ts';
 import { fixPrompt } from './fix-prompt.ts';
-import { mayHaveSpent, outcomeOf, tirionResultSchema, type TirionResult } from './tirion-result.ts';
+import {
+  costOf,
+  mayHaveSpent,
+  outcomeOf,
+  tirionResultSchema,
+  type TirionResult,
+} from './tirion-result.ts';
 
 /** Logged when a run may have cost more than `spend.recorded` says, so MAX_RUN_USD misses it. */
 export const SPEND_UNKNOWN_EVENT = 'spend.unknown';
-
-const MICROS_PER_USD = 1_000_000;
 
 /** How much longer we wait than Tirion's own timeout, so it can finish and report its cost. */
 const EXTRA_WAIT_SECONDS = 60;
@@ -87,8 +91,8 @@ export class TirionCliCodeFixer implements CodeFixer {
   }
 
   /**
-   * Logs the API-price estimate of the run, including what a subscription covers. The session id makes
-   * every run count, also two runs of one attempt, and each of them once.
+   * Logs the API-price estimate of the run and the part of it a subscription covers. The session id
+   * makes every run count, also two runs of one attempt, and each of them once.
    */
   async #recordSpend(
     task: FixTaskState,
@@ -97,13 +101,13 @@ export class TirionCliCodeFixer implements CodeFixer {
   ): Promise<void> {
     const taskKey = task.issue.key;
     const attempt = task.attempts.length;
-    const { session_id: session, usage } = parse.ok ? parse.value : {};
-    const total = usage?.session?.estimated_usd_micros;
-    const known = total ?? usage?.turn?.estimated_usd_micros;
-    if (typeof session === 'string' && typeof known === 'number') {
-      const data = { id: `${taskKey}/${String(attempt)}/${session}`, usd: known / MICROS_PER_USD };
+    const session = parse.ok ? parse.value.session_id : undefined;
+    const cost = parse.ok ? costOf(parse.value) : undefined;
+    if (typeof session === 'string' && cost !== undefined) {
+      const id = `${taskKey}/${String(attempt)}/${session}`;
+      const data = { id, usd: cost.usd, coveredUsd: cost.coveredUsd };
       await this.#runLog.append({ level: 'info', event: SPEND_EVENT, taskKey, data });
-      if (typeof total === 'number') {
+      if (!cost.isPartial) {
         return;
       }
     }

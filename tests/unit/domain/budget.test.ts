@@ -4,8 +4,8 @@ import {
   SHIFT_RESUMED_EVENT,
   SPEND_EVENT,
   isBudgetReached,
+  nightSpend,
   recoveredCrashes,
-  spentUsd,
 } from '../../../src/domain/policies/budget.ts';
 import type { RunEvent } from '../../../src/domain/ports/run-log.ts';
 
@@ -13,15 +13,51 @@ function logged(event: string, data: Record<string, unknown> = {}): RunEvent {
   return { ts: '2026-01-01T22:00:00.000Z', level: 'info', event, data };
 }
 
-describe('spentUsd', () => {
-  it('adds the amount of every spend event', () => {
+const NOTHING = { estimatedUsd: 0, coveredUsd: 0, billableUsd: 0 };
+
+describe('nightSpend', () => {
+  it('adds up every spend event, and bills what no subscription covers', () => {
     const events = [
-      logged(SPEND_EVENT, { id: 'fix-1', usd: 0.25 }),
+      logged(SPEND_EVENT, { id: 'fix-1', usd: 0.25, coveredUsd: 0.25 }),
       logged('fix.started'),
-      logged(SPEND_EVENT, { id: 'fix-2', usd: 0.5 }),
+      logged(SPEND_EVENT, { id: 'fix-2', usd: 0.5, coveredUsd: 0.125 }),
+      logged(SPEND_EVENT, { id: 'agent-1', usd: 1, coveredUsd: 0 }),
     ];
 
-    expect(spentUsd(events)).toBe(0.75);
+    expect(nightSpend(events)).toEqual({
+      estimatedUsd: 1.75,
+      coveredUsd: 0.375,
+      billableUsd: 1.375,
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['text', '1'],
+    ['negative', -1],
+    ['NaN', Number.NaN],
+    ['infinite', Number.POSITIVE_INFINITY],
+  ])('bills the whole amount when the covered part is %s', (_what, coveredUsd) => {
+    const spend = nightSpend([logged(SPEND_EVENT, { id: 'a', usd: 1, coveredUsd })]);
+
+    expect(spend).toEqual({ estimatedUsd: 1, coveredUsd: 0, billableUsd: 1 });
+  });
+
+  it('never covers more than the amount itself', () => {
+    const events = [
+      logged(SPEND_EVENT, { id: 'a', usd: 1, coveredUsd: 5 }),
+      logged(SPEND_EVENT, { id: 'b', usd: 2, coveredUsd: 0 }),
+    ];
+
+    expect(nightSpend(events)).toEqual({ estimatedUsd: 3, coveredUsd: 1, billableUsd: 2 });
+  });
+
+  it('bills exactly nothing for many fully covered runs', () => {
+    const events = Array.from({ length: 50 }, (_item, n) =>
+      logged(SPEND_EVENT, { id: String(n), usd: 0.1 * n, coveredUsd: 0.1 * n }),
+    );
+
+    expect(nightSpend(events).billableUsd).toBe(0);
   });
 
   it('counts a replayed spend event once', () => {
@@ -30,7 +66,7 @@ describe('spentUsd', () => {
       logged(SPEND_EVENT, { id: 'fix-1', usd: 0.25 }),
     ];
 
-    expect(spentUsd(events)).toBe(0.25);
+    expect(nightSpend(events).billableUsd).toBe(0.25);
   });
 
   it.each([
@@ -41,11 +77,11 @@ describe('spentUsd', () => {
     ['an infinite amount', { id: 'a', usd: Number.POSITIVE_INFINITY }],
     ['NaN', { id: 'a', usd: Number.NaN }],
   ])('ignores an entry with %s', (_label, data) => {
-    expect(spentUsd([logged(SPEND_EVENT, data)])).toBe(0);
+    expect(nightSpend([logged(SPEND_EVENT, data)])).toEqual(NOTHING);
   });
 
   it('is zero for an empty log', () => {
-    expect(spentUsd([])).toBe(0);
+    expect(nightSpend([])).toEqual(NOTHING);
   });
 });
 
@@ -54,8 +90,10 @@ describe('isBudgetReached', () => {
     [1.99, 2, false],
     [2, 2, true],
     [2.01, 2, true],
-  ])('spent %d of %d: %s', (spent, max, reached) => {
-    expect(isBudgetReached(spent, max)).toBe(reached);
+  ])('billed %d of %d: %s', (billableUsd, max, reached) => {
+    const spend = { estimatedUsd: 100, coveredUsd: 100 - billableUsd, billableUsd };
+
+    expect(isBudgetReached(spend, max)).toBe(reached);
   });
 });
 

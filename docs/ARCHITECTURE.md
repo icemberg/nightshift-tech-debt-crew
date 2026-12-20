@@ -285,8 +285,11 @@ brief and any feedback follow, each in its own labelled block (§17). The file i
 | exit 0 or 1 with an unreadable result | `PermanentError` `INVALID_RESPONSE` |
 
 **Spend.** Every run logs `spend.recorded` before its outcome is returned, with the id
-`<issue key>/<attempt>/<session id>`, so two paid runs of one attempt both count. The amount is Tirion's
-full API-price estimate, including what a subscription covers. `spend.unknown` warns of a run that may
+`<issue key>/<attempt>/<session id>`, so two paid runs of one attempt both count. `usd` is Tirion's full
+API-price estimate and `coveredUsd` the part a subscription covers (`subscription_covered_usd_micros`, at
+most the estimate, and 0 when Tirion does not say). `MAX_RUN_USD` caps the billable rest, so runs that a
+subscription covers in full are limited only by the task, attempt, time and request limits.
+`spend.unknown` warns of a run that may
 have cost more than was recorded, such as one that had to be killed: `MAX_RUN_USD` cannot see that part.
 
 **SonarQube in the loop.** Vortex (Tirion's built-in SonarQube check) needs a paid Sonar
@@ -345,7 +348,8 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `task.needs_human`, `retry.scheduled`, `spend.recorded`
-  (`data: { id, usd }`, each id counted once towards `MAX_RUN_USD`), `spend.unknown`, `report.published`,
+  (`data: { id, usd, coveredUsd }`, each id counted once; `usd` minus `coveredUsd` counts towards
+  `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
 - `omega-trace.jsonl`: Omega's own trace (`OMEGA_TRACE_FILE`).
 - `morning-report.html` + `.md`: the report.
@@ -487,7 +491,7 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 | Unattended run | ≥ 6 h without human input (answering an agent counts as touching it) |
 | Crash recovery | resume within one worker poll after restart; zero duplicated side effects |
 | Correctness | 0 changes land without passing tests and the SonarQube gate |
-| Cost | hard cap per night (`MAX_RUN_USD` per agent run × tasks, plus Tirion time caps) |
+| Cost | hard cap per night on billable spend (`MAX_RUN_USD`, agents and Tirion together), plus Tirion's time and request caps |
 | Portability | Windows 11 and Pop!_OS with the same code |
 
 ### 15.3 Load estimate (one night)

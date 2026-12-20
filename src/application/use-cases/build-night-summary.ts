@@ -1,5 +1,5 @@
 import { summarizeNight, type NightSummary } from '../../domain/model/night-summary.ts';
-import { recoveredCrashes, spentUsd } from '../../domain/policies/budget.ts';
+import { nightSpend, recoveredCrashes } from '../../domain/policies/budget.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 
@@ -24,7 +24,7 @@ export class BuildNightSummary {
     const events = await this.#ports.runLog.readAll();
     return summarizeNight(tasks, {
       recoveredCrashes: recoveredCrashes(events),
-      spendUsd: spentUsd(events),
+      spend: nightSpend(events),
     });
   }
 }

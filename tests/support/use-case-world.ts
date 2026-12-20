@@ -178,6 +178,6 @@ export async function openedEarlier(world: World, key: string): Promise<void> {
 }
 
 /** Logs a paid call, as the fixer and the agents will. */
-export async function spend(world: World, id: string, usd: number): Promise<void> {
-  await world.runLog.append({ level: 'info', event: SPEND_EVENT, data: { id, usd } });
+export async function spend(world: World, id: string, usd: number, coveredUsd = 0): Promise<void> {
+  await world.runLog.append({ level: 'info', event: SPEND_EVENT, data: { id, usd, coveredUsd } });
 }

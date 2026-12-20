@@ -1,3 +1,4 @@
+import type { NightSpend } from '../policies/budget.ts';
 import type { FixTaskState } from './fix-task.ts';
 import { TASK_STATUSES, type TaskStatus } from './task-status.ts';
 
@@ -12,12 +13,12 @@ export interface NightSummary {
   readonly totalTasks: number;
   readonly needsHuman: readonly NeedsHumanEntry[];
   readonly recoveredCrashes: number;
-  readonly spendUsd: number;
+  readonly spend: NightSpend;
 }
 
 export interface NightExtras {
   readonly recoveredCrashes: number;
-  readonly spendUsd: number;
+  readonly spend: NightSpend;
 }
 
 export function summarizeNight(tasks: readonly FixTaskState[], extras: NightExtras): NightSummary {
@@ -33,6 +34,6 @@ export function summarizeNight(tasks: readonly FixTaskState[], extras: NightExtr
     totalTasks: tasks.length,
     needsHuman: Object.freeze(needsHuman),
     recoveredCrashes: extras.recoveredCrashes,
-    spendUsd: extras.spendUsd,
+    spend: extras.spend,
   });
 }

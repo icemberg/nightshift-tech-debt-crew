@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { summarizeNight } from '../../../src/domain/model/night-summary.ts';
+import { nightSpend } from '../../../src/domain/policies/budget.ts';
 import type { Report, ReportPublisher } from '../../../src/domain/ports/report-publisher.ts';
 import { subjectPerTest, type ContractSubject } from './contract.ts';
 
@@ -12,7 +13,7 @@ export interface ReportPublisherDriver {
 function reportFor(id: string): Report {
   return {
     id,
-    summary: summarizeNight([], { recoveredCrashes: 0, spendUsd: 0 }),
+    summary: summarizeNight([], { recoveredCrashes: 0, spend: nightSpend([]) }),
     narrative: 'A quiet night: no issues were safe to fix.',
   };
 }

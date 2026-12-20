@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
-import { spentUsd } from '../../../src/domain/policies/budget.ts';
+import { nightSpend } from '../../../src/domain/policies/budget.ts';
 import type { FixOutcome } from '../../../src/domain/ports/code-fixer.ts';
 import type { ProcessResult } from '../../../src/infrastructure/process/process-runner.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
@@ -248,9 +248,43 @@ describe('TirionCliCodeFixer', () => {
           level: 'info',
           event: 'spend.recorded',
           taskKey: 'AX-1',
-          data: { id: 'AX-1/1/sess_1', usd: 0.00351 },
+          data: { id: 'AX-1/1/sess_1', usd: 0.00351, coveredUsd: 0 },
         },
       ]);
+    });
+
+    it.each<[string, unknown, number]>([
+      ['all', 3510, 0.00351],
+      ['a part', 1000, 0.001],
+      ['none', 0, 0],
+      ['an unknown part', undefined, 0],
+      ['an empty part', null, 0],
+      ['an unreadable part', 'all of it', 0],
+      ['a negative part', -1, 0],
+      ['more than the estimate', 9999, 0.00351],
+    ])('logs that a subscription covers %s', async (_what, covered, coveredUsd) => {
+      const runLog = aRunLog();
+      const session = { estimated_usd_micros: 3510, subscription_covered_usd_micros: covered };
+
+      const outcome = await fixWith({ stdout: tirionResult({ usage: { session } }) }, runLog);
+
+      expect(outcome.status).toBe('COMPLETED');
+      expect((await runLog.readAll())[0]?.data).toMatchObject({ usd: 0.00351, coveredUsd });
+    });
+
+    it('takes the covered part of the last turn when only that has a price', async () => {
+      const runLog = aRunLog();
+      const usage = {
+        session: { estimated_usd_micros: null, subscription_covered_usd_micros: 9 },
+        turn: { estimated_usd_micros: 5, subscription_covered_usd_micros: 2 },
+      };
+
+      await fixWith({ stdout: tirionResult({ usage }) }, runLog);
+
+      expect((await runLog.readAll())[0]?.data).toMatchObject({
+        usd: 0.000005,
+        coveredUsd: 0.000002,
+      });
     });
 
     it('counts every run of an attempt, and a run logged twice only once', async () => {
@@ -264,7 +298,7 @@ describe('TirionCliCodeFixer', () => {
       await fixer.fix(REQUEST);
       await fixer.fix(REQUEST);
 
-      expect(spentUsd(await runLog.readAll())).toBeCloseTo(2 * 0.00351, 10);
+      expect(nightSpend(await runLog.readAll()).estimatedUsd).toBeCloseTo(2 * 0.00351, 10);
     });
 
     it('names the attempt in the id', async () => {

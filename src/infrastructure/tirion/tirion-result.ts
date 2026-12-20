@@ -6,7 +6,12 @@ import type { JsonParse } from '../json/parse-json.ts';
 import { outputExcerpt } from '../process/output-excerpt.ts';
 import type { ProcessResult } from '../process/process-runner.ts';
 
-const costSchema = z.object({ estimated_usd_micros: z.number().nonnegative().nullish() });
+const costSchema = z.object({
+  /** The whole cost at API prices. */
+  estimated_usd_micros: z.number().nonnegative().nullish(),
+  /** The part a subscription pays. When it cannot be read, nothing counts as covered. */
+  subscription_covered_usd_micros: z.number().nonnegative().catch(0).default(0),
+});
 
 /** The fields we use of the object `tirion --format result-json` prints; it has many more. */
 export const tirionResultSchema = z.object({
@@ -29,6 +34,32 @@ export const tirionResultSchema = z.object({
 });
 
 export type TirionResult = z.infer<typeof tirionResultSchema>;
+
+export interface TirionCost {
+  readonly usd: number;
+  /** Never more than `usd`. */
+  readonly coveredUsd: number;
+  /** True when it is the last turn's cost, because the cost of the whole run is not known. */
+  readonly isPartial: boolean;
+}
+
+const MICROS_PER_USD = 1_000_000;
+
+/** The best known cost of a run. Both amounts come from the same part of the result. */
+export function costOf({ usage }: TirionResult): TirionCost | undefined {
+  for (const part of [usage.session, usage.turn]) {
+    const micros = part?.estimated_usd_micros;
+    if (typeof micros === 'number') {
+      const covered = Math.min(part?.subscription_covered_usd_micros ?? 0, micros);
+      return {
+        usd: micros / MICROS_PER_USD,
+        coveredUsd: covered / MICROS_PER_USD,
+        isPartial: part !== usage.session,
+      };
+    }
+  }
+  return undefined;
+}
 
 const RETRY_EXIT_CODE = 75;
 /** Bad arguments and a missing resource: the same call would fail the same way. */

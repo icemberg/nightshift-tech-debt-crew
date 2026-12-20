@@ -64,6 +64,16 @@ describe('use-case guardrails', () => {
       expect(world.fixer.requests()).toHaveLength(1);
     });
 
+    it('does not count what a subscription covers', async () => {
+      const world = aWorld();
+      await spend(world, 'fix-1', 50, 50);
+      world.issueSource.setIssues([aSafeIssue('AX-1')]);
+      world.fixer.willRun(failed);
+
+      expect((await scoutIssues(world).execute()).queued).toEqual(['AX-1']);
+      expect((await fixIssue(world).execute(input(1))).outcome).toBe('FAILED');
+    });
+
     it('still finishes verifying the current task', async () => {
       const world = aWorld();
       const sha = await fixedTask(world);

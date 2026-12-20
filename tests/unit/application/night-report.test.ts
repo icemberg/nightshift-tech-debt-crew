@@ -49,12 +49,15 @@ describe('BuildNightSummary', () => {
     const world = aWorld();
     await spend(world, 'fix-1', 0.5);
     await spend(world, 'fix-1', 0.5);
-    await spend(world, 'fix-2', 0.25);
+    await spend(world, 'fix-2', 0.25, 0.125);
     await world.runLog.append({ level: 'warn', event: SHIFT_RESUMED_EVENT, data: {} });
 
     const summary = await buildNightSummary(world).execute();
 
-    expect(summary).toMatchObject({ spendUsd: 0.75, recoveredCrashes: 1 });
+    expect(summary).toMatchObject({
+      spend: { estimatedUsd: 0.75, coveredUsd: 0.125, billableUsd: 0.625 },
+      recoveredCrashes: 1,
+    });
   });
 
   it('always counts exactly the ledger, and gives the same summary when run twice', async () => {

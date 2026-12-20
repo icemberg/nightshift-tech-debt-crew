@@ -1,6 +1,6 @@
 import type { FixTask } from '../../domain/model/fix-task.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
-import { isBudgetReached, spentUsd } from '../../domain/policies/budget.ts';
+import { isBudgetReached, nightSpend } from '../../domain/policies/budget.ts';
 import type { DiffStats, FixLimitViolation, FixLimits } from '../../domain/policies/fix-limits.ts';
 import type { NoGamingPolicy, NoGamingViolation } from '../../domain/policies/no-gaming-policy.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
@@ -73,8 +73,8 @@ export class FixIssue {
   }
 
   async #budgetReached(): Promise<boolean> {
-    const spent = spentUsd(await this.#ports.runLog.readAll());
-    return isBudgetReached(spent, this.#options.maxRunUsd);
+    const spend = nightSpend(await this.#ports.runLog.readAll());
+    return isBudgetReached(spend, this.#options.maxRunUsd);
   }
 
   async #start(task: FixTask): Promise<FixTask> {
