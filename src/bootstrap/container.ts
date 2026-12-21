@@ -11,11 +11,15 @@ import { QueueTask } from '../application/use-cases/queue-task.ts';
 import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
 import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { AICREDITS_URL, isAicreditsModel } from '../config/models.ts';
-import { SECRET_KEYS, type Config } from '../config/schema.ts';
+import { SECRET_KEYS, type Config, type TestSandbox } from '../config/schema.ts';
+import { PermanentError } from '../domain/errors.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
 import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
+import type { TestRunner } from '../domain/ports/test-runner.ts';
+import { DockerMavenTestRunner } from '../infrastructure/build/docker-maven-test-runner.ts';
+import { MavenPrefetch } from '../infrastructure/build/maven-prefetch.ts';
 import { localRepositoryArgs, MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../infrastructure/clock/system-clock.ts';
 import { GitCliWorkspace } from '../infrastructure/git/git-cli-workspace.ts';
@@ -27,9 +31,11 @@ import { JsonlRunLog } from '../infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
+import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
 import { aicreditsBalanceCheck } from '../infrastructure/setup/aicredits-balance-check.ts';
+import { dockerChecks } from '../infrastructure/setup/docker-checks.ts';
 import { writableFolderCheck } from '../infrastructure/setup/folder-check.ts';
 import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
@@ -62,7 +68,7 @@ export interface Platform {
 /** The real machine. Its runner can also stop everything it started. */
 export function createPlatform(env: Environment): Platform & { readonly runner: ProcessRunner } {
   return Object.freeze({
-    runner: new ProcessRunner({ env }),
+    runner: new ProcessRunner({ env: withDockerDesktop(env) }),
     clock: new SystemClock(),
     sonarUrl: SONAR_CLOUD_URL,
     aicreditsUrl: AICREDITS_URL,
@@ -133,10 +139,39 @@ function createPorts(config: Config, platform: Platform, night: string): CrewPor
       defaultBranch: config.TARGET_DEFAULT_BRANCH,
     }),
     fixer: createFixer(config, runner, runLog),
-    testRunner: new MavenTestRunner(runner, { repoPath, localRepository: config.MAVEN_REPO_LOCAL }),
+    testRunner: createTestRunner(config, runner),
     pullRequests: new GhCliPullRequestHost(runner, { repoSlug }),
     publisher: createPublisher(config, clock, night),
   };
+}
+
+function createTestRunner(config: Config, runner: CommandRunner): TestRunner {
+  const { TARGET_REPO_PATH: repoPath, MAVEN_REPO_LOCAL: localRepository } = config;
+  return config.TEST_SANDBOX === 'local'
+    ? new MavenTestRunner(runner, { repoPath, localRepository })
+    : new DockerMavenTestRunner(runner, { repoPath, localRepository: sandboxRepository(config) });
+}
+
+/** Fetches what the sandbox needs offline; undefined when the tests run without it. */
+export function createPrefetch(
+  config: Config,
+  { runner }: Platform,
+): Pick<MavenPrefetch, 'run'> | undefined {
+  return config.TEST_SANDBOX === 'local'
+    ? undefined
+    : new MavenPrefetch(runner, {
+        repoPath: config.TARGET_REPO_PATH,
+        defaultBranch: config.TARGET_DEFAULT_BRANCH,
+        localRepository: sandboxRepository(config),
+      });
+}
+
+/** loadConfig requires it with the sandbox. Should it ever be missing, nothing may run outside instead. */
+function sandboxRepository({ MAVEN_REPO_LOCAL }: Config): string {
+  if (MAVEN_REPO_LOCAL === undefined) {
+    throw new PermanentError('CONFIG_INVALID', 'The Docker sandbox needs MAVEN_REPO_LOCAL');
+  }
+  return MAVEN_REPO_LOCAL;
 }
 
 function createPublisher(config: Config, clock: Clock, night: string): ReportPublisher {
@@ -175,14 +210,26 @@ function sonarConnection(config: Config, platform: Platform): SonarConnection {
   };
 }
 
-/** The checks that need no settings. */
-export function toolChecks({ runner }: Platform, mavenRepoLocal?: string): readonly SetupCheck[] {
+/** The checks that need no other settings. Maven on this machine is used only without the sandbox. */
+export function toolChecks(
+  platform: Platform,
+  sandbox: TestSandbox,
+  mavenRepoLocal?: string,
+): readonly SetupCheck[] {
+  const { runner } = platform;
   return [
     toolCheck(runner, 'tirion'),
     toolCheck(runner, 'git'),
     ghLoginCheck(runner),
-    toolCheck(runner, 'mvn', localRepositoryArgs(mavenRepoLocal)),
+    ...(sandbox === 'local'
+      ? [toolCheck(runner, 'mvn', localRepositoryArgs(mavenRepoLocal))]
+      : sandboxChecks(platform, sandbox)),
   ];
+}
+
+/** What the tests need before a night can start: Docker and its image, or nothing without the sandbox. */
+export function sandboxChecks({ runner }: Platform, sandbox: TestSandbox): readonly SetupCheck[] {
+  return sandbox === 'docker' ? dockerChecks(runner) : [];
 }
 
 /** The checks settingsChecks always runs, by name, to say which ones invalid settings held back. */

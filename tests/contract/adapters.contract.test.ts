@@ -3,11 +3,14 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import type { TestRunner } from '../../src/domain/ports/test-runner.ts';
+import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-maven-test-runner.ts';
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../../src/infrastructure/clock/system-clock.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../src/infrastructure/logging/secret-redactor.ts';
+import type { CommandRunner } from '../../src/infrastructure/process/process-runner.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
@@ -49,7 +52,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'task-ledger': registerTaskLedger,
   workspace: registerWorkspace,
   'pull-request-host': registerPullRequestHost,
-  'test-runner': registerTestRunner,
+  'test-runner': registerTestRunners,
   'code-fixer': registerCodeFixer,
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
@@ -198,17 +201,35 @@ function registerPullRequestHost(): void {
   );
 }
 
-function registerTestRunner(): void {
-  testRunnerContract(
+function registerTestRunners(): void {
+  registerTestRunner(
     'MavenTestRunner',
+    'mvn',
+    (runner, repoPath) => new MavenTestRunner(runner, { repoPath }),
+  );
+  registerTestRunner(
+    'DockerMavenTestRunner',
+    'docker',
+    (runner, repoPath) =>
+      new DockerMavenTestRunner(runner, { repoPath, localRepository: repoPath }),
+  );
+}
+
+function registerTestRunner(
+  name: string,
+  bin: 'mvn' | 'docker',
+  create: (runner: CommandRunner, repoPath: string) => TestRunner,
+): void {
+  testRunnerContract(
+    name,
     () => {
       const fakes = installFakeBinaries();
       return Promise.resolve({
-        port: new MavenTestRunner(runnerWith(fakes), { repoPath: fakes.dir }),
+        port: create(runnerWith(fakes), fakes.dir),
         driver: {
           willReport: ({ status, output }) => {
             const exitCode = status === 'PASSED' ? 0 : 1;
-            fakes.setScenario('mvn', { rules: [{ args: [], exitCode, stdout: output }] });
+            fakes.setScenario(bin, { rules: [{ args: [], exitCode, stdout: output }] });
             return Promise.resolve();
           },
         },

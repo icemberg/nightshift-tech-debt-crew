@@ -214,6 +214,95 @@ describe('the command line', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('with the Docker sandbox', () => {
+    const ANSWERS = { args: ['version'], exitCode: 0, stdout: '27.0.3\n' };
+    const HAS_IMAGE = { args: ['image', 'inspect'], exitCode: 0, stdout: 'sha256:abc\n' };
+    const STOPPED = { args: [], exitCode: 1, stderr: 'error during connect' };
+    const NO_IMAGE = { args: ['image', 'inspect'], exitCode: 1, stderr: 'No such image: maven' };
+    const docker = () => ({ TEST_SANDBOX: undefined, MAVEN_REPO_LOCAL: world.mavenDir });
+
+    describe('doctor', () => {
+      beforeAll(() => world.setOrigin(ORIGIN));
+      afterAll(() => world.setOrigin(world.repo.originDir));
+
+      it('checks Docker and the image instead of mvn, with no warning', async () => {
+        world.fakes.setScenario('docker', { rules: [ANSWERS, HAS_IMAGE] });
+
+        const result = await world.run(['doctor'], docker());
+
+        expect(result.exitCode).toBe(0);
+        expect(rowsOf(result)).toContainEqual(['OK', 'docker', 'server 27.0.3 is running']);
+        expect(namesWith('OK', result)).toContain('test image');
+        expect(namesWith('OK', result)).not.toContain('mvn');
+        expect(namesWith('WARN', result)).toEqual([]);
+      });
+
+      it.each([
+        ['Docker is stopped', [STOPPED], ['docker', 'test image']],
+        ['the image is missing', [ANSWERS, NO_IMAGE], ['test image']],
+      ])('fails when %s', async (_what, rules, failed) => {
+        world.fakes.setScenario('docker', { rules });
+
+        const result = await world.run(['doctor'], docker());
+
+        expect(result.exitCode).toBe(1);
+        expect(namesWith('FAIL', result)).toEqual(failed);
+      });
+
+      it('checks Docker with invalid settings too', async () => {
+        world.fakes.setScenario('docker', { rules: [STOPPED] });
+
+        const result = await world.run(['doctor'], { ...docker(), MAX_SEVERITY: 'BLOCKER' });
+
+        expect(namesWith('FAIL', result)).toEqual(['MAX_SEVERITY', 'docker', 'test image']);
+      });
+    });
+
+    describe('prefetch', () => {
+      const REMOVED = { args: ['rm'], exitCode: 0 };
+
+      it('fetches what the tests need and exits 0', async () => {
+        const rules = [HAS_IMAGE, REMOVED, { args: ['run'], exitCode: 0 }];
+        world.fakes.setScenario('docker', { rules });
+        const printed: string[] = [];
+
+        const result = await world.run(['prefetch'], docker(), (text) => {
+          printed.push(text);
+        });
+
+        expect(result).toEqual({
+          exitCode: 0,
+          text: `Ready: the image and ${world.mavenDir} hold what the tests need offline`,
+        });
+        expect(printed[0]).toContain('several minutes');
+        expect(world.fakes.calls().at(-1)?.args).toContain('bridge');
+      });
+
+      it('exits 1 with the first error of Maven', async () => {
+        const stdout = '[INFO] Building\n[ERROR] Unknown host repo.maven.apache.org\n[ERROR] Help';
+        const rules = [HAS_IMAGE, REMOVED, { args: ['run'], exitCode: 1, stdout }];
+        world.fakes.setScenario('docker', { rules });
+
+        const { exitCode, text } = await world.run(['prefetch'], docker());
+
+        expect(exitCode).toBe(1);
+        expect(text).toMatch(
+          /^Failed \(PREFETCH_FAILED\): .*Unknown host repo\.maven\.apache\.org$/,
+        );
+      });
+
+      it('has nothing to do without the sandbox', async () => {
+        const before = world.fakes.calls().length;
+
+        const { exitCode, text } = await world.run(['prefetch']);
+
+        expect(exitCode).toBe(0);
+        expect(text).toContain('TEST_SANDBOX=local');
+        expect(world.fakes.calls()).toHaveLength(before);
+      });
+    });
+  });
+
   describe('scout --dry-run', () => {
     it('lists what would be queued and why the rest is left out', async () => {
       world.sonar.setIssues([
@@ -390,6 +479,7 @@ describe('the command line', { timeout: 60_000 }, () => {
     ['shift', 'now'],
     ['shift', '--dry-run', 'now'],
     ['doctor', 'now'],
+    ['prefetch', 'now'],
     ['scout'],
     ['scout', '--dry-run', 'now'],
     ['report', '../../secrets'],

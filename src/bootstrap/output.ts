@@ -21,7 +21,7 @@ export function printable(lines: readonly string[], redactor: SecretRedactor): s
 }
 
 export const NO_SANDBOX_WARNING =
-  "the target's tests run directly on this machine, with your rights (BUILD_PLAN.md Step 4b)";
+  "the target's tests run directly on this machine, with your rights, because TEST_SANDBOX=local";
 
 /** The numbers of a night, and who needs a human. */
 export function summaryLines(summary: NightSummary): readonly string[] {

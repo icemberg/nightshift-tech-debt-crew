@@ -1,9 +1,10 @@
 import type { ShiftEnding } from '../agents/shift.ts';
-import { loadConfig } from '../config/schema.ts';
+import { loadConfig, type Config } from '../config/schema.ts';
 import { nightDate, shiftEnd } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
-import type { Platform } from './container.ts';
-import { openShift } from './create-shift.ts';
+import { runChecks } from '../infrastructure/setup/setup-check.ts';
+import { sandboxChecks, type Platform } from './container.ts';
+import { openShift, type NightOptions } from './create-shift.ts';
 import { NO_SANDBOX_WARNING, summaryLines, type CommandOutput } from './output.ts';
 
 /** Prints lines at once, for a command that runs for hours. */
@@ -35,6 +36,11 @@ export async function shiftCommand(
   dryRun: boolean,
 ): Promise<CommandOutput> {
   const config = loadConfig(env);
+  const problems = await sandboxProblems(config, platform);
+  if (problems.length > 0) {
+    const lines = ['The shift did not start: its test sandbox is not ready', ...problems];
+    return { lines, exitCode: 1 };
+  }
   const now = platform.clock.now();
   const date = nightDate(now, config.SHIFT_END_TIME);
   const night = dryRun ? `${date}-dry-run` : date;
@@ -42,10 +48,24 @@ export async function shiftCommand(
   announce([
     `Night ${night}: the shift takes new work until ${endsAt.toLocaleString('en-GB')}`,
     ...(dryRun ? ['Dry run: models and Tirion are paid for, but nothing is pushed'] : []),
-    `Warning: ${NO_SANDBOX_WARNING}`,
+    ...(config.TEST_SANDBOX === 'local' ? [`Warning: ${NO_SANDBOX_WARNING}`] : []),
     'Stop it with Ctrl+C; the same command then goes on where it stopped',
   ]);
-  const open = await openShift(config, platform, { night, endsAt, dryRun });
+  return runNight(config, platform, { night, endsAt, dryRun });
+}
+
+/** What is wrong with the sandbox. Asked first: a night that cannot test its fixes must not pay for them. */
+async function sandboxProblems(config: Config, platform: Platform): Promise<readonly string[]> {
+  const results = await runChecks(sandboxChecks(platform, config.TEST_SANDBOX));
+  return results.filter(({ ok }) => !ok).map(({ name, detail }) => `${name}: ${detail}`);
+}
+
+async function runNight(
+  config: Config,
+  platform: Platform,
+  options: NightOptions,
+): Promise<CommandOutput> {
+  const open = await openShift(config, platform, options);
   try {
     const ending = await open.shift.run();
     const lines = [ENDINGS.get(ending) ?? ending];

@@ -61,7 +61,7 @@ export function fakeCliArgs(bin: FakeBin): readonly string[] {
 }
 
 /**
- * Installs launchers for fake tirion, gh and mvn in a new temp folder, with these scenarios. A fake
+ * Installs launchers for fake tirion, gh, mvn and docker in a new temp folder, with these scenarios. A fake
  * without a scenario answers every call with exit code 2, so the real tool is never reached.
  */
 export function installFakeBinaries(

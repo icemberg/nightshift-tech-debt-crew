@@ -113,6 +113,50 @@ describe('the shift command', { timeout: 180_000 }, () => {
     expect(printed[0]).toContain("Warning: the target's tests run directly on this machine");
   });
 
+  describe('with the Docker sandbox', () => {
+    const ANSWERS = [
+      { args: ['version'], exitCode: 0, stdout: '27.0.3' },
+      { args: ['image', 'inspect'], exitCode: 0 },
+    ];
+    const docker = (target: CliWorld) => ({
+      TEST_SANDBOX: undefined,
+      MAVEN_REPO_LOCAL: target.mavenDir,
+    });
+
+    it('runs the tests only in containers, without the warning', async () => {
+      const target = await aNight();
+      const rules = [...ANSWERS, { args: ['rm'], exitCode: 0 }, { args: ['run'], exitCode: 0 }];
+      target.fakes.setScenario('docker', { rules });
+      const printed: string[] = [];
+
+      const { text } = await target.run(['shift'], docker(target), (line) => {
+        printed.push(line);
+      });
+
+      expect(text).toMatch(/^ {2}READY +2$/m);
+      const calls = target.fakes.calls();
+      expect(calls.filter(({ bin }) => bin === 'mvn')).toEqual([]);
+      const runs = calls.filter(({ bin, args }) => bin === 'docker' && args[0] === 'run');
+      expect(runs).toHaveLength(2);
+      expect(runs.every(({ args }) => args.includes('none'))).toBe(true);
+      expect(printed.join('\n')).not.toContain('Warning');
+    });
+
+    it('does not start, or pay for anything, when Docker is stopped', async () => {
+      const target = await aNight();
+      const rules = [{ args: [], exitCode: 1, stderr: 'error during connect' }];
+      target.fakes.setScenario('docker', { rules });
+
+      const { exitCode, text } = await target.run(['shift'], docker(target));
+
+      expect(exitCode).toBe(1);
+      expect(text).toMatch(/^The shift did not start: /);
+      expect(text).toContain('docker: Docker does not answer');
+      expect(target.model.requests()).toEqual([]);
+      expect(fileExists(target.stateDir)).toBe(false);
+    });
+  });
+
   it('still gives a report and exit code 1 when every model call fails', async () => {
     world = await CliWorld.create({ MAX_CONSECUTIVE_FAILURES: '1' });
     world.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);

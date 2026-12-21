@@ -238,6 +238,26 @@ describe('loadConfig with invalid settings', () => {
     );
   });
 
+  it('runs the tests of the target in Docker unless told otherwise', () => {
+    const settings = { TEST_SANDBOX: undefined, MAVEN_REPO_LOCAL: resolve('m2') };
+
+    expect(loadConfig(validConfigEnv(settings)).TEST_SANDBOX).toBe('docker');
+    expect(loadConfig(validConfigEnv({ TEST_SANDBOX: 'local' })).TEST_SANDBOX).toBe('local');
+  });
+
+  it('needs MAVEN_REPO_LOCAL for the Docker sandbox', () => {
+    const error = configErrorFor(validConfigEnv({ TEST_SANDBOX: 'docker' }));
+
+    expect(error.message).toContain('MAVEN_REPO_LOCAL: is required, unless TEST_SANDBOX is local');
+    expect(error.context).toEqual({ variables: ['MAVEN_REPO_LOCAL'] });
+  });
+
+  it.each(['Docker', 'none', 'false'])('rejects %j as the test sandbox', (value) => {
+    expect(configErrorFor(validConfigEnv({ TEST_SANDBOX: value })).message).toContain(
+      'TEST_SANDBOX: must be docker or local',
+    );
+  });
+
   it('refuses a Tirion provider profile without a model', () => {
     const error = configErrorFor(validConfigEnv({ FIXER_TIRION_PROFILE: 'claude_code' }));
 

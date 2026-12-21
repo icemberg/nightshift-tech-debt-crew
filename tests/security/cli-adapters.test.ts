@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-maven-test-runner.ts';
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { GitCliWorkspace } from '../../src/infrastructure/git/git-cli-workspace.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
@@ -99,6 +100,11 @@ describe('no secret of the crew reaches a command line tool', () => {
     ],
     ['gh merge', (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).merge(1, sha)],
     ['mvn', (runner) => new MavenTestRunner(runner, { repoPath: '/repo' }).run()],
+    [
+      'docker',
+      (runner) =>
+        new DockerMavenTestRunner(runner, { repoPath: '/repo', localRepository: '/m2' }).run(),
+    ],
     ['tirion', (runner, runLog) => tirionFixer(runner, runLog).fix({ task: TASK, brief: 'Fix.' })],
   ])('not through %s, whether it works or fails', async (_tool, use) => {
     for (const result of [{ stdout: '[]' }, { exitCode: 1, stderr: 'it failed' }]) {

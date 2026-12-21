@@ -12,11 +12,11 @@ import {
   writeText,
 } from '../harness-fs.ts';
 
-// Shared logic of fake-tirion, fake-gh and fake-mvn: each follows the rules of its scenario file,
+// Shared logic of fake-tirion, fake-gh, fake-mvn and fake-docker: each follows the rules of its scenario file,
 // in order, and records every call. They run as plain `node` scripts, so this file keeps to
 // erasable TypeScript and relative imports.
 
-export const FAKE_BINS = ['tirion', 'gh', 'mvn'] as const;
+export const FAKE_BINS = ['tirion', 'gh', 'mvn', 'docker'] as const;
 
 export type FakeBin = (typeof FAKE_BINS)[number];
 

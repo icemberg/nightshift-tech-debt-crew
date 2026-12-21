@@ -105,6 +105,12 @@ user's account can read (including stored `gh` and Tirion sign-ins).
 > cannot reach the network or the host home folder. Keep MavenTestRunner as the `local`
 > strategy, with a loud warning at start-up when it is chosen.
 
+**Built differently than first planned** (ARCHITECTURE.md §14), after measuring it on JFreeChart:
+- No Maven volume: Maven works offline with `MAVEN_REPO_LOCAL` mounted read-only.
+- `npm start -- prefetch` runs the tests of a fresh clone with network. `dependency:go-offline` is not enough:
+  it misses the JUnit provider that surefire picks while it runs. `doctor` and `shift` only check.
+- `target/` is in memory, which took 99 s instead of 260 s on Docker Desktop, and `.git` is read-only.
+
 ## Step 5: Composition root and CLI
 
 > Implement src/bootstrap/container.ts and src/bootstrap/main.ts with `doctor`,

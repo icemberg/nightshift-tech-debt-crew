@@ -7,6 +7,7 @@ import type { Environment } from '../infrastructure/process/child-environment.ts
 import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
 import { doctor } from './doctor.ts';
 import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
+import { prefetchCommand } from './prefetch-command.ts';
 import { shiftCommand, type Announce } from './shift-command.ts';
 
 export interface CliResult {
@@ -22,6 +23,7 @@ const USAGE = [
   'Usage: npm start -- <command>',
   '',
   '  doctor               check the tools, the settings, the target, SonarQube and the folders',
+  '  prefetch             fetch the image and the Maven files that the tests need in the offline sandbox',
   '  scout --dry-run      list the issues the crew would queue now, and change nothing',
   '  shift [--dry-run]    run the night: fix issues until SHIFT_END_TIME, then write the report;',
   '                       a dry run pays for models and Tirion too, but pushes nothing',
@@ -53,6 +55,9 @@ function commandFor([name, ...rest]: readonly string[]): Command | undefined {
   const [option] = rest;
   if (name === 'doctor' && rest.length === 0) {
     return doctor;
+  }
+  if (name === 'prefetch' && rest.length === 0) {
+    return prefetchCommand;
   }
   // Only the shift queues tasks, so that the Scout's choice and its briefs are never skipped.
   if (name === 'scout' && rest.length === 1 && option === '--dry-run') {

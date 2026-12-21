@@ -67,7 +67,7 @@ Built once, shared by every suite:
 | Helper | Purpose |
 |---|---|
 | `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, clock) |
-| `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
+| `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn`, `bin/fake-docker` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
 | `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, or answers each request by what it says (`honestCrew` plays every agent well), so agent runs are deterministic and free. It also plays the credits endpoint of aicredits |
 | `shift-process.ts` | a whole `shift` in a process of its own, on the fake tools and stubs, for tests that kill it |
@@ -252,6 +252,9 @@ Following the OWASP `agent-security-audit` steps, write `docs/SECURITY_AUDIT.md`
 - **Process safety:** child processes get an allow-listed environment (test: a canary variable
   set in the parent is absent in the child).
 - **Config:** error messages about invalid config never print secret values.
+- **Test sandbox** (`tests/security/test-sandbox.test.ts`): the arguments give the container no network and only
+  its three mounts. On real Docker, a hostile script in the same container reaches no network, host file, Docker
+  socket, `.git` or Maven repository. That part is skipped where the pinned image is missing, as in CI.
 
 ### 5.10 Chaos and crash (automated pull-the-plug)
 For each event boundary in the run log (`fix.started`, `fix.completed`, `verify.tests_passed`,

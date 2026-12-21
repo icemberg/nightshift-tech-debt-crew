@@ -33,6 +33,7 @@ const SEVERITY = z.enum(FIXABLE_SEVERITIES, {
 });
 const ISSUE_TYPES_MESSAGE = `must list one or more of ${FIXABLE_ISSUE_TYPES.join(', ')}`;
 const ISSUE_TYPE = z.enum(FIXABLE_ISSUE_TYPES, { error: ISSUE_TYPES_MESSAGE });
+const TEST_SANDBOX = z.enum(['docker', 'local'], { error: 'must be docker or local' });
 const TRUE_OR_FALSE = z.enum(['true', 'false'], { error: 'must be true or false' });
 
 function tirionName() {
@@ -50,6 +51,7 @@ const SettingsSchema = z.object({
   MAVEN_REPO_LOCAL: absolutePath().optional(),
   RUNS_DIR: absolutePath().default(join(PROJECT_DIR, 'runs')),
   STATE_DIR: absolutePath().default(join(PROJECT_DIR, '.nightshift')),
+  TEST_SANDBOX: TEST_SANDBOX.default('docker'),
   SONAR_TOKEN: text(),
   SONAR_ORGANIZATION: text(),
   SONAR_PROJECT_KEY: text(),
@@ -99,6 +101,10 @@ const ConfigSchema = SettingsSchema.superRefine((config, context) => {
   if (config.FIXER_TIRION_PROFILE !== undefined && config.FIXER_TIRION_MODEL === undefined) {
     const message = 'is required when FIXER_TIRION_PROFILE is set';
     context.addIssue({ code: 'custom', path: ['FIXER_TIRION_MODEL'], message });
+  }
+  if (config.TEST_SANDBOX === 'docker' && config.MAVEN_REPO_LOCAL === undefined) {
+    const message = 'is required, unless TEST_SANDBOX is local';
+    context.addIssue({ code: 'custom', path: ['MAVEN_REPO_LOCAL'], message });
   }
   // Git cleans the target between fixes and commits what changed there, so these must live elsewhere.
   const { MAVEN_REPO_LOCAL, RUNS_DIR, STATE_DIR } = config;
@@ -153,6 +159,9 @@ export type Config = {
     ? readonly Item[]
     : ParsedConfig[K];
 };
+
+/** Where the tests of the target run. */
+export type TestSandbox = Config['TEST_SANDBOX'];
 
 /** Every environment variable the crew reads, in .env.example order. */
 export const CONFIG_KEYS: readonly ConfigKey[] = Object.freeze(

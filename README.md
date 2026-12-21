@@ -28,7 +28,7 @@ morning you get a short report of what was fixed and what needs you.
 ## Status
 
 Work in progress: the crew runs a whole night, tested against scripted models and fake tools. It has not yet
-run a real night. The HTML report, Discord, the test sandbox and the evaluation are still to come.
+run a real night. The HTML report, Discord and the evaluation are still to come.
 
 - [Architecture](docs/ARCHITECTURE.md): layers, agents, crash recovery
 - [Test strategy](docs/TESTING.md): unit to chaos and red-team testing, coverage and CI gates
@@ -37,17 +37,18 @@ run a real night. The HTML report, Discord, the test sandbox and the evaluation 
 
 ## Set up
 
-You need Node.js 22.18+, git, Maven with a JDK, the GitHub CLI (`gh auth login`) and Tirion, all on
-your `PATH`, and a target repository that SonarQube Cloud has analysed.
+You need Node.js 22.18+, git, the GitHub CLI (`gh auth login`) and Tirion, all on your `PATH`, a running
+Docker, and a target repository (Java with Maven) that SonarQube Cloud has analysed.
 
 1. `npm ci`
 2. Copy `.env.example` to `.env` and fill it in. Every setting is explained there. The agents need an API
    key for each model vendor they use, in `.env` or in your system's environment (which wins), and a price
    for each model in `MODEL_PRICES`. Models of [aicredits.in](https://aicredits.in), paid in rupees, are named
    like `aicredits:anthropic/claude-haiku-5.5`.
-3. Check everything, then look at what the crew would pick:
+3. Fetch what the tests need offline, check everything, then look at what the crew would pick:
 
 ```
+npm start -- prefetch
 npm start -- doctor
 npm start -- scout --dry-run
 ```
@@ -63,8 +64,9 @@ npm start -- report
 | Command | What it does | Exit code |
 |---|---|---|
 | `doctor` | one line per check: tools, settings, model API keys (present or missing), target repository, SonarQube, folders, and the aicredits balance when a model uses it | 1 if a check fails |
+| `prefetch` | downloads the pinned Docker image if it is missing, and fills `MAVEN_REPO_LOCAL` with a test run of the default branch. Run it again when the target's dependencies change | 1 on an error |
 | `scout --dry-run` | lists the issues the crew would queue, and changes nothing | 1 on an error |
-| `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, or when too many steps failed in a row; 0 when it stops early for `MAX_RUN_USD`, an empty aicredits wallet or a rate limit |
+| `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, when Docker or its image is not ready, or when too many steps failed in a row; 0 when it stops early for `MAX_RUN_USD`, an empty aicredits wallet or a rate limit |
 | `shift --dry-run` | the same work, **paid model and Tirion runs included**, but pushes nothing and opens no pull request | as `shift` |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
 
@@ -80,8 +82,11 @@ When the aicredits wallet runs empty, the shift writes its report and stops. Top
 `SHIFT_END_TIME`: it goes on with the task it had to leave. A refused key stops the shift at once, without a
 report; `npm start -- report` still shows the numbers.
 
-Until the test sandbox is built (BUILD_PLAN.md Step 4b), the target's tests run directly on your
-machine, with your rights.
+The target's tests run code the model changed, so they run in a throwaway Docker container without network
+or access to your files. Docker must stay running all night. `TEST_SANDBOX=local` runs them directly on your
+machine instead, with your rights and with the Maven on your `PATH`; `doctor` and `shift` then warn you. The
+container has no display, so tests that need one may be skipped there: list the code they cover in
+`EXCLUDED_PATHS`.
 
 ## Tools used
 

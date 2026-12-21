@@ -197,7 +197,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset, list the crew's branches on the remote | `GitCliWorkspace` |
 | `PullRequestHost` | find the open PR of a branch (read only), find or open one, merge its verified commit, close it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
-| `TestRunner` | run the target's tests | `MavenTestRunner` |
+| `TestRunner` | run the target's tests | `DockerMavenTestRunner` (sandbox, §14); `MavenTestRunner` with `TEST_SANDBOX=local` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
@@ -431,8 +431,9 @@ Main groups:
 
 - **Target:** `TARGET_REPO_PATH`, `TARGET_REPO_SLUG`, `TARGET_DEFAULT_BRANCH`
 - **Folders:** `MAVEN_REPO_LOCAL` (passed to Maven as `-Dmaven.repo.local`), `RUNS_DIR` (default
-  `runs/`), `STATE_DIR` (default `.nightshift/`). All are optional absolute paths, and none may be inside
-  the target, where git cleans up between fixes
+  `runs/`), `STATE_DIR` (default `.nightshift/`). All are absolute paths, and none may be inside the
+  target, where git cleans up between fixes. `MAVEN_REPO_LOCAL` is required with `TEST_SANDBOX=docker`, the
+  others are optional
 - **SonarQube:** `SONAR_TOKEN`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY`
 - **Policy:** `ALLOWED_RULES`, `ALLOWED_TYPES`, `MAX_SEVERITY`, `MAX_EFFORT_MINUTES`,
   `MAX_FILES_PER_FIX`, `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
@@ -441,7 +442,7 @@ Main groups:
   `TIRION_MAX_MODEL_REQUESTS`, `MAX_RUN_USD`, `GATE_TIMEOUT_MINUTES`,
   `MAX_CONSECUTIVE_FAILURES`, `MAX_UNTRUSTED_TEXT_CHARS`
 - **Schedule:** `SHIFT_END_TIME`, `SCOUT_INTERVAL_MINUTES` (from the start of one Scout round to the next)
-- **Behaviour:** `AUTO_MERGE` (default `false`)
+- **Behaviour:** `AUTO_MERGE` (default `false`), `TEST_SANDBOX` (`docker`, the default, or `local`; §14)
 - **Report:** `DISCORD_WEBHOOK_URL` (optional)
 - **Tirion:** `FIXER_TIRION_PROFILE`, `FIXER_TIRION_MODEL` (both optional; empty means the Build model
   saved in Tirion; a profile needs a model)
@@ -534,10 +535,22 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
   are replaced, so a file name or a tool's output cannot add a line or send commands to the terminal.
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).
-- The target's tests execute code the model changed, so they run in a sandbox: a throwaway
-  Docker container with no network, a read-only root, all capabilities dropped and only the
-  repository mounted (`TEST_SANDBOX=docker`, BUILD_PLAN Step 4b). Running them directly on the
-  host (`TEST_SANDBOX=local`) is allowed only with a start-up warning.
+- The target's tests execute code the model changed, so they run in a sandbox (`TEST_SANDBOX=docker`): a
+  throwaway Docker container (`docker-sandbox.ts`) of an image pinned by digest.
+  - **Limits:** no network, a read-only root, no capabilities, `no-new-privileges`, a user that is not root,
+    4 CPUs, 3 GB of memory and 512 processes. `timeout` in the container ends Maven after 10 minutes, also
+    when the crew is gone. A container left behind is removed before the next run.
+  - **Mounts:** the repository (writable), its `.git` (read-only, so a test cannot change the settings that
+    the crew's git reads) and `MAVEN_REPO_LOCAL` (read-only; Maven runs with `-o`). `/tmp` and `target/` are
+    in memory. Nothing else of the host is there.
+  - **Verdicts:** exit 0 is `PASSED`, 124 `TIMED_OUT`, and 125 to 127 `DOCKER_FAILED`, an error and never a
+    failed test. When Maven misses a file offline, the output says to run `prefetch`.
+  - **`npm start -- prefetch`** is the only step with network. It downloads the image and fills
+    `MAVEN_REPO_LOCAL` with a test run on a temporary clone of the default branch, so code the model changed
+    never gets network.
+  - `doctor` checks that Docker runs and has the image, and `shift` does not start without both.
+  - Running the tests directly on the host (`TEST_SANDBOX=local`) gives a warning in `doctor` and at the start
+    of a shift.
 - Prompt injection is covered in §17.
 
 ---
