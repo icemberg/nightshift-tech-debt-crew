@@ -11,6 +11,7 @@ import {
   openedEarlier,
   pushedEarlier,
   scoutIssues,
+  startRound,
 } from '../../support/use-case-world.ts';
 
 const KEYS = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5'];
@@ -47,6 +48,35 @@ describe('ScoutIssues properties', () => {
         expect(tasks.length).toBeLessThanOrEqual(cap);
         expect(tasks.every((task) => SCOUT_DEFAULTS.policy.isSatisfiedBy(task.issue))).toBe(true);
         expect(tasks.every((task) => task.status === 'QUEUED')).toBe(true);
+      }),
+    );
+  });
+
+  it('never goes past the cap of a round or of the night, however often it restarts', async () => {
+    const steps = fc.array(
+      fc.record({ list: fc.array(issues, { maxLength: 12 }), isNewRound: fc.boolean() }),
+      { minLength: 1, maxLength: 6 },
+    );
+    await fc.assert(
+      fc.property(steps, caps, caps, async (runs, maxTasksPerScout, maxTasksPerNight) => {
+        const world = aWorld();
+        const options = { maxTasksPerScout, maxTasksPerNight };
+        let before = 0;
+        for (const { list, isNewRound } of runs) {
+          world.issueSource.setIssues(list);
+          if (isNewRound) {
+            before = (await world.ledger.all()).length;
+            await startRound(world);
+          }
+
+          await scoutIssues(world, options).execute();
+          const again = await scoutIssues(world, options).execute();
+
+          const count = (await world.ledger.all()).length;
+          expect(again.queued).toEqual([]);
+          expect(count - before).toBeLessThanOrEqual(maxTasksPerScout);
+          expect(count).toBeLessThanOrEqual(maxTasksPerNight);
+        }
       }),
     );
   });

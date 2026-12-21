@@ -43,7 +43,10 @@ describe('the output of the command line', { timeout: 60_000 }, () => {
   );
 
   it('lets hostile paths and reasons add no line to a command', async () => {
-    world = await CliWorld.create({ MAX_TASKS_PER_NIGHT: '1000' });
+    world = await CliWorld.create({
+      MAX_TASKS_PER_NIGHT: '1000',
+      MAX_TASKS_PER_SCOUT: '1000',
+    });
     const issues = HOSTILE.map((text, n) =>
       anApiIssue({ key: `AX-${String(n)}`, component: `${SONAR_PROJECT}:src/${text}.java` }),
     );

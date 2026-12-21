@@ -17,6 +17,7 @@ import {
   type ListCandidatesOptions,
 } from '../../src/application/use-cases/list-candidates.ts';
 import { PublishReport } from '../../src/application/use-cases/publish-report.ts';
+import { QueueTask, type QueueTaskOptions } from '../../src/application/use-cases/queue-task.ts';
 import {
   ScoutIssues,
   type ScoutIssuesOptions,
@@ -92,6 +93,7 @@ export const SCOUT_DEFAULTS: ScoutIssuesOptions = {
     excludedPaths: ['gen'],
   }),
   maxTasksPerNight: 10,
+  maxTasksPerScout: 10,
   maxAttemptsPerTask: 2,
   maxRunUsd: 2,
 };
@@ -105,6 +107,17 @@ export function listCandidates(
   options: Partial<ListCandidatesOptions> = {},
 ): ListCandidates {
   return new ListCandidates(world, { ...SCOUT_DEFAULTS, ...options });
+}
+
+/** The use case behind the tool `queue_task`. To put a task straight in the ledger, use `queueTask`. */
+export function queueing(world: World, options: Partial<QueueTaskOptions> = {}): QueueTask {
+  return new QueueTask(world, { ...SCOUT_DEFAULTS, maxUntrustedTextChars: 200, ...options });
+}
+
+/** Begins a new Scout round, as the shift does: tasks queued before it no longer count against its cap. */
+export async function startRound(world: World): Promise<void> {
+  const tasksBefore = (await world.ledger.all()).length;
+  await world.runLog.append({ level: 'info', event: 'scout.started', data: { tasksBefore } });
 }
 
 export const FIX_DEFAULTS: FixIssueOptions = {

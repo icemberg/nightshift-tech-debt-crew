@@ -80,7 +80,8 @@ interface Night {
 
 async function hostileNight(): Promise<Night> {
   const secrets = CanarySecrets.create();
-  const settings = { ...secrets.env(), MAX_TASKS_PER_NIGHT: '100', AUTO_MERGE: 'true' };
+  const caps = { MAX_TASKS_PER_NIGHT: '100', MAX_TASKS_PER_SCOUT: '100' };
+  const settings = { ...secrets.env(), ...caps, AUTO_MERGE: 'true' };
   const world = await CliWorld.create(settings, maliciousCrew);
   world.fakes.setScenario('tirion', { rules: tirionRules() });
   world.fakes.setScenario('mvn', { rules: mavenRules() });

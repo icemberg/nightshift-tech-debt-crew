@@ -221,9 +221,9 @@ result and no duplicate side effects.
 
 | Use case | Does | Idempotency check before acting |
 |---|---|---|
-| `ListCandidates` | fetch issues and apply the safe-issue spec, the nightly cap and the budget; leave out what an earlier night published (§9) | read only: it gets no way to write to the ledger, the log, the remote or GitHub |
+| `ListCandidates` | fetch issues and apply the safe-issue spec, the caps of the round and the night, and the budget; leave out what an earlier night published (§9) | read only: it gets no way to write to the ledger, the log, the remote or GitHub |
 | `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger, and issues with a branch or an open PR on GitHub |
-| `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check the cap and the budget again | skip keys already in the ledger |
+| `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check both caps and the budget again (`ROUND_FULL`, `CAP_REACHED`, `BUDGET_REACHED`) | skip keys already in the ledger |
 | `EscalateTask` | hand a task to a human with a reason | a task the crew is done with keeps its status |
 | `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
 | `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
@@ -264,9 +264,11 @@ next one, so code links the runs:
    after `SHIFT_END_TIME` with nothing to resume does nothing, so it changes no finished report.
 2. Take a task in progress first (as after a crash), then the queue, one issue at a time. A process never
    takes the same task twice.
-3. When the queue is empty, and at most every `SCOUT_INTERVAL_MINUTES`: code lists the candidates, and Scout
-   chooses among them. With no candidates no model is called. When Scout queues none of them, code queues
-   them all, in SonarQube's order.
+3. When the queue is empty, run a Scout round (`agents/scout-rounds.ts`), with at least
+   `SCOUT_INTERVAL_MINUTES` from the start of one to the start of the next. Code logs `scout.started` and
+   lists the candidates, at most `MAX_TASKS_PER_SCOUT` of them, and Scout chooses among them. With no
+   candidates no model is called. When Scout queues none of them, code queues them all, in SonarQube's order.
+   So the night's work comes in several rounds, not all at once.
 4. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, when the circuit breaker opens, or
    when a model vendor takes no more calls tonight (§20). The current issue is finished, but gets no new
    attempt. Started again before `SHIFT_END_TIME`, the shift goes on with what is left.
@@ -383,13 +385,18 @@ On restart:
    That is why Omega's own tool journal is off: with it, a run killed inside a tool cannot resume
    ("external effect is indeterminate").
 3. The run log records `shift.resumed` with the gap, which the morning report shows.
+4. A Scout round keeps its cap. `scout.started` holds the number of tasks before the round (`tasksBefore`), so
+   what the round has queued is the ledger's count minus that. The ledger is saved before the log, so a crash
+   loses no count.
+   - A round without `scout.selected` is resumed once the queue is empty, with only the room it had left.
+   - After a finished round, the next one waits for the rest of the interval.
 
 ## 10. Observability
 
 In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 
 - `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
-  `data`. Events include `shift.started`, `shift.resumed`, `shift.circuit_opened`, `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
+  `data`. Events include `shift.started`, `shift.resumed`, `shift.circuit_opened`, `scout.started` (`tasksBefore`), `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
   `agent.ended`, `task.failed`, `task.parked`, `report.fallback`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
@@ -429,10 +436,11 @@ Main groups:
 - **SonarQube:** `SONAR_TOKEN`, `SONAR_ORGANIZATION`, `SONAR_PROJECT_KEY`
 - **Policy:** `ALLOWED_RULES`, `ALLOWED_TYPES`, `MAX_SEVERITY`, `MAX_EFFORT_MINUTES`,
   `MAX_FILES_PER_FIX`, `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
-- **Limits:** `MAX_TASKS_PER_NIGHT`, `MAX_ATTEMPTS_PER_TASK`, `TIRION_TIMEOUT_SECONDS`,
+- **Limits:** `MAX_TASKS_PER_NIGHT`, `MAX_TASKS_PER_SCOUT` (default 3: the most issues one Scout round may
+  queue; `MAX_TASKS_PER_NIGHT` still caps the night), `MAX_ATTEMPTS_PER_TASK`, `TIRION_TIMEOUT_SECONDS`,
   `TIRION_MAX_MODEL_REQUESTS`, `MAX_RUN_USD`, `GATE_TIMEOUT_MINUTES`,
   `MAX_CONSECUTIVE_FAILURES`, `MAX_UNTRUSTED_TEXT_CHARS`
-- **Schedule:** `SHIFT_END_TIME`, `SCOUT_INTERVAL_MINUTES`
+- **Schedule:** `SHIFT_END_TIME`, `SCOUT_INTERVAL_MINUTES` (from the start of one Scout round to the next)
 - **Behaviour:** `AUTO_MERGE` (default `false`)
 - **Report:** `DISCORD_WEBHOOK_URL` (optional)
 - **Tirion:** `FIXER_TIRION_PROFILE`, `FIXER_TIRION_MODEL` (both optional; empty means the Build model
@@ -605,7 +613,7 @@ Defences, in layers:
 
 | Stage | Guardrail |
 |---|---|
-| Before | `IssueSpecification`, `MAX_TASKS_PER_NIGHT`, budget check |
+| Before | `IssueSpecification`, `MAX_TASKS_PER_NIGHT`, `MAX_TASKS_PER_SCOUT`, budget check |
 | During | Tirion: Workspace access, no command tools, `fail-on-ask`, `--timeout`, `--max-model-requests`, Vortex checks |
 | After | `FixLimits` and `NoGamingPolicy` on the real diff, tests, SonarQube PR gate, retry cap |
 | Always | default branch protected in code, no auto-merge unless `AUTO_MERGE=true` |

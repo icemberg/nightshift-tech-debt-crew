@@ -12,6 +12,7 @@ import {
   pushedEarlier,
   queueTask,
   spend,
+  startRound,
 } from '../../support/use-case-world.ts';
 
 describe('ListCandidates', () => {
@@ -34,8 +35,52 @@ describe('ListCandidates', () => {
       alreadyKnown: 1,
       rejected: 1,
       alreadyPublished: 0,
+      overRoundCap: 0,
       overCap: 1,
       budgetReached: false,
+    });
+  });
+
+  describe('within one Scout round', () => {
+    const issues = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5', 'AX-6'].map((key) => aSafeIssue(key));
+
+    it('stops at MAX_TASKS_PER_SCOUT, and tells later rounds from what no longer fits tonight', async () => {
+      const world = aWorld();
+      world.issueSource.setIssues(issues);
+      await startRound(world);
+
+      const caps = { maxTasksPerScout: 2, maxTasksPerNight: 5 };
+      const result = await listCandidates(world, caps).execute();
+
+      expect(result).toMatchObject({
+        candidates: issues.slice(0, 2),
+        overRoundCap: 3,
+        overCap: 1,
+      });
+    });
+
+    it('counts what the round has already queued, but not what earlier rounds did', async () => {
+      const world = aWorld();
+      world.issueSource.setIssues(issues);
+      await queueTask(world, 'AX-1');
+      await startRound(world);
+      await queueTask(world, 'AX-2');
+
+      const result = await listCandidates(world, { maxTasksPerScout: 2 }).execute();
+
+      expect(result).toMatchObject({ candidates: [issues[2]], alreadyKnown: 2, overRoundCap: 3 });
+    });
+
+    it('offers only what fits in the night when that is less', async () => {
+      const world = aWorld();
+      world.issueSource.setIssues(issues);
+      await queueTask(world, 'AX-1');
+      await startRound(world);
+
+      const caps = { maxTasksPerScout: 3, maxTasksPerNight: 2 };
+      const result = await listCandidates(world, caps).execute();
+
+      expect(result).toMatchObject({ candidates: [issues[1]], overRoundCap: 0, overCap: 4 });
     });
   });
 

@@ -6,6 +6,7 @@ import type { IssueEnding } from '../../src/agents/issue-runs.ts';
 import type { ModelStop } from '../../src/agents/model-calls.ts';
 import { Shift, type ShiftOptions } from '../../src/agents/shift.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
+import type { ScoutIssuesOptions } from '../../src/application/use-cases/scout-issues.ts';
 import {
   AgentGaveUpError,
   IssueRejectedError,
@@ -19,9 +20,11 @@ import {
   aWorld,
   listCandidates,
   publishReport,
+  queueing,
   queueTask,
   scoutIssues,
   spend,
+  startRound,
   type World,
 } from '../support/use-case-world.ts';
 
@@ -36,6 +39,7 @@ interface Script {
   /** Why a model vendor takes no more calls, if it does not. */
   readonly modelStop?: () => ModelStop | undefined;
   readonly options?: Partial<ShiftOptions>;
+  readonly caps?: Partial<ScoutIssuesOptions>;
 }
 
 /** The shift loop alone: the agents and the runs of an issue are plain functions here. */
@@ -49,7 +53,7 @@ function shiftOn(world: World, script: Script = {}) {
   const shift = new Shift(
     {
       ...world,
-      board: new CandidateBoard(() => listCandidates(world).execute()),
+      board: new CandidateBoard(() => listCandidates(world, script.caps).execute()),
       scout: script.scout ?? (() => Promise.resolve(FINISHED)),
       reporter: script.reporter ?? (() => Promise.resolve(FINISHED)),
       issueRuns: {
@@ -59,7 +63,7 @@ function shiftOn(world: World, script: Script = {}) {
         },
       },
       modelStop: script.modelStop ?? (() => undefined),
-      scoutIssues: scoutIssues(world),
+      scoutIssues: scoutIssues(world, script.caps),
       publishReport: publishReport(world),
       escalateTask,
     },
@@ -128,6 +132,115 @@ describe('the shift loop', () => {
     await shift.run();
 
     expect(worked).toEqual(['AX-9']);
+  });
+
+  describe('the rounds of the Scout', () => {
+    const KEYS = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5', 'AX-6', 'AX-7'];
+    const MINUTE = 60_000;
+    const caps = { maxTasksPerScout: 3 };
+    const stopped = new PermanentError('INTERRUPTED', 'stop');
+
+    /** A Scout that asks for these keys, whatever code offered it or answers. */
+    const scoutAskingFor = (world: World, keys: readonly string[]) => async () => {
+      const candidates = KEYS.map((key) => aSafeIssue(key));
+      for (const key of keys) {
+        await queueing(world, caps).execute({ key, brief: 'Fix it.', candidates });
+      }
+      return FINISHED;
+    };
+
+    /** Each task and the minute of the night in which it was done. */
+    async function timeline(world: World): Promise<readonly (readonly [string, number])[]> {
+      return (await world.runLog.readAll())
+        .filter(({ event }) => event === 'task.escalated')
+        .map(({ taskKey, ts }) => [taskKey ?? '', (Date.parse(ts) - NOW.getTime()) / MINUTE]);
+    }
+
+    const SPREAD = [
+      ...[
+        ['AX-1', 0],
+        ['AX-2', 0],
+        ['AX-3', 0],
+      ],
+      ...[
+        ['AX-4', 30],
+        ['AX-5', 30],
+        ['AX-6', 30],
+      ],
+      ['AX-7', 60],
+    ];
+
+    it('spread the work over the night when the Scout asks for everything at once', async () => {
+      const world = worldWith(...KEYS);
+
+      await shiftOn(world, { caps, scout: scoutAskingFor(world, KEYS) }).shift.run();
+
+      expect(await timeline(world)).toEqual(SPREAD);
+      expect(world.runLog.names()).not.toContain('scout.fallback');
+    });
+
+    it('spread it in the same way when code queues instead of the Scout', async () => {
+      const world = worldWith(...KEYS);
+
+      await shiftOn(world, { caps }).shift.run();
+
+      expect(await timeline(world)).toEqual(SPREAD);
+    });
+
+    it('go on after a crash in the middle of one, with only the room it had left', async () => {
+      const world = worldWith(...KEYS);
+      const cutShort = async (): Promise<AgentEnding<unknown>> => {
+        await scoutAskingFor(world, ['AX-1', 'AX-2'])();
+        return { kind: 'failed', source: 'tool', error: stopped };
+      };
+      await rejectionOf(shiftOn(world, { caps, scout: cutShort }).shift.run());
+
+      await shiftOn(world, { caps, scout: scoutAskingFor(world, KEYS) }).shift.run();
+
+      expect(await timeline(world)).toEqual(SPREAD);
+    });
+
+    it('do not begin earlier because of a restart after a finished one', async () => {
+      const world = worldWith(...KEYS);
+      const crash = { caps, work: () => Promise.reject(stopped) };
+      await rejectionOf(shiftOn(world, crash).shift.run());
+      world.clock.advance(10 * MINUTE);
+
+      await shiftOn(world, { caps }).shift.run();
+
+      const minutes = (await timeline(world)).map(([, minute]) => minute);
+      expect(minutes).toEqual([10, 10, 10, 30, 30, 30, 60]);
+    });
+
+    it('follow at once when the work of one took longer than the interval', async () => {
+      const world = worldWith(...KEYS);
+      const { shift, escalate } = shiftOn(world, {
+        caps,
+        work: (key) => {
+          world.clock.advance(20 * MINUTE);
+          return escalate(key);
+        },
+      });
+
+      await shift.run();
+
+      const minutes = (await timeline(world)).map(([, minute]) => minute);
+      expect(minutes).toEqual([20, 40, 60, 80, 100, 120, 140]);
+    });
+
+    it('wait the whole interval after a resumed one that failed', async () => {
+      const world = aWorld();
+      await world.runLog.append({ level: 'info', event: 'shift.started', data: {} });
+      await startRound(world);
+      world.clock.advance(2 * HOUR);
+      world.issueSource.listOpenIssues = () =>
+        Promise.reject(new PermanentError('HTTP_AUTH', 'no'));
+
+      expect(await shiftOn(world).shift.run()).toBe('CIRCUIT_OPEN');
+
+      // Three failures, 30 minutes apart.
+      expect(world.clock.now().getTime()).toBe(NOW.getTime() + 3 * HOUR);
+    });
   });
 
   describe('when the Scout does not queue anything', () => {

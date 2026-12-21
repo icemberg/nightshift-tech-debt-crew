@@ -12,11 +12,19 @@ import {
   aWorld,
   fixIssue,
   fixedTask,
+  queueing,
   queueTask,
   scoutIssues,
   spend,
+  startRound,
   verifyFix,
+  type World,
 } from '../support/use-case-world.ts';
+
+interface Caps {
+  readonly maxTasksPerScout: number;
+  readonly maxTasksPerNight?: number;
+}
 
 const OTHER = 'd'.repeat(40);
 const failed = { outcome: { status: 'FAILED', summary: 'could not fix it' } } as const;
@@ -95,6 +103,56 @@ describe('use-case guardrails', () => {
 
     expect(afterRestart.queued).toEqual([]);
     expect(await world.ledger.all()).toHaveLength(2);
+  });
+
+  describe('never lets one Scout round queue more than MAX_TASKS_PER_SCOUT', () => {
+    const issues = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5'].map((key) => aSafeIssue(key));
+    type Queue = (world: World, caps: Caps) => Promise<unknown>;
+
+    /** The Scout asks for every issue there is, whatever the answers say. */
+    const greedyScout: Queue = async (world, caps) => {
+      for (const { key } of issues) {
+        await queueing(world, caps).execute({ key, brief: 'Fix it.', candidates: issues });
+      }
+    };
+    const code: Queue = (world, caps) => scoutIssues(world, caps).execute();
+
+    it.each<[string, Queue]>([
+      ['QueueTask', greedyScout],
+      ['ScoutIssues', code],
+    ])('through %s, also when the round goes on after a restart', async (_name, queue) => {
+      const world = aWorld();
+      world.issueSource.setIssues(issues);
+      const caps = { maxTasksPerScout: 2 };
+      const counts: number[] = [];
+      await startRound(world);
+      await queueTask(world, 'AX-1');
+
+      // Each call is a fresh use case on the same ledger and log, as after a crash in the round.
+      for (const isNewRound of [false, false, true, false]) {
+        await (isNewRound ? startRound(world) : undefined);
+        await queue(world, caps);
+        counts.push((await world.ledger.all()).length);
+      }
+
+      expect(counts).toEqual([2, 2, 4, 4]);
+    });
+
+    it.each<[string, Queue]>([
+      ['QueueTask', greedyScout],
+      ['ScoutIssues', code],
+    ])('and no round of %s goes past MAX_TASKS_PER_NIGHT', async (_name, queue) => {
+      const world = aWorld();
+      world.issueSource.setIssues(issues);
+      const caps = { maxTasksPerScout: 2, maxTasksPerNight: 3 };
+
+      for (let round = 0; round < 3; round += 1) {
+        await startRound(world);
+        await queue(world, caps);
+      }
+
+      expect(await world.ledger.all()).toHaveLength(3);
+    });
   });
 
   it('never pays twice for a fix an earlier night published', async () => {

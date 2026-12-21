@@ -128,6 +128,8 @@ One test per rule, each proving a refusal:
 - Budget reached: no new task starts; current task finishes; report written.
 - Circuit breaker opens after `MAX_CONSECUTIVE_FAILURES` infrastructure failures.
 - `MAX_TASKS_PER_NIGHT` is never exceeded, including across a restart.
+- `MAX_TASKS_PER_SCOUT` is never exceeded in one Scout round, whatever the Scout asks for, including when the
+  round goes on after a restart.
 - A fix an earlier night published is never queued again, also when its pull request is closed but its
   branch is still there; when GitHub cannot be asked, nothing is queued.
 
@@ -156,6 +158,8 @@ For each adapter, with fake executables or the stub server:
 - A model refusal, an empty answer or an agent that only talks → `NEEDS_HUMAN`, no retry loop.
 - Each vendor's real Omega provider on a fake `fetch`: its address, its key, and a capped answer.
 - Shift loop, with fakes: order of work, isolation, breaker, budget, end time, resume, and both fallbacks.
+- Scout rounds, on the fixed clock: the work spreads over several intervals, a round cut short goes on with the
+  room it had left, and a restart brings no round forward.
 - aicredits: each answer in ARCHITECTURE.md §20 on a fake `fetch` (number of tries, error code, logged request
   id), the waits of a 429 on the fixed clock, and the model swap check. Whole nights on the stub then prove the
   effect on the task and the shift, and that a second shift goes on with a parked task.

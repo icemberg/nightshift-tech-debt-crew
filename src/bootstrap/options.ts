@@ -20,6 +20,7 @@ export function scoutOptions(config: Config): ScoutIssuesOptions {
       excludedPaths: config.EXCLUDED_PATHS,
     }),
     maxTasksPerNight: config.MAX_TASKS_PER_NIGHT,
+    maxTasksPerScout: config.MAX_TASKS_PER_SCOUT,
     maxAttemptsPerTask: config.MAX_ATTEMPTS_PER_TASK,
     maxRunUsd: config.MAX_RUN_USD,
   };

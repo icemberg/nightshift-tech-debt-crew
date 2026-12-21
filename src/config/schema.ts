@@ -63,6 +63,7 @@ const SettingsSchema = z.object({
   MAX_LINES_PER_FIX: positiveWholeNumber().default(50),
   EXCLUDED_PATHS: list().default([]),
   MAX_TASKS_PER_NIGHT: positiveWholeNumber().default(10),
+  MAX_TASKS_PER_SCOUT: positiveWholeNumber().default(3),
   MAX_ATTEMPTS_PER_TASK: positiveWholeNumber().default(2),
   TIRION_TIMEOUT_SECONDS: positiveWholeNumber().default(900),
   TIRION_MAX_MODEL_REQUESTS: positiveWholeNumber().default(50),

@@ -2,10 +2,18 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { QueueTask, type QueueTaskOptions } from '../../../src/application/use-cases/queue-task.ts';
-import { aSafeIssue, aWorld, queueTask, spend, type World } from '../../support/use-case-world.ts';
+import {
+  aSafeIssue,
+  aWorld,
+  queueTask,
+  spend,
+  startRound,
+  type World,
+} from '../../support/use-case-world.ts';
 
 const OPTIONS: QueueTaskOptions = {
   maxTasksPerNight: 3,
+  maxTasksPerScout: 3,
   maxAttemptsPerTask: 2,
   maxRunUsd: 2,
   maxUntrustedTextChars: 200,
@@ -59,6 +67,28 @@ describe('QueueTask', () => {
 
     expect(outcomes.map(({ outcome }) => outcome)).toEqual(['QUEUED', 'CAP_REACHED']);
     expect(await world.ledger.all()).toHaveLength(2);
+  });
+
+  it('answers ROUND_FULL once the round has queued MAX_TASKS_PER_SCOUT, until the next round', async () => {
+    const world = aWorld();
+    const use = queueOf(world, { maxTasksPerScout: 1 });
+    await startRound(world);
+
+    const first = [await use.execute(input('AX-1')), await use.execute(input('AX-2'))];
+    await startRound(world);
+    const next = await use.execute(input('AX-2'));
+
+    expect(first.map(({ outcome }) => outcome)).toEqual(['QUEUED', 'ROUND_FULL']);
+    expect(next.outcome).toBe('QUEUED');
+  });
+
+  it('answers CAP_REACHED when both the round and the night are full', async () => {
+    const world = aWorld();
+    const use = queueOf(world, { maxTasksPerScout: 1, maxTasksPerNight: 1 });
+    await startRound(world);
+    await use.execute(input('AX-1'));
+
+    expect((await use.execute(input('AX-2'))).outcome).toBe('CAP_REACHED');
   });
 
   it('queues nothing once the budget is reached', async () => {

@@ -34,6 +34,7 @@ describe('loadConfig', () => {
       MAX_LINES_PER_FIX: 50,
       EXCLUDED_PATHS: [],
       MAX_TASKS_PER_NIGHT: 10,
+      MAX_TASKS_PER_SCOUT: 3,
       MAX_ATTEMPTS_PER_TASK: 2,
       TIRION_TIMEOUT_SECONDS: 900,
       TIRION_MAX_MODEL_REQUESTS: 50,
@@ -63,6 +64,7 @@ describe('loadConfig', () => {
     const config = loadConfig(
       validConfigEnv({
         MAX_TASKS_PER_NIGHT: '5',
+        MAX_TASKS_PER_SCOUT: '2',
         MAX_RUN_USD: '1.5',
         MAX_SEVERITY: 'MAJOR',
         AUTO_MERGE: 'true',
@@ -73,6 +75,7 @@ describe('loadConfig', () => {
 
     expect(config).toMatchObject({
       MAX_TASKS_PER_NIGHT: 5,
+      MAX_TASKS_PER_SCOUT: 2,
       MAX_RUN_USD: 1.5,
       MAX_SEVERITY: 'MAJOR',
       AUTO_MERGE: true,
@@ -170,10 +173,12 @@ describe('loadConfig with invalid settings', () => {
     expect(error.context).toEqual({ variables: ['MAX_TASKS_PER_NIGHT', 'AUTO_MERGE'] });
   });
 
-  it.each(['0', '-1', '2.5', 'ten'])('rejects %j as a limit', (value) => {
-    const error = configErrorFor(validConfigEnv({ MAX_TASKS_PER_NIGHT: value }));
+  describe.each(['MAX_TASKS_PER_NIGHT', 'MAX_TASKS_PER_SCOUT'])('%s', (name) => {
+    it.each(['0', '-1', '2.5', 'ten'])('rejects %j as a limit', (value) => {
+      const error = configErrorFor(validConfigEnv({ [name]: value }));
 
-    expect(error.message).toContain('MAX_TASKS_PER_NIGHT:');
+      expect(error.message).toContain(`${name}:`);
+    });
   });
 
   it.each(['99', '0', 'many'])('rejects %j as the untrusted text budget', (value) => {

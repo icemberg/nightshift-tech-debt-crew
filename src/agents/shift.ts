@@ -1,7 +1,6 @@
 import type { EscalateTask } from '../application/use-cases/escalate-task.ts';
 import type { PublishReport } from '../application/use-cases/publish-report.ts';
-import type { ScoutIssues } from '../application/use-cases/scout-issues.ts';
-import { DomainError, NightShiftError } from '../domain/errors.ts';
+import { DomainError } from '../domain/errors.ts';
 import type { FixTaskState } from '../domain/model/fix-task.ts';
 import { isBudgetReached, nightSpend, SHIFT_RESUMED_EVENT } from '../domain/policies/budget.ts';
 import { CircuitBreaker } from '../domain/policies/circuit-breaker.ts';
@@ -11,30 +10,19 @@ import {
   SHIFT_STARTED_EVENT,
   wasCutShort,
 } from '../domain/policies/shift-history.ts';
-import type { Clock } from '../domain/ports/clock.ts';
-import type { RunLog } from '../domain/ports/run-log.ts';
-import type { TaskLedger } from '../domain/ports/task-ledger.ts';
-import type { AgentEnding } from './agent-runner.ts';
-import type { CandidateBoard } from './candidate-board.ts';
-import { reporterInput, SCOUT_INPUT } from './inputs.ts';
+import type { AgentCall } from './agent-runner.ts';
+import { reporterInput } from './inputs.ts';
 import type { IssueEnding, IssueRuns } from './issue-runs.ts';
 import type { ModelStop } from './model-calls.ts';
+import { ScoutRounds, type ScoutRoundsParts } from './scout-rounds.ts';
+import { codeOf, stopsTheShift } from './shift-stop.ts';
 
-/** Runs an agent once, with this input. Its tools have done their work when it ends. */
-export type AgentCall = (input: string) => Promise<AgentEnding<unknown>>;
-
-export interface ShiftParts {
-  readonly clock: Clock;
-  readonly ledger: TaskLedger;
-  readonly runLog: RunLog;
-  readonly board: CandidateBoard;
-  readonly scout: AgentCall;
+export interface ShiftParts extends ScoutRoundsParts {
   readonly reporter: AgentCall;
   readonly issueRuns: Pick<IssueRuns, 'work'>;
   /** Why a model vendor takes no more calls tonight, once that has happened. */
   readonly modelStop: () => ModelStop | undefined;
-  /** What code does when the Scout, or the Reporter, does not do its work. */
-  readonly scoutIssues: ScoutIssues;
+  /** What code does when the Reporter does not do its work. */
   readonly publishReport: PublishReport;
   readonly escalateTask: EscalateTask;
 }
@@ -59,10 +47,6 @@ const WHY: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
   ['RATE_LIMITED', 'aicredits asked to wait past SHIFT_END_TIME'],
 ]);
 
-// The crew is being stopped, its model key is refused, or it can no longer trust or write its own records.
-// Going on could repeat finished work, lose count of the spend, or send every task to a human for nothing.
-const STOPS_THE_SHIFT = /^(?:INTERRUPTED$|MODEL_KEY_REFUSED$|LEDGER_|RUN_LOG_)/;
-
 /**
  * One night's work (ARCHITECTURE.md §8): scout when the queue is empty, take one issue at a time, and write
  * the report at the end. An error ends its task, not the night; only a stop signal or broken records do.
@@ -71,14 +55,20 @@ export class Shift {
   readonly #parts: ShiftParts;
   readonly #options: ShiftOptions;
   readonly #breaker: CircuitBreaker;
+  readonly #rounds: ScoutRounds;
   /** The tasks this process has worked on: none is taken twice, whatever state it was left in. */
   readonly #handled = new Set<string>();
-  #nextScoutAt = 0;
 
   public constructor(parts: ShiftParts, options: ShiftOptions) {
     this.#parts = parts;
     this.#options = options;
     this.#breaker = new CircuitBreaker(options.maxConsecutiveFailures);
+    this.#rounds = new ScoutRounds(parts, {
+      intervalMinutes: options.scoutIntervalMinutes,
+      onListed: () => {
+        this.#breaker.recordSuccess();
+      },
+    });
   }
 
   public async run(): Promise<ShiftEnding> {
@@ -150,40 +140,12 @@ export class Shift {
   }
 
   async #scoutWhenDue(): Promise<void> {
-    const wait = this.#nextScoutAt - this.#now();
+    const wait = await this.#rounds.waitMs();
     if (wait > 0) {
       await this.#parts.clock.wait(Math.min(wait, this.#options.endsAt.getTime() - this.#now()));
       return;
     }
-    this.#nextScoutAt = this.#now() + this.#options.scoutIntervalMinutes * 60_000;
-    await this.#isolated(undefined, () => this.#scout());
-  }
-
-  /** The Scout chooses among the candidates. When it queues none of them, code queues them all. */
-  async #scout(): Promise<void> {
-    const { board, scout, ledger, scoutIssues } = this.#parts;
-    const { candidates, ...counts } = await board.refresh();
-    this.#breaker.recordSuccess();
-    if (candidates.length === 0) {
-      await this.#log('scout.selected', { queued: [], ...counts });
-      return;
-    }
-    const before = (await ledger.all()).length;
-    const ending = await scout(SCOUT_INPUT);
-    if (ending.kind === 'failed' && (ending.source === 'tool' || stopsTheShift(ending.error))) {
-      throw ending.error;
-    }
-    const queued = (await ledger.all()).slice(before).map(({ issue }) => issue.key);
-    if (queued.length > 0) {
-      await this.#log('scout.selected', { queued, ...counts });
-      return;
-    }
-    if (ending.kind === 'blocked') {
-      return;
-    }
-    const error = ending.kind === 'failed' ? ending.error : undefined;
-    await this.#log('scout.fallback', { ending: ending.kind, error }, 'warn');
-    await scoutIssues.execute();
+    await this.#isolated(undefined, () => this.#rounds.run());
   }
 
   /** The Reporter writes the report. When it publishes none, code does, with the same numbers. */
@@ -257,12 +219,4 @@ export class Shift {
   ): Promise<void> {
     await this.#parts.runLog.append({ level, event, taskKey, data });
   }
-}
-
-function stopsTheShift(error: unknown): boolean {
-  return STOPS_THE_SHIFT.test(codeOf(error));
-}
-
-function codeOf(error: unknown): string {
-  return error instanceof NightShiftError ? error.code : 'UNEXPECTED_ERROR';
 }

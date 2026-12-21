@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readGitHub } from '../../support/bin/fake-github.ts';
 import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
 import type { Env } from '../../support/config-env.ts';
+import { NOW } from '../../support/domain.ts';
 import { fileExists, readText } from '../../support/harness-fs.ts';
 import { honestCrew } from '../../support/honest-crew.ts';
 import { anApiIssue } from '../../support/sonar.ts';
@@ -59,6 +60,25 @@ describe('the shift command', { timeout: 180_000 }, () => {
     expect(Array.isArray(JSON.parse(trace))).toBe(true);
     expect(fileExists(join(target.stateDir, CLI_NIGHT, 'runs.sqlite'))).toBe(true);
     expect(text + report + log + trace).not.toContain(KEY);
+  });
+
+  it('spreads the work over several Scout rounds of at most MAX_TASKS_PER_SCOUT issues', async () => {
+    const target = await aNight({ MAX_TASKS_PER_SCOUT: '2' });
+    const keys = ['AX-1', 'AX-2', 'AX-3', 'AX-4', 'AX-5'];
+    target.sonar.setIssues(keys.map((key) => anApiIssue({ key })));
+
+    const { text } = await target.run(['shift']);
+
+    expect(text).toMatch(/^ {2}READY +5$/m);
+    const rounds = (await target.crew().runLog.readAll())
+      .filter(({ event }) => event === 'scout.selected')
+      .map(({ ts, data }) => [Date.parse(ts) - NOW.getTime(), data.queued]);
+    expect(rounds.slice(0, 4)).toEqual([
+      [0, ['AX-1', 'AX-2']],
+      [30 * 60_000, ['AX-3', 'AX-4']],
+      [60 * 60_000, ['AX-5']],
+      [90 * 60_000, []],
+    ]);
   });
 
   it('pushes nothing and opens no pull request with --dry-run, and keeps its files apart', async () => {

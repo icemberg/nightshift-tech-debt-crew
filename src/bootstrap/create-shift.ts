@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import type { JsonObject, ModelProvider, ToolDefinition, TraceSink } from '@future-agi/omega-core';
 
-import { AgentRunner } from '../agents/agent-runner.ts';
+import { AgentRunner, type AgentCall } from '../agents/agent-runner.ts';
 import { aicreditsFetch } from '../agents/aicredits-fetch.ts';
 import { CandidateBoard } from '../agents/candidate-board.ts';
 import { CrewAgents } from '../agents/crew-agents.ts';
@@ -12,7 +12,7 @@ import { ModelCalls } from '../agents/model-calls.ts';
 import type { AgentName } from '../agents/prompts.ts';
 import { RunBudget, type RunBudgetOptions } from '../agents/run-budget.ts';
 import { openRunStore } from '../agents/run-store.ts';
-import { Shift, type AgentCall, type ShiftOptions } from '../agents/shift.ts';
+import { Shift, type ShiftOptions } from '../agents/shift.ts';
 import { fixIssueTool } from '../agents/tools/fix-issue.ts';
 import { listCandidatesTool } from '../agents/tools/list-candidates.ts';
 import { markNeedsHumanTool } from '../agents/tools/mark-needs-human.ts';
@@ -67,7 +67,7 @@ export async function openShift(
     return (input) => runner.run(name, () => runtime.run(agents.spec(name), { input }));
   };
   // The Scout may queue its candidates one per turn.
-  const scout = call('scout', config.MAX_TASKS_PER_NIGHT + MAX_TURNS);
+  const scout = call('scout', config.MAX_TASKS_PER_SCOUT + MAX_TURNS);
   const reporter = call('reporter', MAX_TURNS);
   const modelStop = () => calls.stop;
   const parts = { ...crew, clock, board, issueRuns, scout, reporter, modelStop };

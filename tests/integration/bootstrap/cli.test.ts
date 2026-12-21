@@ -229,9 +229,19 @@ describe('the command line', { timeout: 60_000 }, () => {
           `Night ${CLI_NIGHT}, dry run: nothing is queued or changed`,
           'AX-1   java:S1118  MAJOR  5 min   src/main/java/App.java:10',
           'AX-22  java:S1118  INFO   10 min  src/main/java/App.java',
-          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 already on GitHub, 0 over MAX_TASKS_PER_NIGHT',
+          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 already on GitHub, 0 over MAX_TASKS_PER_SCOUT, 0 over MAX_TASKS_PER_NIGHT',
         ].join('\n'),
       });
+    });
+
+    it('lists only what one Scout round may queue, and counts the rest', async () => {
+      world.sonar.setIssues(['AX-1', 'AX-2', 'AX-3'].map((key) => anApiIssue({ key })));
+      const caps = { MAX_TASKS_PER_SCOUT: '1', MAX_TASKS_PER_NIGHT: '2' };
+
+      const { text } = await world.run(['scout', '--dry-run'], caps);
+
+      expect(text).toContain('Candidates: 1.');
+      expect(text).toContain('1 over MAX_TASKS_PER_SCOUT, 1 over MAX_TASKS_PER_NIGHT');
     });
 
     it('changes no file or branch, and only reads from GitHub and SonarQube', async () => {

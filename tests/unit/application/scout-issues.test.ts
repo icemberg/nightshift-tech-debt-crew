@@ -29,6 +29,7 @@ describe('ScoutIssues', () => {
       alreadyKnown: 0,
       rejected: 0,
       alreadyPublished: 0,
+      overRoundCap: 0,
       overCap: 0,
       budgetReached: false,
     });

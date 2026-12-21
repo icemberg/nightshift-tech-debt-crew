@@ -12,6 +12,9 @@ export type AgentEnding<T> =
   /** `tool`: a use case failed, so its step is in doubt. `agent`: the model or the agent itself did. */
   | { readonly kind: 'failed'; readonly source: 'tool' | 'agent'; readonly error: unknown };
 
+/** Runs an agent once, with this input. Its tools have done their work when it ends. */
+export type AgentCall = (input: string) => Promise<AgentEnding<unknown>>;
+
 /**
  * Runs one agent under the budget and says how it ended, with the real error: a failed use case first, then
  * a failed provider (an infrastructure failure), then an agent that never came to an end.

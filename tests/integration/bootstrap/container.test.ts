@@ -34,6 +34,7 @@ describe('the options of the use cases', () => {
       MAX_FILES_PER_FIX: '1',
       MAX_LINES_PER_FIX: '7',
       MAX_TASKS_PER_NIGHT: '4',
+      MAX_TASKS_PER_SCOUT: '2',
       MAX_ATTEMPTS_PER_TASK: '3',
       MAX_RUN_USD: '1.5',
       GATE_TIMEOUT_MINUTES: '12',
@@ -46,7 +47,12 @@ describe('the options of the use cases', () => {
     const { policy, ...caps } = scoutOptions(config);
     const safe = anIssue({ type: 'BUG', severity: 'MAJOR', effortMinutes: 11 });
 
-    expect(caps).toEqual({ maxTasksPerNight: 4, maxAttemptsPerTask: 3, maxRunUsd: 1.5 });
+    expect(caps).toEqual({
+      maxTasksPerNight: 4,
+      maxTasksPerScout: 2,
+      maxAttemptsPerTask: 3,
+      maxRunUsd: 1.5,
+    });
     expect(policy.isSatisfiedBy(safe)).toBe(true);
     for (const unsafe of [
       { rule: 'java:S1' },

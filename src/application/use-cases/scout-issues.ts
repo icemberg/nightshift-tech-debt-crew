@@ -1,4 +1,5 @@
 import { FixTask } from '../../domain/model/fix-task.ts';
+import { SCOUT_SELECTED_EVENT } from '../../domain/policies/scout-round.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import {
@@ -50,7 +51,7 @@ export class ScoutIssues {
     }
     const queued = Object.freeze(candidates.map((issue) => issue.key));
     const result: ScoutResult = Object.freeze({ queued, ...counts });
-    await runLog.append({ level: 'info', event: 'scout.selected', data: { ...result } });
+    await runLog.append({ level: 'info', event: SCOUT_SELECTED_EVENT, data: { ...result } });
     return result;
   }
 }
