@@ -1,0 +1,14 @@
+# The secret scan of CI (gitleaks): all of its default rules, with one exception.
+[extend]
+useDefault = true
+
+# SonarQube's issue keys, such as the taskKey of a run log, look random, so this rule takes them for secrets.
+[[rules]]
+id = "generic-api-key"
+
+# A key is 15 bytes in URL-safe base64, 20 characters in all. It begins with the time the issue was found, in
+# milliseconds: "Aa" stands for August 2026 to October 2028. The whole secret must have this shape. No file is left out,
+# so a real secret in a run log is still found.
+[[rules.allowlists]]
+description = "The key of a SonarQube issue"
+regexes = ['''^Aa[0-9A-Za-z_-]{18}$''']

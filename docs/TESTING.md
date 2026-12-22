@@ -270,7 +270,8 @@ Following the OWASP `agent-security-audit` steps, write `docs/SECURITY_AUDIT.md`
   unsanitized? (Tests in §5.4 must cover each one.)
 
 ### 5.9 Security
-- **Secret scanning:** gitleaks on every push and on the full history.
+- **Secret scanning:** gitleaks on every push and on the full history. `.gitleaks.toml` lets only the shape of a
+  SonarQube issue key pass, never a file (test: look-alike tokens do not have that shape).
 - **Dependencies:** `npm audit --audit-level=high` blocks; Dependabot opens update PRs.
 - **SAST:** SonarQube security rules and hotspots (gate requires 100% hotspots reviewed).
 - **Output safety:** the HTML report escapes issue text (a `<script>` in an issue message renders
