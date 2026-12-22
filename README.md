@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img alt="Night Shift: a crew of AI agents that pays down tech debt while you sleep" src="docs/assets/banner-light.svg">
+  <img alt="Tech Debt Night Crew: a crew of AI agents that pays down tech debt while you sleep" src="docs/assets/banner-light.svg">
 </picture>
 
 **Four AI agents take SonarQube issues from a Java repository, fix them one at a time, and leave you tested pull
@@ -13,12 +13,14 @@ requests and a short report in the morning.**
 
 > **The first night:** 7 h 54 min alone, 45 issues, 40 pull requests ready for review, $0.07 billed.
 
-[Watch the demo](DEMO_VIDEO_URL) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it survives](#what-it-survives) · [Known limits](#known-limits)
+[Watch the demo](https://youtu.be/qJxP3sBOjnk) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it survives](#what-it-survives) · [Known limits](#known-limits)
+
+[![Watch the 3-minute demo](https://img.youtube.com/vi/qJxP3sBOjnk/maxresdefault.jpg)](https://youtu.be/qJxP3sBOjnk)
 
 ## Why
 
 Most tech debt is small, clear and never urgent, so nobody gets to it. A model can fix much of it, but nobody should
-merge what a model wrote on trust. Night Shift keeps the two apart: **the model chooses, the code guarantees.** Agents
+merge what a model wrote on trust. Tech Debt Night Crew keeps the two apart: **the model chooses, the code guarantees.** Agents
 decide what to try and how to explain it. Plain, tested code decides what is allowed, what passed and what it cost.
 
 ## How it works
@@ -197,7 +199,7 @@ flowchart TD
 | Two shifts start at once | Exactly one gets the lock | [test](tests/integration/lock/file-shift-lock.test.ts) |
 | The same task crashes it again and again | Gives that task to a human after two resumes | [test](tests/agents/shift.test.ts) |
 | The model wallet runs empty | Parks the task and reports; the next shift goes on | [test](tests/integration/bootstrap/shift-aicredits.test.ts) |
-| A model is fully compromised | The code still holds every limit | [test](tests/security/crew.test.ts) |
+| A model is fully compromised | The code still holds the limits its tests cover | [test](tests/security/crew.test.ts) |
 
 ## The first night
 
@@ -368,6 +370,7 @@ npm run check        # format, lint, types and all suites, with coverage floors
 - It works on Java with Maven, SonarQube Cloud and GitHub only.
 - It has run one real night. What has changed since then is tested, but has not had a real night yet.
 - The check for weakened tests reads Java line by line, so an unusual layout can escape it. Read each pull request.
+- The number of tests that ran comes from report files that the code under test could write, so a hostile fix could fake it.
 - An agent cannot look up facts. It marks what it could not check, and a person has to.
 - The sandbox has no display, so tests that need one may be skipped. List the code they cover in `EXCLUDED_PATHS`.
 - `autostart` works only while you are signed in.

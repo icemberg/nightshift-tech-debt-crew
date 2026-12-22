@@ -25,8 +25,11 @@ import { nightFixes, nightTasks } from '../../support/night-fixture.ts';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const README = readText(join(ROOT, 'README.md')).replaceAll('\r\n', '\n');
 const NIGHT = join(ROOT, 'runs', '2026-12-21');
-/** The one address that only its owner can fill in. */
-const PLACEHOLDER = 'DEMO_VIDEO_URL';
+const NAME = 'Tech Debt Night Crew';
+/** The event, and its name, which is not the name of this project. */
+const BANNED = /hackathon|wemakedevs|\bnight\s+shift\b/i;
+const DEMO = 'https://youtu.be/qJxP3sBOjnk';
+const THUMBNAIL = 'https://img.youtube.com/vi/qJxP3sBOjnk/maxresdefault.jpg';
 
 /** The text from a heading, or from the summary of a folded part, to the next one. */
 function sectionOf(title: string): string {
@@ -94,20 +97,39 @@ async function nightSummary() {
 }
 
 describe('README.md', () => {
-  it('stands alone as a project, within 400 lines', () => {
-    expect(README).not.toMatch(/hackathon|wemakedevs/i);
+  it('stands alone as a project under its own name, within 400 lines', () => {
+    expect(README).not.toMatch(BANNED);
+    expect(README).toContain(`alt="${NAME}: `);
     expect(README.trimEnd().split('\n').length).toBeLessThanOrEqual(400);
   });
 
-  it('has one placeholder, for the demo video', () => {
-    expect(README.split(PLACEHOLDER)).toHaveLength(2);
-    expect(README).not.toMatch(/\b(?:TODO|TBD|FIXME|XXX)\b/);
+  it.each(['banner-light.svg', 'banner-dark.svg'])('shows the same name in %s', (file) => {
+    const banner = readText(join(ROOT, 'docs', 'assets', file));
+
+    expect(banner).not.toMatch(BANNED);
+    expect(banner).toContain(`aria-label="${NAME}: `);
+    expect(banner).toContain(`>${NAME}</text>`);
+  });
+
+  it('links to the demo video, by name and by picture, and has no placeholder left', () => {
+    const videos = linksIn(README).filter((link) => /youtu/i.test(link));
+
+    expect(README).toContain(`[Watch the demo](${DEMO})`);
+    expect(README).toContain(`[![Watch the 3-minute demo](${THUMBNAIL})](${DEMO})`);
+    expect(new Set(videos)).toEqual(new Set([DEMO, THUMBNAIL]));
+    expect(README).not.toMatch(/\b(?:DEMO_VIDEO_URL|TODO|TBD|FIXME|XXX)\b/);
+  });
+
+  it('claims no more about a compromised model than its tests show', () => {
+    const row = tableIn('What it survives').find(([what]) => what?.includes('compromised'));
+
+    expect(row?.[1]).toBe('The code still holds the limits its tests cover');
+    expect(sectionOf('Known limits')).toMatch(/^- .*report files that the code under test could/m);
   });
 
   it('links only to files and headings that exist', () => {
     const headings = [...README.matchAll(/^#+ (.+)$/gm)].map((match) => `#${slugOf(match[1]!)}`);
-    const links = linksIn(README).filter((link) => link !== PLACEHOLDER);
-    const local = links.filter((link) => !link.startsWith('https://'));
+    const local = linksIn(README).filter((link) => !link.startsWith('https://'));
 
     expect(local.length).toBeGreaterThan(15);
     const broken = local.filter((link) =>

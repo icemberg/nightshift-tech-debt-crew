@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Night Shift: a crew of AI agents that pays down tech debt while you sleep">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Tech Debt Night Crew: a crew of AI agents that pays down tech debt while you sleep">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0b1026"/>
@@ -28,7 +28,7 @@
     <rect x="1072" y="212" width="12" height="14"/>
   </g>
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
-    <text x="60" y="138" font-size="76" font-weight="700" fill="#ffffff">Night Shift</text>
+    <text x="60" y="138" font-size="64" font-weight="700" fill="#ffffff">Tech Debt Night Crew</text>
     <text x="62" y="190" font-size="27" fill="#c9d0ff">A crew of AI agents that pays down</text>
     <text x="62" y="226" font-size="27" fill="#c9d0ff">tech debt while you sleep.</text>
   </g>
