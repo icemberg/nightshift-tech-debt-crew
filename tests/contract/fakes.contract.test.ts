@@ -11,6 +11,7 @@ import { FakePullRequestHost } from '../support/fakes/fake-pull-request-host.ts'
 import { FakeQualityGate } from '../support/fakes/fake-quality-gate.ts';
 import { FakeReportPublisher } from '../support/fakes/fake-report-publisher.ts';
 import { FakeServiceHealth } from '../support/fakes/fake-service-health.ts';
+import { FakeShiftLock, type FakeLockState } from '../support/fakes/fake-shift-lock.ts';
 import { FakeTestRunner } from '../support/fakes/fake-test-runner.ts';
 import { FakeWorkspace } from '../support/fakes/fake-workspace.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
@@ -26,6 +27,7 @@ import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { serviceHealthContract } from './suites/service-health-contract.ts';
+import { shiftLockContract } from './suites/shift-lock-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
@@ -56,6 +58,17 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
         return done();
       };
       return Promise.resolve({ port, driver: { breakDown } });
+    });
+  },
+  'shift-lock': () => {
+    shiftLockContract('FakeShiftLock', () => {
+      const state: FakeLockState = { fixerRuns: [], wasReleased: true };
+      const port = new FakeShiftLock(state);
+      const crash = (): Promise<void> => {
+        port.crash();
+        return done();
+      };
+      return Promise.resolve({ port, driver: { another: () => new FakeShiftLock(state), crash } });
     });
   },
   'test-baselines': () => {

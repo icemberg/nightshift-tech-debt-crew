@@ -204,6 +204,21 @@ describe('TirionCliCodeFixer', () => {
       });
     });
 
+    it('notes its run before it starts and forgets it after it has ended', async () => {
+      const notes: string[] = [];
+      const runner = new ScriptedRunner({ stdout: tirionResult() });
+      const note = (what: string) => (marker: string) => {
+        notes.push(`${what} ${marker} after ${String(runner.requests.length)} starts`);
+        return Promise.resolve();
+      };
+      const fixerRuns = { noteFixerRun: note('note'), forgetFixerRun: note('forget') };
+
+      await tirionFixer(runner, aRunLog(), { fixerRuns }).fix(REQUEST);
+
+      const marker = /nightshift-\w{6}/.exec(runner.requests[0]?.args.join(' ') ?? '')?.[0] ?? '?';
+      expect(notes).toEqual([`note ${marker} after 0 starts`, `forget ${marker} after 1 starts`]);
+    });
+
     it('passes a lost connection on as transient, whatever the exit code', async () => {
       const stdout = tirionResult({ exit_classification: 'connection_lost', error: 'no route' });
 

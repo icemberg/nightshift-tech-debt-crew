@@ -43,11 +43,13 @@ export interface DurableRunsOptions {
 export class DurableRuns {
   readonly #controller: DurableRunController;
   readonly #worker: DurableRunWorker;
+  readonly #store: DurableRunStore;
   readonly #clock: Clock;
 
   public constructor(options: DurableRunsOptions) {
     const { runtime, store, trace, clock } = options;
     this.#clock = clock;
+    this.#store = store;
     this.#controller = new DurableRunController({ runtime, store, trace });
     this.#worker = new DurableRunWorker({
       controller: this.#controller,
@@ -71,6 +73,16 @@ export class DurableRuns {
         return outputOf(record);
       }
       // Otherwise it was the rest of an earlier step, whose work the ledger already holds.
+    }
+  }
+
+  /** Cancels what a crash left unfinished of this task, so that nobody takes it up again. */
+  public async cancel(taskKey: string, reason: string): Promise<void> {
+    const unfinished = (await this.#store.list()).filter(
+      ({ status, metadata }) => ACTIVE.has(status) && metadata?.taskKey === taskKey,
+    );
+    for (const { id } of unfinished) {
+      await this.#controller.cancel(id, reason);
     }
   }
 }

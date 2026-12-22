@@ -97,7 +97,9 @@ src/
     logging/        JsonlRunLog
     report/         HtmlReportRenderer, DiscordWebhookNotifier
     clock/          SystemClock
-    setup/          the start-up checks `doctor` runs, one function per check
+    setup/          the start-up checks `doctor` runs, one function per check; the cleanup after a crash
+    lock/           FileShiftLock: one shift at a time, and how another process asks it to stop
+    autostart/      the scheduled task (Windows) or cron line (Linux) that runs `resume`
   agents/
     tools/          Omega tool() definitions, one thin wrapper per use case
     scout.agent.ts  fixer.agent.ts  verifier.agent.ts  reporter.agent.ts
@@ -107,7 +109,8 @@ src/
     schema.ts       zod schema for environment variables, parsed once at start-up
   bootstrap/
     container.ts    composition root: builds adapters, use cases, agents
-    cli.ts          the commands `doctor`, `scout --dry-run`, `report` (and later `shift`, `worker`)
+    cli.ts          the commands; the longer ones have a file of their own (`shift-command.ts`, ...)
+    shut-down.ts    the one way to end the crew early, for Ctrl+C, the stop command and signals
     doctor.ts       runs the start-up checks and prints one line for each
     output.ts       the one way to the terminal: no secrets, no control characters
     main.ts         the process: arguments, signals, exit code
@@ -215,6 +218,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
+| `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash leaves running | `FileShiftLock` |
 | `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
@@ -412,7 +416,7 @@ redo finished work.
 
 On restart:
 1. The worker reclaims a run that has been silent for 60 s (`recoverStaleAfterMs`) and resumes it from
-   the last saved tool turn. A working run reports more often, so a second shift waits instead of taking it.
+   the last saved tool turn.
 2. Omega may replay the in-flight step (at-least-once delivery). Every use case is idempotent
    (§7), so a replay finds the work already done and returns it, with no duplicate commit, push or PR.
    That is why Omega's own tool journal is off: with it, a run killed inside a tool cannot resume
@@ -424,12 +428,54 @@ On restart:
    - A round without `scout.selected` is resumed once the queue is empty, with only the room it had left.
    - After a finished round, the next one waits for the rest of the interval.
 
+### 9.1 One shift at a time
+
+`STATE_DIR/shift.lock` (`FileShiftLock`) lets one shift run, dry runs included, since they all change the same target.
+A second `shift` exits 1 and names the first.
+- **Alive or dead:** the file holds the pid, the night, a random token and the address of a named pipe (a Unix socket
+  on Linux). Only a shift that answers there with that token is alive. A pid proves nothing: the system reuses it.
+- **Taking it over:** a lock nobody answers for is replaced by an atomic rename. That happens inside an exclusive
+  section (an SQLite lock on `shift.lock.guard`, which the system ends with the process), because two processes that
+  find the same dead lock could both replace it.
+- **A file that cannot be read** stops the shift with `SHIFT_LOCK_CORRUPT`: a shift may still be running.
+
+### 9.2 What a crash leaves behind
+
+The holder of the lock clears it away before anything runs git in the target (`crash-cleanup.ts`), in this order:
+1. **Tirion** outlives a crew that is killed. Before each run its marker, the random name of the prompt's folder, goes
+   into the lock. Only processes with that marker in a path on their command line are ended.
+2. **The test container** is removed by its name.
+3. **Git's settings** as they were before the fixer ran are in `STATE_DIR/git-settings-<id>.json`. They are put back
+   without a git command, since git runs what its settings name.
+
+`doctor`, `prefetch`, `scout --dry-run` and `describe-prs` do the same first when such a note exists and no shift runs.
+When anything was found, the log says `shift.cleaned_up`.
+
+### 9.3 Stopped, or cut short
+
+| What happened | In the log | Goes on by itself |
+|---|---|---|
+| Ctrl+C or `npm start -- stop` | `shift.stopped` (`by`) | no, a person starts `shift` again |
+| A kill, a closed window, SIGTERM, a restart of the machine | nothing | yes, with `resume` |
+
+- **`stop`** asks over the channel of the lock, and takes the same path as Ctrl+C (`ShutDown`): note it, stop every
+  tool, release the lock, end. It waits up to 2 minutes and exits 1 without an answer.
+- **`resume`** goes on only when no shift runs, the last one was cut short, the machine is on mains power, and the
+  internet and Docker answer. Else it says why, exits 0 and writes nothing, so it can run every few minutes.
+- **`autostart install`** lets Windows run `resume` every 5 minutes with the same node arguments and settings file, for
+  the signed-in user: no stored password and no administrator rights. `conhost.exe --headless` keeps it without a
+  window; Microsoft does not document that use, so `status` warns when the task starts in another way. On Linux it
+  only prints the cron line.
+- **At most two resumes** of one piece of work (`MAX_RESUMES`): it may be what brings the crew down. A task then has its
+  unfinished run cancelled and goes to a human; a Scout round goes on without the Scout, so code queues the issues.
+
 ## 10. Observability
 
 In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 
 - `events.jsonl`: one JSON object per line: `ts`, `level`, `event`, `taskKey?`,
-  `data`. Events include `shift.started`, `shift.resumed`, `shift.circuit_opened`, `scout.started` (`tasksBefore`), `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
+  `data`. Events include `shift.started`, `shift.resumed`, `shift.stopped`, `shift.cleaned_up`, `shift.waiting`,
+  `shift.continued`, `rate_limit.waiting`, `shift.circuit_opened`, `task.taken` (`crashes`), `task.left`, `scout.started` (`tasksBefore`), `scout.selected`, `scout.fallback`, `scout.failed`, `task.queued`,
   `agent.ended`, `task.failed`, `task.parked`, `report.fallback`, `fix.started`,
   `fix.completed`, `fix.failed`, `fix.rejected`, `fix.refused`, `verify.tests_passed`, `verify.tests_failed`,
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
@@ -438,7 +484,7 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
   `report.already_sent`, `shift.ended`.
 - For aicredits also `model.error` (each failed try: status, error type, the server's message cut short, and
-  `requestId` from `X-Request-Id`), `shift.paused` (`waitMs`), `model.request_healed` (what aicredits changed in
+  `requestId` from `X-Request-Id`), `model.request_healed` (what aicredits changed in
   a request) and `model.name_differs` (`X-Model-Used` names another model, with no sign of a redirect). Its
   `spend.recorded` holds `costInr`, from `X-AICredits-Cost-INR`, next to our estimate.
 - `omega-trace.json`: Omega's own trace, a JSON array. Omega gets the path as `OMEGA_TRACE_FILE` in an
@@ -782,7 +828,7 @@ NightShiftError (code, message, cause, context)
   the start of a long output is kept as feedback. What the environment does wrong never blames the fix: files Maven
   misses offline are `MAVEN_OFFLINE_INCOMPLETE`, which ends the night, and a run that ends without Maven's verdict asks
   whether Docker still runs (`DOCKER_NOT_RUNNING`, an outage).
-- **Ctrl+C or SIGTERM:** child processes run in groups of their own, so `ProcessRunner.stopAll` ends
+- **Ctrl+C, `stop` or SIGTERM** (§9.3)**:** child processes run in groups of their own, so `ProcessRunner.stopAll` ends
   them and starts no more. On Linux each group gets the signal, and SIGKILL after 10 seconds. Windows
   has no such signal, so each process tree is killed at once. A command stopped this way is
   `PermanentError` `INTERRUPTED`, never a failed build or fix: the task keeps its status and its
@@ -817,7 +863,9 @@ NightShiftError (code, message, cause, context)
 
 | Failure | Detection | Response |
 |---|---|---|
-| Process killed mid-task | stale heartbeat on restart | resume from last saved step; idempotent use cases prevent duplicates |
+| Process killed mid-task | the lock without an answer, a log without an end | `resume` ends what was left running and goes on from the last saved step; idempotent use cases prevent duplicates |
+| The same task crashes the crew again and again | `task.taken` and `shift.resumed` in the log | after two resumes its run is cancelled and it goes to a human |
+| Two shifts started at once | `ShiftLock` | the second one exits 1 |
 | Network, GitHub, SonarQube, aicredits or Docker down | `ServiceHealth` after a failed step | wait until it is back, then go on with the same step |
 | Model provider or Tirion's provider down | `TransientError` while every service answers | 3 more tries with backoff, then `NEEDS_HUMAN`; circuit breaker after repeated failures |
 | Tirion produces a bad fix | tests, `FixLimits`, gate | retry once with feedback, then `NEEDS_HUMAN` |

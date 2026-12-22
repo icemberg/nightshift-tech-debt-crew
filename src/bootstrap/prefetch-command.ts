@@ -1,7 +1,8 @@
 import { loadConfig } from '../config/schema.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
-import { createPrefetch, type Platform } from './container.ts';
+import { createPrefetch } from './container.ts';
 import type { CommandOutput } from './output.ts';
+import type { Platform } from './platform.ts';
 import type { Announce } from './shift-command.ts';
 
 /** Fetches what the test sandbox needs, because the sandbox itself has no network. */

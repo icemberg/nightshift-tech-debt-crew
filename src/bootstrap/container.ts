@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createVendorModel, type ModelFactory } from '../agents/vendor-model.ts';
+import { createVendorModel } from '../agents/vendor-model.ts';
 import { rateLimitWaiter, type WaitAsAsked } from '../application/rate-limits.ts';
 import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
 import { DescribeFix } from '../application/use-cases/describe-fix.ts';
@@ -14,64 +15,74 @@ import { QueueTask } from '../application/use-cases/queue-task.ts';
 import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
 import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { AICREDITS_URL } from '../config/models.ts';
-import { SECRET_KEYS, type Config } from '../config/schema.ts';
+import type { Config } from '../config/schema.ts';
 import { PermanentError } from '../domain/errors.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
 import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import type { ServiceHealth } from '../domain/ports/service-health.ts';
+import type { FixerRuns, ShiftLock } from '../domain/ports/shift-lock.ts';
 import type { TestRunner } from '../domain/ports/test-runner.ts';
+import { WindowsTask } from '../infrastructure/autostart/windows-task.ts';
 import { CheckoutTestRunner } from '../infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../infrastructure/build/docker-maven-test-runner.ts';
+import { containerName } from '../infrastructure/build/docker-sandbox.ts';
 import { MavenPrefetch } from '../infrastructure/build/maven-prefetch.ts';
 import { MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../infrastructure/clock/system-clock.ts';
 import { GitCliWorkspace } from '../infrastructure/git/git-cli-workspace.ts';
+import { GitSettingsNote } from '../infrastructure/git/git-settings-note.ts';
 import { GhCliPullRequestHost } from '../infrastructure/github/gh-cli-pull-request-host.ts';
 import { FetchHttpClient } from '../infrastructure/http/fetch-http-client.ts';
 import type { HttpClient } from '../infrastructure/http/http-client.ts';
 import { RateLimitedHttpClient } from '../infrastructure/http/rate-limited-http-client.ts';
+import { FileShiftLock } from '../infrastructure/lock/file-shift-lock.ts';
 import { JsonlRunLog } from '../infrastructure/logging/jsonl-run-log.ts';
-import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../infrastructure/persistence/file-test-baselines.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
+import { isOnMainsPower } from '../infrastructure/setup/mains-power.ts';
 import {
   ProbedServiceHealth,
   type ServiceProbe,
 } from '../infrastructure/setup/probed-service-health.ts';
 import { SonarCloudIssueSource } from '../infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../infrastructure/sonar/sonar-cloud-quality-gate.ts';
-import { SONAR_CLOUD_URL, type SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
+import { SONAR_CLOUD_URL } from '../infrastructure/sonar/sonar-connection.ts';
 import { TirionCliCodeFixer } from '../infrastructure/tirion/tirion-cli-code-fixer.ts';
-import { crewAgents, fixOptions, scoutOptions, verifyOptions } from './options.ts';
+import {
+  createRedactor,
+  crewLines,
+  fixOptions,
+  scoutOptions,
+  secretsIn,
+  sonarConnection,
+  verifyOptions,
+} from './options.ts';
+import { thisProgram, type Platform } from './platform.ts';
+import { ShutDown } from './shut-down.ts';
 
 // The composition root (ARCHITECTURE.md §12): the only place that builds adapters.
 
 const FIX_INSTRUCTIONS = new URL('../agents/prompts/tirion-fix.md', import.meta.url);
 
-/** What the crew needs of the machine it runs on. It works without valid settings. */
-export interface Platform {
-  readonly runner: CommandRunner;
-  readonly clock: Clock;
-  /** SonarQube Cloud, or a stub server in tests. */
-  readonly sonarUrl: string;
-  /** The API of aicredits, or a stub server in tests. */
-  readonly aicreditsUrl: string;
-  /** The vendor of each model, or a scripted model in tests. */
-  readonly createModel: ModelFactory;
-  /** Replaces RECOVER_STALE_AFTER_MS, so that a test need not wait a minute after a crash. */
-  readonly recoverStaleAfterMs?: number;
-}
-
-/** The real machine. Its runner can also stop everything it started. */
-export function createPlatform(env: Environment): Platform & { readonly runner: ProcessRunner } {
+/** The real machine. */
+export function createPlatform(env: Environment): Platform {
+  const runner = new ProcessRunner({ env: withDockerDesktop(env) });
   return Object.freeze({
-    runner: new ProcessRunner({ env: withDockerDesktop(env) }),
+    runner,
+    shutDown: new ShutDown(
+      (signal) => runner.stopAll(signal),
+      (code) => {
+        process.exit(code);
+      },
+    ),
+    isOnMainsPower: () => isOnMainsPower(runner),
+    program: thisProgram(),
     clock: new SystemClock(),
     sonarUrl: SONAR_CLOUD_URL,
     aicreditsUrl: AICREDITS_URL,
@@ -98,6 +109,8 @@ export interface CrewOptions {
   readonly dryRun?: boolean;
   /** SHIFT_END_TIME of a running shift, up to which rate limits are waited out. Other commands do not wait. */
   readonly endsAt?: Date;
+  /** Where a running shift notes the runs of its fixer. */
+  readonly fixerRuns?: FixerRuns;
 }
 
 /**
@@ -108,9 +121,10 @@ export function createCrew(
   config: Config,
   platform: Platform,
   night: string,
-  { dryRun = false, endsAt }: CrewOptions = {},
+  options: CrewOptions = {},
 ): Crew {
-  const ports = createPorts(config, platform, night, endsAt);
+  const { dryRun = false } = options;
+  const ports = createPorts(config, platform, night, options);
   const scouting = scoutOptions(config);
   const { MAX_UNTRUSTED_TEXT_CHARS: maxUntrustedTextChars } = config;
   const buildNightSummary = new BuildNightSummary(ports);
@@ -136,14 +150,10 @@ function createPorts(
   config: Config,
   platform: Platform,
   night: string,
-  endsAt: Date | undefined,
+  { endsAt, fixerRuns }: CrewOptions,
 ): CrewPorts {
   const { runner, clock } = platform;
-  const runLog = new JsonlRunLog({
-    path: join(config.RUNS_DIR, night, 'events.jsonl'),
-    clock,
-    secrets: secretsIn(config),
-  });
+  const runLog = createRunLog(config, platform, night);
   const waitAsAsked = endsAt === undefined ? undefined : rateLimitWaiter({ clock, runLog, endsAt });
   return {
     ...createRemotePorts(config, platform, waitAsAsked),
@@ -153,12 +163,36 @@ function createPorts(
     workspace: new GitCliWorkspace(runner, {
       repoPath: config.TARGET_REPO_PATH,
       defaultBranch: config.TARGET_DEFAULT_BRANCH,
+      settingsNote: createSettingsNote(config, platform),
     }),
-    fixer: createFixer(config, runner, runLog),
+    fixer: createFixer(config, runner, runLog, fixerRuns),
     testRunner: createTestRunner(config, runner),
     testBaselines: new FileTestBaselines(join(config.STATE_DIR, 'test-baselines'), clock),
     publisher: createPublisher(config, clock, night),
   };
+}
+
+export function createRunLog(config: Config, { clock }: Platform, night: string): RunLog {
+  const path = join(config.RUNS_DIR, night, 'events.jsonl');
+  return new JsonlRunLog({ path, clock, secrets: secretsIn(config) });
+}
+
+/** One lock for every night and dry run of a STATE_DIR: they all change the same target. */
+export function createShiftLock(config: Config, { clock }: Platform): ShiftLock {
+  const containers =
+    config.TEST_SANDBOX === 'local' ? [] : [containerName('tests', config.TARGET_REPO_PATH)];
+  return new FileShiftLock({ path: join(config.STATE_DIR, 'shift.lock'), containers, clock });
+}
+
+/** One note for each target, so that it is never put back into another one. */
+export function createSettingsNote(config: Config, { clock }: Platform): GitSettingsNote {
+  const { STATE_DIR, TARGET_REPO_PATH: repoPath } = config;
+  const id = createHash('sha256').update(repoPath).digest('hex').slice(0, 12);
+  return new GitSettingsNote(join(STATE_DIR, `git-settings-${id}.json`), repoPath, clock);
+}
+
+export function createWindowsTask({ runner, program }: Platform): WindowsTask {
+  return new WindowsTask(runner, program);
 }
 
 /** The services that may limit how often they are asked. They wait as asked only when given a waiter. */
@@ -170,7 +204,7 @@ function createRemotePorts(
   const { runner, clock } = platform;
   const direct = createHttp(clock);
   const http = waitAsAsked === undefined ? direct : new RateLimitedHttpClient(direct, waitAsAsked);
-  const sonar = sonarConnection(config, platform);
+  const sonar = sonarConnection(config, platform.sonarUrl);
   return {
     issueSource: new SonarCloudIssueSource(http, sonar),
     gate: new SonarCloudQualityGate(http, sonar),
@@ -216,15 +250,19 @@ function sandboxRepository({ MAVEN_REPO_LOCAL }: Config): string {
 function createPublisher(config: Config, clock: Clock, night: string): ReportPublisher {
   return new MarkdownReportPublisher(clock, {
     folder: join(config.RUNS_DIR, night),
-    redactor: new SecretRedactor(secretsIn(config)),
-    crew: [...crewAgents(config)].map(
-      ([name, { model, prompt }]) => `${name}: ${model}, prompt version ${prompt.version}`,
-    ),
+    redactor: createRedactor(config),
+    crew: crewLines(config),
   });
 }
 
-function createFixer(config: Config, runner: CommandRunner, runLog: RunLog): CodeFixer {
+function createFixer(
+  config: Config,
+  runner: CommandRunner,
+  runLog: RunLog,
+  fixerRuns: FixerRuns | undefined,
+): CodeFixer {
   return new TirionCliCodeFixer(runner, runLog, {
+    fixerRuns,
     repoPath: config.TARGET_REPO_PATH,
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed path inside this repo
     instructions: readFileSync(FIX_INSTRUCTIONS, 'utf8'),
@@ -243,25 +281,4 @@ export function createHttp(clock: Clock): HttpClient {
 /** Tells an outage from a failure of the crew's own work. */
 export function createServiceHealth(probes: readonly ServiceProbe[]): ServiceHealth {
   return new ProbedServiceHealth(probes);
-}
-
-export function sonarConnection(config: Config, platform: Platform): SonarConnection {
-  return {
-    baseUrl: platform.sonarUrl,
-    token: config.SONAR_TOKEN,
-    organization: config.SONAR_ORGANIZATION,
-    projectKey: config.SONAR_PROJECT_KEY,
-  };
-}
-
-/** Removes the crew's secrets from text. Also takes the environment, to work with invalid settings. */
-export function createRedactor(settings: Environment | Config): SecretRedactor {
-  return new SecretRedactor(secretsIn(settings));
-}
-
-function secretsIn(settings: object): readonly string[] {
-  const names: ReadonlySet<string> = new Set(SECRET_KEYS);
-  return Object.entries(settings).flatMap(([name, value]: [string, unknown]) =>
-    names.has(name) && typeof value === 'string' ? [value.trim()] : [],
-  );
 }

@@ -11,8 +11,9 @@ import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
 import { targetRepoCheck } from '../infrastructure/setup/target-repo-check.ts';
 import { ghLoginCheck, toolCheck } from '../infrastructure/setup/tool-checks.ts';
-import { createHttp, sonarConnection, type Platform } from './container.ts';
-import { crewAgents } from './options.ts';
+import { createHttp } from './container.ts';
+import { crewAgents, sonarConnection } from './options.ts';
+import type { Platform } from './platform.ts';
 
 // What a night needs of the machine and the settings, checked one by one.
 
@@ -50,7 +51,7 @@ export function settingsChecks(config: Config, platform: Platform): readonly Set
   const { TARGET_REPO_PATH: repoPath, TARGET_REPO_SLUG: repoSlug, MAVEN_REPO_LOCAL } = config;
   return [
     targetRepoCheck(platform.runner, { repoPath, repoSlug }),
-    sonarProjectCheck(createHttp(platform.clock), sonarConnection(config, platform)),
+    sonarProjectCheck(createHttp(platform.clock), sonarConnection(config, platform.sonarUrl)),
     writableFolderCheck('task ledger', config.STATE_DIR),
     writableFolderCheck('run logs', config.RUNS_DIR),
     ...(MAVEN_REPO_LOCAL === undefined
@@ -63,7 +64,7 @@ export function settingsChecks(config: Config, platform: Platform): readonly Set
 /** One cheap question to each service a shift needs, mostly the ones doctor asks. */
 export function serviceProbes(config: Config, platform: Platform): readonly ServiceProbe[] {
   const { runner, clock } = platform;
-  const sonar = sonarProjectCheck(createHttp(clock), sonarConnection(config, platform));
+  const sonar = sonarProjectCheck(createHttp(clock), sonarConnection(config, platform.sonarUrl));
   const docker = new DockerCli(runner);
   // Not `gh auth status`: without a network it says that the token is invalid.
   const gh = new GhCli(runner);

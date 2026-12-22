@@ -4,12 +4,18 @@ import { NightShiftError } from '../domain/errors.ts';
 import type { SonarIssue } from '../domain/model/sonar-issue.ts';
 import { nightDate } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
-import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
+import { AUTOSTART_ACTIONS, autostartCommand } from './autostart-command.ts';
+import { cleanTargetFirst } from './clean-target.ts';
+import { createCrew, type Crew } from './container.ts';
 import { describePrsArguments, describePrsCommand } from './describe-prs-command.ts';
 import { doctor } from './doctor.ts';
+import { createRedactor } from './options.ts';
 import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
+import type { Platform } from './platform.ts';
 import { prefetchCommand } from './prefetch-command.ts';
+import { resumeCommand } from './resume-command.ts';
 import { shiftCommand, type Announce } from './shift-command.ts';
+import { stopCommand } from './stop-command.ts';
 
 export interface CliResult {
   /** Safe to print: it holds no secret and no control character but its own line breaks. */
@@ -28,6 +34,10 @@ const USAGE = [
   '  scout --dry-run      list the issues the crew would queue now, and change nothing',
   '  shift [--dry-run]    run the night: fix issues until SHIFT_END_TIME, then write the report;',
   '                       a dry run pays for models and Tirion too, but pushes nothing',
+  '  stop                 stop the running shift, as Ctrl+C does',
+  '  resume               go on with a shift that a crash or a restart cut short; else do nothing',
+  '  autostart install | remove | status',
+  '                       let the system run resume every 5 minutes, without a window',
   '  report [YYYY-MM-DD]  show the numbers of this night, or of the night that began on that date',
   '  describe-prs --night YYYY-MM-DD [--apply]',
   '                       show what the pull requests of that night would say with the text of today;',
@@ -55,32 +65,55 @@ export async function runCli(
   return Object.freeze({ text: printable(lines, redactor), exitCode });
 }
 
-function commandFor([name, ...rest]: readonly string[]): Command | undefined {
-  const [option] = rest;
-  if (name === 'doctor' && rest.length === 0) {
-    return doctor;
-  }
-  if (name === 'prefetch' && rest.length === 0) {
-    return prefetchCommand;
-  }
-  // Only the shift queues tasks, so that the Scout's choice and its briefs are never skipped.
-  if (name === 'scout' && rest.length === 1 && option === '--dry-run') {
-    return scoutDryRun;
-  }
-  if (name === 'shift' && (rest.length === 0 || (rest.length === 1 && option === '--dry-run'))) {
-    return (env, platform, announce) =>
-      shiftCommand(env, platform, announce, option === '--dry-run');
+/** The commands without arguments of their own. */
+const PLAIN_COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ['doctor', inCleanTarget(doctor)],
+  ['prefetch', inCleanTarget(prefetchCommand)],
+  ['shift', (env, platform, announce) => shiftCommand(env, platform, announce, false)],
+  ['stop', stopCommand],
+  ['resume', resumeCommand],
+  ['report', report],
+]);
+
+function commandFor([name = '', ...rest]: readonly string[]): Command | undefined {
+  if (rest.length === 0) {
+    return PLAIN_COMMANDS.get(name);
   }
   if (name === 'describe-prs') {
     const parsed = describePrsArguments(rest);
     return parsed === undefined
       ? undefined
-      : (env, platform) => describePrsCommand(crewOf(env, platform, parsed.night).crew, parsed);
+      : inCleanTarget((env, platform) =>
+          describePrsCommand(crewOf(env, platform, parsed.night).crew, parsed),
+        );
   }
-  if (name === 'report' && rest.length <= 1 && (option === undefined || NIGHT.test(option))) {
-    return (env, platform) => report(env, platform, option);
+  const [option = ''] = rest;
+  return rest.length === 1 ? commandWith(name, option) : undefined;
+}
+
+function commandWith(name: string, option: string): Command | undefined {
+  // Only the shift queues tasks, so that the Scout's choice and its briefs are never skipped.
+  if (name === 'scout' && option === '--dry-run') {
+    return inCleanTarget(scoutDryRun);
   }
-  return undefined;
+  if (name === 'shift' && option === '--dry-run') {
+    return (env, platform, announce) => shiftCommand(env, platform, announce, true);
+  }
+  if (name === 'report' && NIGHT.test(option)) {
+    return (env, platform, announce) => report(env, platform, announce, option);
+  }
+  const action = AUTOSTART_ACTIONS.find((known) => known === option);
+  return name === 'autostart' && action !== undefined
+    ? (env, platform) => autostartCommand(env, platform, action)
+    : undefined;
+}
+
+/** For a command that runs git in the target: first clears away what a shift that crashed left there. */
+function inCleanTarget(command: Command): Command {
+  return async (env, platform, announce) => {
+    await cleanTargetFirst(env, platform);
+    return command(env, platform, announce);
+  };
 }
 
 async function outputOf(
@@ -159,7 +192,8 @@ function selectionLine(list: CandidateList): string {
 async function report(
   env: Environment,
   platform: Platform,
-  date: string | undefined,
+  _announce: Announce,
+  date?: string,
 ): Promise<CommandOutput> {
   const { crew, night } = crewOf(env, platform, date);
   const summary = await crew.buildNightSummary.execute();

@@ -66,7 +66,7 @@ Built once, shared by every suite:
 
 | Helper | Purpose |
 |---|---|
-| `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, clock) |
+| `fakes/*` | in-memory adapter for every port (ledger, workspace, PR host, gate, test runner, fixer, run log, shift lock, clock) |
 | `bin/fake-tirion`, `bin/fake-gh`, `bin/fake-mvn`, `bin/fake-docker` | small Node scripts placed first on `PATH`; they follow a scenario file (apply a patch, exit with a code, print result JSON) and record every call, with the text of its prompt or body file, to a JSON file. Fake gh can also remember pull requests between calls (`stateful`); a scripted rule still wins |
 | `StubSonarServer` | `node:http` server on a random port serving issue lists and gate results from scenario data |
 | `ScriptedModelServer` | OpenAI-compatible stub that returns pre-written tool calls, or answers each request by what it says (`honestCrew` plays every agent well), so agent runs are deterministic and free. It also plays the credits endpoint of aicredits |
@@ -177,6 +177,10 @@ For each adapter, with fake executables or the stub server:
 `tests/agents/outage.test.ts` takes the network down in every phase of an issue, from the Scout's list to the gate, with
 the real runs on a scripted model: the same work goes on afterwards, with no second fix, commit, push or pull request.
 `shift-crash.test.ts` also kills a real process while it waits.
+
+`tests/integration/bootstrap/resume.test.ts` runs `shift`, `stop` and `resume` as real processes: two starts at once, a kill
+while a fake Tirion still works on the target with git settings of its own, and a stop that is not resumed.
+`file-shift-lock.test.ts` lets eight takers race for a free lock and for a dead one.
 
 ### 5.7 E2E (hermetic)
 Runs the real `main.ts shift` process against `fixtures/sample-java`, `TempGitRepo`, fake binaries,

@@ -1,6 +1,7 @@
 import type { RunEvent } from '../ports/run-log.ts';
 import { SHIFT_RESUMED_EVENT } from './budget.ts';
 import { RATE_LIMIT_WAITING_EVENT } from './rate-limit.ts';
+import { SHIFT_STOPPED_EVENT } from './shift-history.ts';
 
 /** Logged when something outside is down and the shift waits for it: `data: { down, code }`. */
 export const SHIFT_WAITING_EVENT = 'shift.waiting';
@@ -12,8 +13,9 @@ export const SHIFT_WAITING_ENDED_EVENT = 'shift.waiting_ended';
 const OUTAGE_ENDS: ReadonlySet<string> = new Set([
   SHIFT_CONTINUED_EVENT,
   SHIFT_WAITING_ENDED_EVENT,
-  // The crew crashed while it waited.
+  // The crew crashed, or was stopped, while it waited.
   SHIFT_RESUMED_EVENT,
+  SHIFT_STOPPED_EVENT,
 ]);
 
 /**

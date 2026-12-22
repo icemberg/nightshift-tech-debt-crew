@@ -13,6 +13,7 @@ import type {
 import type { CommandRunner } from '../process/process-runner.ts';
 import { GitCli } from './git-cli.ts';
 import { GitRepository } from './git-repository.ts';
+import type { GitSettingsNote } from './git-settings-note.ts';
 import { readGitSettings, restoreGitSettings, type GitSettings } from './git-settings.ts';
 
 const ATTEMPT_TRAILER = 'Nightshift-Attempt';
@@ -20,6 +21,8 @@ const ATTEMPT_TRAILER = 'Nightshift-Attempt';
 export interface GitCliWorkspaceOptions {
   readonly repoPath: string;
   readonly defaultBranch: string;
+  /** Keeps git's settings for the case that the crew crashes while the fixer works. */
+  readonly settingsNote?: GitSettingsNote | undefined;
 }
 
 /** What the branch must hold. Kept in memory, where the fixer cannot change it. */
@@ -50,6 +53,7 @@ export class GitCliWorkspace implements Workspace {
   readonly #repository: GitRepository;
   readonly #repoPath: string;
   readonly #defaultBranch: string;
+  readonly #settingsNote: GitSettingsNote | undefined;
   readonly #ownCommits = new Set<string>();
   #prepared: PreparedBranch | undefined;
   #watched: Watched | undefined;
@@ -58,6 +62,7 @@ export class GitCliWorkspace implements Workspace {
     this.#repository = new GitRepository(new GitCli({ runner, repoPath: options.repoPath }));
     this.#repoPath = options.repoPath;
     this.#defaultBranch = options.defaultBranch;
+    this.#settingsNote = options.settingsNote;
   }
 
   public async prepareBranch(task: FixTaskState): Promise<void> {
@@ -79,6 +84,7 @@ export class GitCliWorkspace implements Workspace {
     const { attempt } = this.#preparedFor(task);
     const settings = await readGitSettings(this.#repoPath);
     const ignored = new Set(await this.#repository.ignoredFiles());
+    await this.#settingsNote?.save(settings);
     this.#watched = { attempt, settings, ignored };
   }
 
@@ -91,6 +97,7 @@ export class GitCliWorkspace implements Workspace {
       throw new PermanentError('NOT_WATCHED', detail);
     }
     const gitSettings = await restoreGitSettings(this.#repoPath, watched.settings);
+    await this.#settingsNote?.clear();
     const now = await this.#repository.ignoredFiles();
     const ignoredFiles = now.filter((path) => !watched.ignored.has(path));
     await this.#repository.removeIgnored(ignoredFiles);

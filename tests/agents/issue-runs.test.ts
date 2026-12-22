@@ -65,6 +65,31 @@ describe('the runs of one issue', () => {
     return world.ledger.get('AX-1');
   }
 
+  it('can be given up: an unfinished one is cancelled, and the next task goes on', async () => {
+    const world = aWorld();
+    await queueTask(world, 'AX-1');
+    await queueTask(world, 'AX-2');
+    const target = await start([FIX, DONE, VERIFY, DONE], { world });
+    const submit = (taskKey: string, status: 'queued' | 'succeeded') =>
+      target.store.create({
+        agent: target.agents.spec('fixer'),
+        input: { input: 'x', metadata: { agent: 'fixer', taskKey, attempt: 1 } },
+        metadata: { agent: 'fixer', taskKey, attempt: 1 },
+        status,
+      });
+    const old = await submit('AX-1', 'succeeded');
+    const cutShort = await submit('AX-1', 'queued');
+    world.fixer.willRun(GOOD_FIX);
+
+    await target.issueRuns.abandon('AX-1');
+    await target.issueRuns.work('AX-2', always);
+
+    expect((await target.store.get(cutShort.id))?.status).toBe('cancelled');
+    expect((await target.store.get(old.id))?.status).toBe('succeeded');
+    expect((await world.ledger.get('AX-1'))?.attempts).toEqual([]);
+    expect((await world.ledger.get('AX-2'))?.status).toBe('READY');
+  });
+
   it('go from the Fixer to the Verifier to a ready pull request', async () => {
     const target = await start([
       FIX,

@@ -5,10 +5,11 @@ import {
   SCOUT_SELECTED_EVENT,
   SCOUT_STARTED_EVENT,
 } from '../domain/policies/scout-round.ts';
+import { crashesDuring, MAX_RESUMES } from '../domain/policies/shift-history.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import type { TaskLedger } from '../domain/ports/task-ledger.ts';
-import type { AgentCall } from './agent-runner.ts';
+import type { AgentCall, AgentEnding } from './agent-runner.ts';
 import type { CandidateBoard } from './candidate-board.ts';
 import { SCOUT_INPUT } from './inputs.ts';
 import { stopsTheShift } from './shift-stop.ts';
@@ -88,12 +89,9 @@ export class ScoutRounds {
     return startedAt;
   }
 
-  /**
-   * The Scout chooses among the candidates. When it queues none of them, code queues them all. A model that
-   * fails for a reason that may pass gets a second chance first.
-   */
+  /** The Scout chooses among the candidates. When it queues none of them, code queues them all. */
   async #scout(isAgain: boolean): Promise<void> {
-    const { board, scout, ledger, scoutIssues } = this.#parts;
+    const { board, ledger, scoutIssues } = this.#parts;
     const { candidates, ...counts } = await board.refresh();
     this.#options.onListed();
     if (candidates.length === 0) {
@@ -101,13 +99,7 @@ export class ScoutRounds {
       return;
     }
     const before = (await ledger.all()).length;
-    const ending = await scout(SCOUT_INPUT);
-    if (ending.kind === 'failed') {
-      const mayPass = ending.error instanceof TransientError && !isAgain;
-      if (ending.source === 'tool' || mayPass || stopsTheShift(ending.error)) {
-        throw ending.error;
-      }
-    }
+    const ending = await this.#ask(isAgain);
     const queued = (await ledger.all()).slice(before).map(({ issue }) => issue.key);
     if (queued.length > 0) {
       await this.#log(SCOUT_SELECTED_EVENT, { queued, ...counts });
@@ -119,6 +111,25 @@ export class ScoutRounds {
     const error = ending.kind === 'failed' ? ending.error : undefined;
     await this.#log('scout.fallback', { ending: ending.kind, error }, 'warn');
     await scoutIssues.execute();
+  }
+
+  /**
+   * Asks the Scout. A model that fails for a reason that may pass gets a second chance first. A round that
+   * crashes keep cutting short does without the Scout, which may be what brings the crew down.
+   */
+  async #ask(isAgain: boolean): Promise<AgentEnding<unknown> | { readonly kind: 'cut_short' }> {
+    const { scout, runLog } = this.#parts;
+    if (crashesDuring(await runLog.readAll()) > MAX_RESUMES) {
+      return { kind: 'cut_short' };
+    }
+    const ending = await scout(SCOUT_INPUT);
+    if (ending.kind === 'failed') {
+      const mayPass = ending.error instanceof TransientError && !isAgain;
+      if (ending.source === 'tool' || mayPass || stopsTheShift(ending.error)) {
+        throw ending.error;
+      }
+    }
+    return ending;
   }
 
   #now(): number {

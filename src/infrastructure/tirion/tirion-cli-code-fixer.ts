@@ -1,7 +1,10 @@
+import { basename, dirname } from 'node:path';
+
 import type { FixTaskState } from '../../domain/model/fix-task.ts';
 import { SPEND_EVENT } from '../../domain/policies/budget.ts';
 import type { CodeFixer, FixOutcome, FixRequest } from '../../domain/ports/code-fixer.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
+import type { FixerRuns } from '../../domain/ports/shift-lock.ts';
 import { parseJson, type JsonParse } from '../json/parse-json.ts';
 import { refuseInterrupted } from '../process/interrupted.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
@@ -41,6 +44,8 @@ export interface TirionCliCodeFixerOptions {
   /** A provider profile and a model of Tirion's; without them it uses its saved Build model. */
   readonly providerProfile?: string | undefined;
   readonly model?: string | undefined;
+  /** Where each run is noted while it lasts, so that a crash of the crew does not hide it. */
+  readonly fixerRuns?: FixerRuns | undefined;
 }
 
 /** Fixes an issue with one headless Tirion run (ARCHITECTURE.md §8.1) and logs what it cost. */
@@ -71,9 +76,12 @@ export class TirionCliCodeFixer implements CodeFixer {
     });
   }
 
-  #run(promptPath: string): Promise<ProcessResult> {
-    const { repoPath, timeoutSeconds, providerProfile } = this.#options;
-    return this.#runner.run({
+  async #run(promptPath: string): Promise<ProcessResult> {
+    const { repoPath, timeoutSeconds, providerProfile, fixerRuns } = this.#options;
+    // The prompt's folder has a name of its own, and it is on Tirion's command line.
+    const marker = basename(dirname(promptPath));
+    await fixerRuns?.noteFixerRun(marker);
+    const result = await this.#runner.run({
       command: 'tirion',
       args: this.#args(promptPath),
       cwd: repoPath,
@@ -84,6 +92,9 @@ export class TirionCliCodeFixer implements CodeFixer {
           ? undefined
           : { TIRION_BUILD_PROVIDER_PROFILE: providerProfile },
     });
+    // Not after an error: a run that could not be killed is still there.
+    await fixerRuns?.forgetFixerRun(marker);
+    return result;
   }
 
   #args(promptPath: string): readonly string[] {

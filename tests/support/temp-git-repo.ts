@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { makeTempDir, removeFile, removeTree, writeText } from './harness-fs.ts';
+import { makeTempDir, readText, removeFile, removeTree, writeText } from './harness-fs.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -75,6 +75,10 @@ export class TempGitRepo {
   /** Writes a file in the working repository, relative to its root. */
   public writeFile(path: string, content: string): void {
     writeText(join(this.workDir, path), content);
+  }
+
+  public readFile(path: string): string {
+    return readText(join(this.workDir, path));
   }
 
   public deleteFile(path: string): void {

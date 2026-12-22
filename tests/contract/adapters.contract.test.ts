@@ -13,6 +13,7 @@ import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-mav
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../../src/infrastructure/clock/system-clock.ts';
 import { GhCliPullRequestHost } from '../../src/infrastructure/github/gh-cli-pull-request-host.ts';
+import { FileShiftLock } from '../../src/infrastructure/lock/file-shift-lock.ts';
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../src/infrastructure/logging/secret-redactor.ts';
 import type { CommandRunner } from '../../src/infrastructure/process/process-runner.ts';
@@ -42,7 +43,9 @@ import {
   fileExists,
   makeTempDir,
   readSourcesUnder,
+  readText,
   removeTree,
+  writeText,
 } from '../support/harness-fs.ts';
 import { connectionTo, directHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
@@ -55,6 +58,7 @@ import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { serviceHealthContract } from './suites/service-health-contract.ts';
+import { shiftLockContract } from './suites/shift-lock-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
@@ -73,6 +77,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'test-runner': registerTestRunners,
   'test-baselines': registerTestBaselines,
   'service-health': registerServiceHealth,
+  'shift-lock': registerShiftLock,
   'code-fixer': registerCodeFixer,
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
@@ -158,6 +163,27 @@ function registerServiceHealth(): void {
     };
     return Promise.resolve({ port, driver: { breakDown } });
   });
+}
+
+function registerShiftLock(): void {
+  shiftLockContract(
+    'FileShiftLock',
+    () => {
+      const folder = tempFolder();
+      const path = join(folder.path, 'shift.lock');
+      const options = { path, containers: ['nightshift-tests-x'], clock: new FixedClock() };
+      const another = (): FileShiftLock => new FileShiftLock({ ...options, stopWithinMs: 500 });
+      const port = another();
+      // What a killed process leaves: its file, and nobody who answers.
+      const crash = async (): Promise<void> => {
+        const text = readText(path);
+        await port.release();
+        writeText(path, text);
+      };
+      return Promise.resolve({ port, driver: { another, crash }, cleanup: folder.cleanup });
+    },
+    { timeout: 30_000 },
+  );
 }
 
 function registerTestBaselines(): void {

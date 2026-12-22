@@ -5,9 +5,14 @@ import { isBudgetReached, nightSpend, SHIFT_RESUMED_EVENT } from '../domain/poli
 import { CircuitBreaker, countsForBreaker } from '../domain/policies/circuit-breaker.ts';
 import { nextStepOf } from '../domain/policies/next-step.ts';
 import {
+  crashesDuring,
+  lastShift,
+  MAX_RESUMES,
+  SHIFT_CLEANED_UP_EVENT,
   SHIFT_ENDED_EVENT,
   SHIFT_STARTED_EVENT,
-  wasCutShort,
+  TASK_LEFT_EVENT,
+  TASK_TAKEN_EVENT,
 } from '../domain/policies/shift-history.ts';
 import type { AgentCall } from './agent-runner.ts';
 import { reporterInput } from './inputs.ts';
@@ -19,7 +24,7 @@ import { StepRecovery, type Step, type StepRecoveryParts } from './step-recovery
 
 export interface ShiftParts extends ScoutRoundsParts, StepRecoveryParts {
   readonly reporter: AgentCall;
-  readonly issueRuns: Pick<IssueRuns, 'work'>;
+  readonly issueRuns: Pick<IssueRuns, 'work' | 'abandon'>;
   /** Why a model vendor takes no more calls tonight, once that has happened. */
   readonly modelStop: () => ModelStop | undefined;
   /** What code does when the Reporter does not do its work. */
@@ -90,13 +95,15 @@ export class Shift {
 
   async #begin(): Promise<boolean> {
     const events = await this.#parts.runLog.readAll();
-    if (wasCutShort(events)) {
-      const silentSince = Date.parse(events.at(-1)?.ts ?? '');
-      const gapMs = this.#now() - silentSince;
+    const last = lastShift(events);
+    if (last === 'CUT_SHORT') {
+      const lastSign = events.findLast(({ event }) => event !== SHIFT_CLEANED_UP_EVENT);
+      const gapMs = this.#now() - Date.parse(lastSign?.ts ?? '');
       await this.#log(SHIFT_RESUMED_EVENT, { gapMs }, 'warn');
       return true;
     }
-    if (this.#isOver()) {
+    // One that a person stopped has not reported yet, and may have left work half done.
+    if (this.#isOver() && last !== 'STOPPED') {
       return false;
     }
     await this.#log(SHIFT_STARTED_EVENT, { endsAt: this.#options.endsAt.toISOString() });
@@ -139,11 +146,26 @@ export class Shift {
 
   async #workOn(key: string): Promise<void> {
     this.#handled.add(key);
-    await this.#isolated(key, async (): Promise<IssueEnding> => {
-      const ending = await this.#parts.issueRuns.work(key, () => !this.#isOver());
-      this.#breaker.recordSuccess();
-      return ending;
-    });
+    const crashes = crashesDuring(await this.#parts.runLog.readAll(), key);
+    await this.#log(TASK_TAKEN_EVENT, { crashes }, 'info', key);
+    await this.#isolated(
+      key,
+      crashes > MAX_RESUMES
+        ? () => this.#giveUp(key, crashes)
+        : async (): Promise<IssueEnding> => {
+            const ending = await this.#parts.issueRuns.work(key, () => !this.#isOver());
+            this.#breaker.recordSuccess();
+            return ending;
+          },
+    );
+    await this.#log(TASK_LEFT_EVENT, {}, 'info', key);
+  }
+
+  /** A task that crashes keep cutting short may be what brings the crew down, so a human gets it. */
+  async #giveUp(key: string, crashes: number): Promise<void> {
+    await this.#parts.issueRuns.abandon(key);
+    const reason = `The crew broke off ${String(crashes)} times while it worked on this issue, so it does not try it again`;
+    await this.#parts.escalateTask.execute({ key, reason });
   }
 
   async #scoutWhenDue(): Promise<void> {

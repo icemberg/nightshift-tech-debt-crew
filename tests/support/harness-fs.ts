@@ -29,6 +29,12 @@ export function readText(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
+/** The text of a UTF-16 file, without its byte order mark. */
+export function readUtf16(path: string): string {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file
+  return readFileSync(path, 'utf16le').replace(/^\uFEFF/, '');
+}
+
 /** Writes the file, creating its parent folders. */
 export function writeText(path: string, content: string): void {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- harness path, see top of file

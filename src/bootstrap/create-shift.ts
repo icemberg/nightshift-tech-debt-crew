@@ -26,15 +26,11 @@ import { nightTrace } from '../agents/trace.ts';
 import { rateLimitWaiter } from '../application/rate-limits.ts';
 import { apiKeyVariableOf, isAicreditsModel } from '../config/models.ts';
 import type { Config } from '../config/schema.ts';
+import type { FixerRuns } from '../domain/ports/shift-lock.ts';
 import { toLogValue } from '../infrastructure/logging/log-value.ts';
-import {
-  createCrew,
-  createRedactor,
-  createServiceHealth,
-  type Crew,
-  type Platform,
-} from './container.ts';
-import { crewAgents } from './options.ts';
+import { createCrew, createServiceHealth, type Crew } from './container.ts';
+import { createRedactor, crewAgents } from './options.ts';
+import type { Platform } from './platform.ts';
 import { serviceProbes } from './setup-checks.ts';
 
 /** Turns with tool calls a run may take: enough for each tool and a correction, too few to loop. */
@@ -45,6 +41,7 @@ export interface NightOptions {
   readonly night: string;
   readonly endsAt: Date;
   readonly dryRun: boolean;
+  readonly fixerRuns: FixerRuns;
 }
 
 export interface OpenShift {

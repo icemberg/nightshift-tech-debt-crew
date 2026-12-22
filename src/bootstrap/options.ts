@@ -3,10 +3,12 @@ import { AGENT_NAMES, loadPrompt, type AgentName } from '../agents/prompts.ts';
 import type { FixIssueOptions } from '../application/use-cases/fix-issue.ts';
 import type { ScoutIssuesOptions } from '../application/use-cases/scout-issues.ts';
 import type { VerifyFixOptions } from '../application/use-cases/verify-fix.ts';
-import type { Config } from '../config/schema.ts';
+import { SECRET_KEYS, type Config } from '../config/schema.ts';
 import { FixLimits } from '../domain/policies/fix-limits.ts';
 import { safeIssuePolicy } from '../domain/policies/issue-specification.ts';
 import { NoGamingPolicy } from '../domain/policies/no-gaming-policy.ts';
+import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
+import type { SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
 
 // Turns the settings into the options of the use cases and the agents. container.ts builds them.
 
@@ -48,6 +50,35 @@ export function verifyOptions(config: Config, sonarUrl: string, dryRun: boolean)
     dryRun,
     maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
   };
+}
+
+export function sonarConnection(config: Config, baseUrl: string): SonarConnection {
+  return {
+    baseUrl,
+    token: config.SONAR_TOKEN,
+    organization: config.SONAR_ORGANIZATION,
+    projectKey: config.SONAR_PROJECT_KEY,
+  };
+}
+
+/** The values nothing may show, from the settings or straight from the environment. */
+export function secretsIn(settings: object): readonly string[] {
+  const names: ReadonlySet<string> = new Set(SECRET_KEYS);
+  return Object.entries(settings).flatMap(([name, value]: [string, unknown]) =>
+    names.has(name) && typeof value === 'string' ? [value.trim()] : [],
+  );
+}
+
+/** Removes the crew's secrets from text. Also takes the environment, to work with invalid settings. */
+export function createRedactor(settings: object): SecretRedactor {
+  return new SecretRedactor(secretsIn(settings));
+}
+
+/** Who worked, for the morning report. */
+export function crewLines(config: Config): readonly string[] {
+  return [...crewAgents(config)].map(
+    ([name, { model, prompt }]) => `${name}: ${model}, prompt version ${prompt.version}`,
+  );
 }
 
 /** The model and the prompt of each agent. */

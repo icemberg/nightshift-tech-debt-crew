@@ -79,6 +79,11 @@ export class IssueRuns {
     }
   }
 
+  /** Gives up what a crash left unfinished. The caller decides what becomes of the task. */
+  public abandon(key: string): Promise<void> {
+    return this.#parts.runs.cancel(key, 'It was cut short too often');
+  }
+
   /** Runs one attempt. Returns an ending when the issue cannot go on now. */
   async #fix(
     task: FixTask,

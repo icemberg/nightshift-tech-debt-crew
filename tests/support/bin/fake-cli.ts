@@ -37,6 +37,8 @@ const ruleSchema = z.strictObject({
   /** Files to write, relative to the working folder (`--cd` for tirion). */
   writeFiles: z.record(z.string(), z.string()).optional(),
   deleteFiles: z.array(z.string()).optional(),
+  /** How long the call takes after it has changed the files. */
+  sleepMs: z.int().nonnegative().optional(),
 });
 
 export const scenarioSchema = z.strictObject({
@@ -120,6 +122,7 @@ export function runFakeCli(bin: FakeBin, argv: readonly string[], backend?: Fake
     process.stderr.write(`fake ${bin}: ${refusal}\n`);
     return OUTSIDE_FOLDER_EXIT_CODE;
   }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, choice.rule.sleepMs ?? 0);
   return print(choice.rule);
 }
 

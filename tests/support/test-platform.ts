@@ -1,7 +1,8 @@
 import { chatCompletionsModel } from '@future-agi/omega-core';
 
 import { createAicreditsModel, type ModelFactory } from '../../src/agents/vendor-model.ts';
-import type { Platform } from '../../src/bootstrap/container.ts';
+import type { Platform } from '../../src/bootstrap/platform.ts';
+import { ShutDown } from '../../src/bootstrap/shut-down.ts';
 import { isAicreditsModel } from '../../src/config/models.ts';
 import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
@@ -28,12 +29,24 @@ export interface TestPlatformOptions {
   readonly extraEnv: Readonly<Record<string, string>>;
   readonly sonarUrl: string;
   readonly modelUrl: string;
+  /** Ends the process after a stop. By default nothing does: the process is the one of the tests. */
+  readonly exit?: (code: number) => void;
 }
 
 /** The real process runner with fake tools, a clock that never sleeps, a stub SonarQube and model. */
 export function testPlatform(options: TestPlatformOptions): Platform {
   const runner = new ProcessRunner({ env: options.env });
+  const exit = options.exit ?? (() => undefined);
   return {
+    shutDown: new ShutDown((signal) => runner.stopAll(signal), exit),
+    isOnMainsPower: () => Promise.resolve(true),
+    program: {
+      os: process.platform,
+      node: process.execPath,
+      args: [],
+      script: 'main.ts',
+      folder: process.cwd(),
+    },
     runner: {
       run: (request) => runner.run({ ...request, env: { ...request.env, ...options.extraEnv } }),
     },

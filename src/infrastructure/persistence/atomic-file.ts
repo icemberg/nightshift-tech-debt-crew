@@ -10,14 +10,20 @@ const LOCKED_DELAY_MS = 100;
 
 /**
  * Replaces a file so that a crash leaves the old text or the new one, never a mix: the text goes to
- * `<path>.tmp` in the same folder, is flushed to disk, and then takes the file's name.
+ * `<path>.tmp` in the same folder, is flushed to disk, and then takes the file's name. `mode` says who may
+ * read it on Linux.
  */
-export async function writeFileAtomically(path: string, text: string, clock: Clock): Promise<void> {
+export async function writeFileAtomically(
+  path: string,
+  text: string,
+  clock: Clock,
+  mode = 0o666,
+): Promise<void> {
   const temporary = `${path}.tmp`;
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
   await mkdir(dirname(path), { recursive: true });
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
-  await writeFile(temporary, text, { encoding: 'utf8', flush: true });
+  await writeFile(temporary, text, { encoding: 'utf8', flush: true, mode });
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
   await retryWhileLocked(clock, () => rename(temporary, path));
 }

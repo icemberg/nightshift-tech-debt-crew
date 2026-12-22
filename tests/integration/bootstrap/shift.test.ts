@@ -14,7 +14,8 @@ import { APP, APP_FIXED } from '../../support/use-case-world.ts';
 
 const KEY = 'a-model-key-that-must-not-show';
 
-describe('the shift command', { timeout: 180_000 }, () => {
+// The longest night takes 40 s alone, and several times that next to every other suite.
+describe('the shift command', { timeout: 420_000 }, () => {
   let world: CliWorld | undefined;
 
   afterEach(async () => {

@@ -63,7 +63,7 @@ export interface SandboxRun {
  *   ran or said nothing. Neither says anything about the code.
  */
 export async function runInSandbox(docker: DockerCli, run: SandboxRun): Promise<ProcessResult> {
-  const name = containerName(run);
+  const name = containerName(run.purpose, run.repoPath);
   await docker.remove(name);
   const timeoutMs = (run.timeoutSeconds + EXTRA_WAIT_SECONDS) * 1000;
   const result = await docker.run(runArgs(name, run), timeoutMs);
@@ -98,7 +98,8 @@ export function containerUser(uid: number | undefined, gid: number | undefined):
   return isUsable ? `${String(uid)}:${String(gid)}` : '1000:1000';
 }
 
-function containerName({ purpose, repoPath }: SandboxRun): string {
+/** One name for each target and purpose, so what an earlier run left behind is found again. */
+export function containerName(purpose: SandboxRun['purpose'], repoPath: string): string {
   const id = createHash('sha256').update(repoPath).digest('hex').slice(0, 12);
   return `nightshift-${purpose}-${id}`;
 }

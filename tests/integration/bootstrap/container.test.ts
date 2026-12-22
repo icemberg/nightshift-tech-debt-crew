@@ -100,6 +100,8 @@ describe('createPlatform', () => {
     expect(platform.clock).toBeInstanceOf(SystemClock);
     expect(platform.sonarUrl).toBe('https://sonarcloud.io');
     expect(platform.aicreditsUrl).toBe('https://api.aicredits.in/v1');
+    expect(platform.program).toMatchObject({ node: process.execPath, args: process.execArgv });
+    expect(platform.program.script).toMatch(/bootstrap[/\\]main\.ts$/);
   });
 });
 

@@ -40,6 +40,7 @@ interface Script {
 /** The shift loop alone: the agents and the runs of an issue are plain functions here. */
 function shiftOn(world: World, script: Script = {}) {
   const worked: string[] = [];
+  const abandoned: string[] = [];
   const escalateTask = new EscalateTask(world, { maxUntrustedTextChars: 200 });
   const escalate = async (key: string): Promise<IssueEnding> => {
     await escalateTask.execute({ key, reason: 'done here' });
@@ -56,6 +57,10 @@ function shiftOn(world: World, script: Script = {}) {
           worked.push(key);
           return (script.work ?? escalate)(key, mayStart);
         },
+        abandon: (key) => {
+          abandoned.push(key);
+          return Promise.resolve();
+        },
       },
       modelStop: script.modelStop ?? (() => undefined),
       scoutIssues: scoutIssues(world, script.caps),
@@ -71,7 +76,7 @@ function shiftOn(world: World, script: Script = {}) {
       ...script.options,
     },
   );
-  return { shift, worked, escalate };
+  return { shift, worked, abandoned, escalate };
 }
 
 function worldWith(...keys: readonly string[]): World {
@@ -502,6 +507,79 @@ describe('the shift loop', () => {
       expect(await shift.run()).toBe('SHIFT_OVER');
       expect(worked).toEqual(['AX-2']);
     });
+  });
+
+  describe('a crash that comes back', () => {
+    /** The process dies while it works: nothing is caught, and nothing more is logged. */
+    const dies = () => Promise.reject(new PermanentError('INTERRUPTED', 'killed'));
+
+    it('hands a task to a human after two resumes, and goes on with the next one', async () => {
+      const world = worldWith('AX-1', 'AX-2');
+      const work = (key: string) => (key === 'AX-1' ? dies() : Promise.resolve('DONE' as const));
+      for (let start = 1; start <= 3; start += 1) {
+        await rejectionOf(shiftOn(world, { work }).shift.run());
+      }
+      const last = shiftOn(world, { work });
+
+      await last.shift.run();
+
+      expect(last.abandoned).toEqual(['AX-1']);
+      expect(last.worked).toEqual(['AX-2']);
+      const task = await world.ledger.get('AX-1');
+      expect(task?.status).toBe('NEEDS_HUMAN');
+      expect(task?.lastFeedback).toContain('broke off 3 times while it worked on this issue');
+    });
+
+    it('does not count a stop that a person asked for', async () => {
+      const world = worldWith('AX-1');
+      for (let start = 1; start <= 4; start += 1) {
+        await rejectionOf(shiftOn(world, { work: dies }).shift.run());
+        await world.runLog.append({ level: 'info', event: 'shift.stopped', data: {} });
+      }
+      const last = shiftOn(world);
+
+      await last.shift.run();
+
+      expect(last.worked).toEqual(['AX-1']);
+    });
+
+    it('asks the Scout no more after two resumes of one round: code queues the issues', async () => {
+      const world = worldWith('AX-1');
+      let asked = 0;
+      const scout = (): Promise<AgentEnding<unknown>> => {
+        asked += 1;
+        const error = new PermanentError('INTERRUPTED', 'killed');
+        return Promise.resolve({ kind: 'failed', source: 'tool', error });
+      };
+      for (let start = 1; start <= 3; start += 1) {
+        await rejectionOf(shiftOn(world, { scout }).shift.run());
+      }
+      const last = shiftOn(world, { scout, options: { endsAt: new Date(NOW.getTime() + 1) } });
+
+      await last.shift.run();
+
+      expect(asked).toBe(3);
+      expect(last.worked).toEqual(['AX-1']);
+      const events = await world.runLog.readAll();
+      expect(events.find(({ event }) => event === 'scout.fallback')?.data).toMatchObject({
+        ending: 'cut_short',
+      });
+    });
+  });
+
+  it('goes on after a stop without counting a crash, after SHIFT_END_TIME too', async () => {
+    const world = aWorld();
+    await world.ledger.save(drive(await queueTask(world, 'AX-1'), ['start_fix']));
+    for (const event of ['shift.started', 'shift.stopped']) {
+      await world.runLog.append({ level: 'info', event, data: {} });
+    }
+    const { shift, worked } = shiftOn(world, { options: { endsAt: NOW } });
+
+    expect(await shift.run()).toBe('SHIFT_OVER');
+
+    expect(worked).toEqual(['AX-1']);
+    expect(world.runLog.names()).not.toContain('shift.resumed');
+    expect(world.publisher.reports()[0]?.summary.recoveredCrashes).toBe(0);
   });
 
   it('does nothing when it begins after its end, so it changes no finished report', async () => {
