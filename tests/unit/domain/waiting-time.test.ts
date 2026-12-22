@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { waitedMsSince } from '../../../src/domain/policies/waiting-time.ts';
+import { waitedMsSince, waitsIn } from '../../../src/domain/policies/waiting-time.ts';
 import type { RunEvent } from '../../../src/domain/ports/run-log.ts';
 import { NOW } from '../../support/domain.ts';
 
@@ -50,6 +50,21 @@ describe('waitedMsSince', () => {
     ],
   ])('counts %s', (_what, events, minutes) => {
     expect(waitedMsSince(events, at(0), at(20))).toBe(minutes * MINUTE);
+  });
+
+  it('lists each wait with what it was for', () => {
+    const events = [
+      event(1, 'rate_limit.waiting', { service: 'sonar', waitMs: MINUTE }),
+      event(3, 'shift.waiting', { down: ['github'] }),
+      event(5, 'shift.continued'),
+      event(8, 'shift.waiting', { down: ['docker'] }),
+    ];
+
+    expect(waitsIn(events)).toEqual([
+      { kind: 'RATE_LIMIT', from: at(1).getTime(), to: at(2).getTime(), services: ['sonar'] },
+      { kind: 'OUTAGE', from: at(3).getTime(), to: at(5).getTime(), services: ['github'] },
+      { kind: 'OUTAGE', from: at(8).getTime(), to: undefined, services: ['docker'] },
+    ]);
   });
 
   it('counts only the part after the moment it is asked about', () => {

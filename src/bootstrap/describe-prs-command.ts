@@ -2,7 +2,7 @@ import type { PullRequestChange } from '../application/use-cases/describe-pull-r
 import type { Config } from '../config/schema.ts';
 import { NEEDS_HUMAN_LABEL } from '../domain/policies/handover-note.ts';
 import { withoutShift } from './clean-target.ts';
-import type { Crew } from './container.ts';
+import type { Crew } from './create-crew.ts';
 import type { CommandOutput } from './output.ts';
 import type { Platform } from './platform.ts';
 import { described } from './shift-command.ts';

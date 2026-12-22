@@ -9,9 +9,11 @@ import { SHIFT_RESUMED_EVENT } from '../../../src/domain/policies/budget.ts';
 import type { ReportPublisher } from '../../../src/domain/ports/report-publisher.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { stateOf, taskIn } from '../../support/domain.ts';
+import { CREW } from '../../support/report.ts';
 import {
   aWorld,
   buildNightSummary,
+  buildReport,
   publishReport,
   spend,
   type World,
@@ -98,6 +100,19 @@ describe('PublishReport', () => {
     expect(world.runLog.names()).toEqual(['report.published', 'report.already_sent']);
   });
 
+  it('keeps the words and the crew in the log, so the report can be built again', async () => {
+    const world = aWorld();
+
+    await publishReport(world).execute({ shiftDate: '2026-01-01', narrative: 'A calm night.' });
+
+    expect(await world.runLog.readAll()).toMatchObject([
+      {
+        event: 'report.published',
+        data: { id: '2026-01-01', narrative: 'A calm night.', crew: CREW },
+      },
+    ]);
+  });
+
   it('reports the ledger numbers, whatever the narrative claims', async () => {
     const world = aWorld();
     await seed(world, ['READY', 'NEEDS_HUMAN']);
@@ -119,7 +134,7 @@ describe('PublishReport', () => {
     const world = aWorld();
     const failure = new TransientError('DISCORD_503', 'HTTP 503');
     const broken: ReportPublisher = { publish: () => Promise.reject(failure) };
-    const use = new PublishReport({ ...world, publisher: broken }, buildNightSummary(world));
+    const use = new PublishReport({ ...world, publisher: broken }, buildReport(world));
 
     const error = await rejectionOf(use.execute({ shiftDate: '2026-01-01', narrative: 'ok' }));
 

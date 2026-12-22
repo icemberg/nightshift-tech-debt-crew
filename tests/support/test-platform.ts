@@ -51,6 +51,7 @@ export function testPlatform(options: TestPlatformOptions): Platform {
       run: (request) => runner.run({ ...request, env: { ...request.env, ...options.extraEnv } }),
     },
     clock: new FixedClock(),
+    timeZone: 'Asia/Kolkata',
     sonarUrl: options.sonarUrl,
     aicreditsUrl: options.modelUrl,
     createModel: scriptedModelAt(options.modelUrl),

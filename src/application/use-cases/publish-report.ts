@@ -1,7 +1,11 @@
 import type { NightSummary } from '../../domain/model/night-summary.ts';
 import type { PublishOutcome, ReportPublisher } from '../../domain/ports/report-publisher.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
-import type { BuildNightSummary } from './build-night-summary.ts';
+import {
+  REPORT_ALREADY_SENT_EVENT,
+  REPORT_PUBLISHED_EVENT,
+} from '../../domain/policies/report-record.ts';
+import type { BuildReport } from './build-report.ts';
 
 export interface PublishReportPorts {
   readonly runLog: RunLog;
@@ -21,24 +25,26 @@ export interface PublishReportResult {
 }
 
 /**
- * Sends the morning report (ARCHITECTURE.md §7). The numbers come from BuildNightSummary, never
+ * Sends the morning report (ARCHITECTURE.md §7). Everything but the narrative comes from BuildReport, never
  * from the model. Idempotent per shift date: a report already sent is not sent again.
  */
 export class PublishReport {
   readonly #ports: PublishReportPorts;
-  readonly #summary: BuildNightSummary;
+  readonly #report: BuildReport;
 
-  public constructor(ports: PublishReportPorts, summary: BuildNightSummary) {
+  public constructor(ports: PublishReportPorts, report: BuildReport) {
     this.#ports = ports;
-    this.#summary = summary;
+    this.#report = report;
   }
 
   public async execute(input: PublishReportInput): Promise<PublishReportResult> {
-    const summary = await this.#summary.execute();
-    const report = { id: input.shiftDate, summary, narrative: input.narrative };
+    const { shiftDate: id, narrative } = input;
+    const report = await this.#report.execute({ id, narrative });
     const outcome = await this.#ports.publisher.publish(report);
-    const event = outcome === 'SENT' ? 'report.published' : 'report.already_sent';
-    await this.#ports.runLog.append({ level: 'info', event, data: { id: input.shiftDate } });
-    return Object.freeze({ outcome, summary });
+    const event = outcome === 'SENT' ? REPORT_PUBLISHED_EVENT : REPORT_ALREADY_SENT_EVENT;
+    // With its words and its crew, which nothing else records: `rebuild` reads them again.
+    const data = { id, narrative, crew: report.crew };
+    await this.#ports.runLog.append({ level: 'info', event, data });
+    return Object.freeze({ outcome, summary: report.summary });
   }
 }

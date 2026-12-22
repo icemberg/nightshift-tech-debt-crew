@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { TransientError } from '../../src/domain/errors.ts';
+import type { ReportPublisher } from '../../src/domain/ports/report-publisher.ts';
 import type { Service } from '../../src/domain/ports/service-health.ts';
 import {
   CheckoutTestRunner,
@@ -20,6 +21,7 @@ import type { CommandRunner } from '../../src/infrastructure/process/process-run
 import { FileHandedOverIssues } from '../../src/infrastructure/persistence/file-handed-over-issues.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
+import { HtmlReportPublisher } from '../../src/infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
 import {
   ProbedServiceHealth,
@@ -48,6 +50,7 @@ import {
   removeTree,
   writeText,
 } from '../support/harness-fs.ts';
+import { PROJECT, TIME_ZONE } from '../support/report.ts';
 import { connectionTo, directHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
@@ -122,15 +125,27 @@ describe('port contracts against the real adapters', () => {
 });
 
 function registerReportPublisher(): void {
-  reportPublisherContract('MarkdownReportPublisher', () => {
+  const clock = new FixedClock();
+  const redactor = new SecretRedactor([]);
+  registerFilePublisher('MarkdownReportPublisher', 'morning-report.md', (folder) => {
+    return new MarkdownReportPublisher(clock, { folder, redactor });
+  });
+  registerFilePublisher('HtmlReportPublisher', 'morning-report.html', (folder) => {
+    const options = { folder, redactor, timeZone: TIME_ZONE, project: PROJECT };
+    return new HtmlReportPublisher(clock, options);
+  });
+}
+
+/** A publisher has the folder of one night, so each night gets one of its own here. */
+function registerFilePublisher(
+  name: string,
+  file: string,
+  create: (folder: string) => ReportPublisher,
+): void {
+  reportPublisherContract(name, () => {
     const { path, cleanup } = tempFolder();
     const nights = new Set<string>();
-    const publisherFor = (night: string): MarkdownReportPublisher =>
-      new MarkdownReportPublisher(new FixedClock(), {
-        folder: join(path, night),
-        redactor: new SecretRedactor([]),
-        crew: [],
-      });
+    const publisherFor = (night: string): ReportPublisher => create(join(path, night));
     return Promise.resolve({
       port: {
         publish: (report) => {
@@ -140,7 +155,7 @@ function registerReportPublisher(): void {
       },
       driver: {
         deliveries: () => {
-          const files = [...nights].map((night) => join(path, night, 'morning-report.md'));
+          const files = [...nights].map((night) => join(path, night, file));
           return Promise.resolve(files.filter(fileExists).length);
         },
       },

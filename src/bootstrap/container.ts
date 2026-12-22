@@ -4,16 +4,10 @@ import { join } from 'node:path';
 
 import { createVendorModel } from '../agents/vendor-model.ts';
 import { rateLimitWaiter, type WaitAsAsked } from '../application/rate-limits.ts';
-import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
-import { DescribeFix } from '../application/use-cases/describe-fix.ts';
-import { DescribePullRequests } from '../application/use-cases/describe-pull-requests.ts';
-import { EscalateTask } from '../application/use-cases/escalate-task.ts';
-import { FixIssue, type FixIssuePorts } from '../application/use-cases/fix-issue.ts';
-import { ListCandidates } from '../application/use-cases/list-candidates.ts';
-import { PublishReport, type PublishReportPorts } from '../application/use-cases/publish-report.ts';
-import { QueueTask } from '../application/use-cases/queue-task.ts';
-import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
-import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
+import type { FixIssuePorts } from '../application/use-cases/fix-issue.ts';
+import type { PublishReportPorts } from '../application/use-cases/publish-report.ts';
+import type { ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
+import type { VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { AICREDITS_URL } from '../config/models.ts';
 import type { Config } from '../config/schema.ts';
 import { PermanentError } from '../domain/errors.ts';
@@ -45,6 +39,7 @@ import { FileTestBaselines } from '../infrastructure/persistence/file-test-basel
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
+import { HtmlReportPublisher } from '../infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
 import { isOnMainsPower } from '../infrastructure/setup/mains-power.ts';
 import {
@@ -57,14 +52,10 @@ import { SONAR_CLOUD_URL } from '../infrastructure/sonar/sonar-connection.ts';
 import { TirionCliCodeFixer } from '../infrastructure/tirion/tirion-cli-code-fixer.ts';
 import {
   createRedactor,
-  crewLines,
-  fixOptions,
   handedOverOptions,
-  scoutOptions,
   secretsIn,
   sonarConnection,
   tirionOptions,
-  verifyOptions,
 } from './options.ts';
 import { thisProgram, type Platform } from './platform.ts';
 import { ShutDown } from './shut-down.ts';
@@ -87,26 +78,14 @@ export function createPlatform(env: Environment): Platform {
     isOnMainsPower: () => isOnMainsPower(runner),
     program: thisProgram(),
     clock: new SystemClock(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sonarUrl: SONAR_CLOUD_URL,
     aicreditsUrl: AICREDITS_URL,
     createModel: createVendorModel,
   });
 }
 
-type CrewPorts = ScoutIssuesPorts & FixIssuePorts & VerifyFixPorts & PublishReportPorts;
-
-export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
-  readonly listCandidates: ListCandidates;
-  readonly scoutIssues: ScoutIssues;
-  readonly queueTask: QueueTask;
-  readonly escalateTask: EscalateTask;
-  readonly fixIssue: FixIssue;
-  readonly describeFix: DescribeFix;
-  readonly describePullRequests: DescribePullRequests;
-  readonly verifyFix: VerifyFix;
-  readonly buildNightSummary: BuildNightSummary;
-  readonly publishReport: PublishReport;
-}
+export type CrewPorts = ScoutIssuesPorts & FixIssuePorts & VerifyFixPorts & PublishReportPorts;
 
 export interface CrewOptions {
   readonly dryRun?: boolean;
@@ -116,40 +95,8 @@ export interface CrewOptions {
   readonly fixerRuns?: FixerRuns;
 }
 
-/**
- * The use cases for one night, which has its own ledger and its own run log. `night` names their folders:
- * `nightDate`, or another name for a dry run. A dry run never pushes and opens no pull request.
- */
-export function createCrew(
-  config: Config,
-  platform: Platform,
-  night: string,
-  options: CrewOptions = {},
-): Crew {
-  const { dryRun = false } = options;
-  const ports = createPorts(config, platform, night, options);
-  const scouting = scoutOptions(config);
-  const { MAX_UNTRUSTED_TEXT_CHARS: maxUntrustedTextChars } = config;
-  const buildNightSummary = new BuildNightSummary(ports);
-  const fixing = fixOptions(config);
-  const verifying = verifyOptions(config, platform.sonarUrl, dryRun);
-  return Object.freeze({
-    ledger: ports.ledger,
-    runLog: ports.runLog,
-    listCandidates: new ListCandidates(ports, scouting),
-    scoutIssues: new ScoutIssues(ports, scouting),
-    queueTask: new QueueTask(ports, { ...scouting, maxUntrustedTextChars }),
-    escalateTask: new EscalateTask(ports, { maxUntrustedTextChars }),
-    fixIssue: new FixIssue(ports, fixing),
-    describeFix: new DescribeFix(ports),
-    verifyFix: new VerifyFix(ports, verifying),
-    describePullRequests: new DescribePullRequests(ports, { ...fixing, ...verifying }),
-    buildNightSummary,
-    publishReport: new PublishReport(ports, buildNightSummary),
-  });
-}
-
-function createPorts(
+/** Every adapter one night needs. createCrew builds the use cases on them. */
+export function createPorts(
   config: Config,
   platform: Platform,
   night: string,
@@ -255,7 +202,20 @@ function createPublisher(config: Config, clock: Clock, night: string): ReportPub
   return new MarkdownReportPublisher(clock, {
     folder: join(config.RUNS_DIR, night),
     redactor: createRedactor(config),
-    crew: crewLines(config),
+  });
+}
+
+/** The page for a person, in the time zone of this machine. */
+export function createHtmlPublisher(
+  config: Config,
+  { clock, timeZone, sonarUrl }: Platform,
+  night: string,
+): ReportPublisher {
+  return new HtmlReportPublisher(clock, {
+    folder: join(config.RUNS_DIR, night),
+    redactor: createRedactor(config),
+    timeZone,
+    project: { baseUrl: sonarUrl, projectKey: config.SONAR_PROJECT_KEY },
   });
 }
 

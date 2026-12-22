@@ -271,6 +271,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
       `# Tech Debt Night Crew report, ${CLI_NIGHT}`,
       '## Needs a human',
       '## Rules left out',
+      '## What went wrong',
       '## The night',
       '## Spend',
       '## What happened',

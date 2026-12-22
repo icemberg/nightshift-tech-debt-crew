@@ -3,9 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { BuildNightSummary } from '../../../src/application/use-cases/build-night-summary.ts';
 import { FixTask } from '../../../src/domain/model/fix-task.ts';
-import { summarizeNight } from '../../../src/domain/model/night-summary.ts';
+import { nightTroubles } from '../../../src/domain/policies/night-troubles.ts';
 import type { Report } from '../../../src/domain/ports/report-publisher.ts';
 import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../../src/infrastructure/logging/secret-redactor.ts';
@@ -13,16 +12,14 @@ import { MarkdownReportPublisher } from '../../../src/infrastructure/report/mark
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { anIssue, NOW, taskIn } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
-import { InMemoryTaskLedger } from '../../support/fakes/in-memory-task-ledger.ts';
 import { readText, writeText } from '../../support/harness-fs.ts';
-import { nightTasks } from '../../support/night-fixture.ts';
+import { firstNight, reportOf, SPEND } from '../../support/report.ts';
 import { TempFolders } from '../../support/temp-folders.ts';
 
 const NIGHT_LOG = fileURLToPath(new URL('../../../runs/2026-12-21/events.jsonl', import.meta.url));
 const GOLDEN = fileURLToPath(
   new URL('../../support/fixtures/night-2026-12-21/morning-report.md', import.meta.url),
 );
-const SPEND = { estimatedUsd: 1.5, coveredUsd: 1.25, billableUsd: 0.25 };
 const TIMES = {
   startedAt: '2026-01-01T22:00:00.000Z',
   endedAt: '2026-01-02T05:54:10.000Z',
@@ -34,8 +31,9 @@ const FILE = 'morning-report.md';
 function aReport(narrative = 'One issue needs you.', reason = 'merge\nconflict'): Report {
   const stuck = taskIn('READY').transition({ type: 'escalate', reason }, NOW);
   const extras = { recoveredCrashes: 1, spend: SPEND, times: TIMES };
-  const summary = summarizeNight([stuck, taskIn('READY')], extras);
-  return { id: '2026-01-01', summary, narrative };
+  const lostRounds = [{ at: '2026-01-01T23:00:00.000Z', why: 'the network failed (ENOTFOUND)' }];
+  const troubles = { ...nightTroubles([], []), lostRounds };
+  return reportOf([stuck, taskIn('READY')], { narrative, troubles }, extras);
 }
 
 describe('MarkdownReportPublisher', () => {
@@ -49,7 +47,6 @@ describe('MarkdownReportPublisher', () => {
     return new MarkdownReportPublisher(new FixedClock(), {
       folder,
       redactor: new SecretRedactor(secrets),
-      crew: ['scout: openai:gpt-4.1, prompt version 1'],
     });
   }
 
@@ -76,6 +73,7 @@ describe('MarkdownReportPublisher', () => {
       '**java:S1118, 1 issue:** Add a private constructor to hide the implicit public one.',
       `- **App.java, line 10** (AX-1, ${PR}): merge conflict`,
       `- ${PR} fix(App): add a private constructor to hide the implicit public one \\[java:S1118\\]`,
+      '- **1 of 16 Scout rounds was lost:** 23:00 UTC, the network failed (ENOTFOUND).',
       'One issue needs you.',
       '- scout: openai:gpt-4.1, prompt version 1',
     ]) {
@@ -91,6 +89,7 @@ describe('MarkdownReportPublisher', () => {
 
     expect(readText(join(folder, FILE)).match(/^## .*$/gm)).toEqual([
       '## Needs a human',
+      '## What went wrong',
       '## Ready for review',
       '## The night',
       '## Spend',
@@ -107,9 +106,8 @@ describe('MarkdownReportPublisher', () => {
         NOW,
       ),
     );
-    const summary = summarizeNight(failed, { recoveredCrashes: 0, spend: SPEND });
 
-    await publisherIn(folder).publish({ id: '2026-01-01', summary, narrative: 'Quiet.' });
+    await publisherIn(folder).publish(reportOf(failed));
 
     expect(readText(join(folder, FILE))).toContain(
       [
@@ -123,9 +121,8 @@ describe('MarkdownReportPublisher', () => {
   it('names the runs of unknown cost', async () => {
     const folder = folders.create('report');
     const spend = { ...SPEND, unknown: { runs: 2, usd: 0.5 } };
-    const summary = summarizeNight([], { recoveredCrashes: 0, spend });
 
-    await publisherIn(folder).publish({ id: '2026-01-01', summary, narrative: 'Quiet.' });
+    await publisherIn(folder).publish(reportOf([], {}, { recoveredCrashes: 0, spend }));
 
     expect(readText(join(folder, FILE))).toContain(
       '| Runs of unknown cost, at their worst case | 2, together $0.5000 |',
@@ -134,25 +131,44 @@ describe('MarkdownReportPublisher', () => {
 
   it('says the same as the golden report of the first night', async () => {
     const log = new JsonlRunLog({ path: NIGHT_LOG, clock: new FixedClock(), secrets: [] });
-    const ledger = new InMemoryTaskLedger();
-    for (const task of nightTasks()) {
-      await ledger.save(task);
-    }
-    const summary = await new BuildNightSummary({ ledger, runLog: log }).execute();
+    const use = await firstNight(log);
     const folder = folders.create('report');
 
-    await publisherIn(folder).publish({ id: '2026-12-21', summary, narrative: 'A calm night.' });
+    await publisherIn(folder).publish(
+      await use.execute({ id: '2026-12-21', narrative: 'A calm night.' }),
+    );
 
     expect(readText(join(folder, FILE))).toBe(readText(GOLDEN));
   });
 
   it('says so when nothing needs a human', async () => {
     const folder = folders.create('report');
-    const summary = summarizeNight([], { recoveredCrashes: 0, spend: SPEND });
 
-    await publisherIn(folder).publish({ id: '2026-01-01', summary, narrative: 'Quiet.' });
+    await publisherIn(folder).publish(reportOf([]));
 
-    expect(readText(join(folder, FILE))).toContain('## Needs a human\n\nNothing.\n');
+    const text = readText(join(folder, FILE));
+    expect(text).toContain('## Needs a human\n\nNothing.\n');
+    expect(text).toContain('## What went wrong\n\nNothing went wrong.\n');
+    expect(text).not.toContain('Review carefully');
+  });
+
+  it('lists the pull requests to review carefully, and how many it could not check', async () => {
+    const folder = folders.create('report');
+    const pullRequestUrl = 'https://github.com/icemberg/sample-java/pull/8';
+    const flagged = [
+      { key: 'AX-8', title: 'fix(A): b', pullRequestUrl, reasons: ['changes expected values'] },
+    ];
+
+    await publisherIn(folder).publish(reportOf([], { reviews: { flagged, unchecked: 1 } }));
+
+    expect(readText(join(folder, FILE))).toContain(
+      [
+        '## Review carefully',
+        '',
+        `- [#8](${pullRequestUrl}) fix(A): b: changes expected values`,
+        '- 1 pull request could not be checked for weakened tests.',
+      ].join('\n'),
+    );
   });
 
   it('replaces the report of a night whose second shift has more to say', async () => {

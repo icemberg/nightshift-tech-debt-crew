@@ -71,14 +71,19 @@ export function pullRequestTitle(
   return `fix${scopeOf(issue.component)}: ${change === '' ? 'resolve the issue' : change} [${rule}]`;
 }
 
+/** Where SonarQube shows an issue. */
+export function sonarIssueUrl({ baseUrl, projectKey }: SonarProject, key: string): string {
+  const url = new URL('/project/issues', baseUrl);
+  url.search = new URLSearchParams({ id: projectKey, open: key }).toString();
+  return url.href;
+}
+
 function issueSection({ issue, project }: PullRequestFacts): readonly string[] {
   const { key, rule, type, severity, component, line, message } = issue;
-  const url = new URL('/project/issues', project.baseUrl);
-  url.search = new URLSearchParams({ id: project.projectKey, open: key }).toString();
   const facts = [
     `- **Rule:** ${codeSpan(rule)} (${type}, ${severity})`,
     `- **Where:** ${codeSpan(component)}${line === undefined ? '' : `, line ${String(line)}`}`,
-    `- **SonarQube:** [${key}](${url.href})`,
+    `- **SonarQube:** [${key}](${sonarIssueUrl(project, key)})`,
   ];
   return ['## Issue', inertMarkdown(message, MAX_MESSAGE_CHARS), facts.join('\n')];
 }

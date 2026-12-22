@@ -82,7 +82,7 @@ src/
     ports/          interfaces the outside world must implement (see §6)
     errors.ts       DomainError hierarchy
   application/
-    use-cases/      ListCandidates, ScoutIssues, FixIssue, VerifyFix, BuildNightSummary,
+    use-cases/      ListCandidates, ScoutIssues, FixIssue, VerifyFix, BuildNightSummary, BuildReport,
                     PublishReport: one class per file, with its input and output types
   infrastructure/
     process/        ProcessRunner (spawn wrapper: args array, timeout, cwd, captured output)
@@ -95,7 +95,7 @@ src/
     build/          MavenTestRunner
     persistence/    FileTaskLedger (atomic JSON file)
     logging/        JsonlRunLog
-    report/         HtmlReportRenderer, DiscordWebhookNotifier
+    report/         MarkdownReportPublisher, HtmlReportPublisher, and the words and times they share
     clock/          SystemClock
     setup/          the start-up checks `doctor` runs, one function per check; the cleanup after a crash
     lock/           FileShiftLock: one shift at a time, and how another process asks it to stop
@@ -108,7 +108,8 @@ src/
   config/
     schema.ts       zod schema for environment variables, parsed once at start-up
   bootstrap/
-    container.ts    composition root: builds adapters, use cases, agents
+    container.ts    composition root: the only place that builds adapters
+    create-crew.ts  the use cases of one night on those adapters; create-shift.ts adds the agents
     cli.ts          the commands; the longer ones have a file of their own (`shift-command.ts`, ...)
     shut-down.ts    the one way to end the crew early, for Ctrl+C, the stop command and signals
     doctor.ts       runs the start-up checks and prints one line for each
@@ -220,7 +221,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
 | `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash or a failed stop leaves running | `FileShiftLock` |
-| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
+| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`, `HtmlReportPublisher` |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
 Ports are small and role-specific (Interface Segregation). A use case depends only on the ports it
@@ -250,7 +251,8 @@ result and no duplicate side effects.
 | `FixIssue` | create/reset branch, call `CodeFixer`, undo hidden changes, check `FixLimits`, `NoGamingPolicy` and `IssueLocality` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with the same policies and return it |
 | `VerifyFix` | run the tests of the recorded commit, compare their number with the base commit, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
-| `PublishReport` | render and send the report | report id = shift date; skip if already sent |
+| `BuildReport` | build the one `Report` that every publisher shows: the summary, what went wrong, the timeline, the pull requests to review carefully, the Reporter's words and the crew; `rebuild` does it for an earlier night | read only; a commit that git cannot read counts as "could not be checked" |
+| `PublishReport` | build the report, send it, and log its words and crew | report id = shift date; skip if already sent |
 
 ## 8. Agent layer (Omega)
 
@@ -526,11 +528,22 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   redact a trace, so the crew redacts every event first.
 - `morning-report.md`: what a person must do comes first. Code writes all of it from the ledger and the run log:
   - **Needs a human**, grouped by rule and message, with file, line, pull request and reason.
+  - **Review carefully**, the pull requests that today's `NoGamingPolicy` would flag, read from their commits.
   - **Rules left out**, with the issues that were the reason.
+  - **What went wrong**, before the wins: lost Scout rounds, outages, rate limits, failed attempts, restarts, issues the
+    crew could not finish, an open circuit breaker. Or one line that says nothing did.
   - **Ready for review**, one line per task with the title and link of its pull request.
   - **The night** (start, end, Scout rounds run and lost, waits, crashes) and **Spend**. A row that would be 0 is left out.
   - The Reporter adds at most 600 characters. `publish_report` refuses digits, slashes and file names, so its words can
-    never contradict the numbers. Step 7 adds `morning-report.html`.
+    never contradict the numbers.
+- `morning-report.html`: the same `Report` as one page for a person, with the night in numbers and a timeline.
+  - It needs nothing else: its style and the SVG are in it. Its Content-Security-Policy allows only that style, by its
+    hash, so no script, picture, font or style attribute works, whatever got into the text.
+  - All text becomes HTML through one tag, `markup`, which escapes it. Code builds every link, and only to a pull request
+    on GitHub or an issue in SonarQube.
+  - Its times are in the time zone of the machine, with name and offset. The log and the Markdown file stay in UTC.
+- `report.published` holds the Reporter's words and the crew, which nothing else records, so `BuildReport.rebuild` can
+  build the report of an earlier night again.
 
 Secrets (tokens, webhook URLs) are never written to any log. `JsonlRunLog` redacts every string before
 it is written: the exact secrets it is given (also URL-encoded, JSON-escaped or in base64), known token
@@ -596,7 +609,7 @@ Only where they remove a real problem:
 | Decorator | `RateLimitedHttpClient` | rate limits waited out without touching every adapter |
 | Adapter | each CLI wrapper | uniform interface over Tirion, git, gh, mvn |
 | Command (use case objects) | `application/use-cases` | one job per class, easy to wrap as an agent tool |
-| Composition Root / Dependency Injection | `bootstrap/container.ts` | the only place that knows concrete classes |
+| Composition Root / Dependency Injection | `bootstrap/container.ts` | the only place that knows concrete adapters |
 | Anti-Corruption Layer | Sonar, Tirion and gh adapters | outside data models are translated into domain types at the edge, so API changes stay in one adapter |
 | Retry with exponential backoff + jitter | `StepRecovery`, the one place that repeats a step | short failures are normal overnight; more layers would multiply the tries |
 | Circuit Breaker | shift loop (`MAX_CONSECUTIVE_FAILURES`) | stop spending money and time while a dependency is down |

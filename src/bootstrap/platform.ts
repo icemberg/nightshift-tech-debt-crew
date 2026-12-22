@@ -10,6 +10,8 @@ import type { ShutDown } from './shut-down.ts';
 export interface Platform {
   readonly runner: CommandRunner;
   readonly clock: Clock;
+  /** The time zone of the machine, such as `Asia/Kolkata`: what a person reads is in local time. */
+  readonly timeZone: string;
   /** SonarQube Cloud, or a stub server in tests. */
   readonly sonarUrl: string;
   /** The API of aicredits, or a stub server in tests. */

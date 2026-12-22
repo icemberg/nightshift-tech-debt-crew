@@ -6,7 +6,7 @@ import { nightDate } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { AUTOSTART_ACTIONS, autostartCommand } from './autostart-command.ts';
 import { cleanTargetFirst } from './clean-target.ts';
-import { createCrew, type Crew } from './container.ts';
+import { createCrew, type Crew } from './create-crew.ts';
 import {
   applyWithoutShift,
   describePrsArguments,

@@ -74,7 +74,12 @@ function utc(iso: string): string {
   return `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-function duration(ms: number): string {
+/** `$0.07`. An amount too small for that is not shown as nothing. */
+export function roundDollars(usd: number): string {
+  return usd > 0 && usd < 0.005 ? 'under $0.01' : `$${usd.toFixed(2)}`;
+}
+
+export function duration(ms: number): string {
   if (ms < MINUTE_MS) {
     return `${String(Math.floor(ms / SECOND_MS))} s`;
   }

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { runCli, type CliResult } from '../../src/bootstrap/cli.ts';
-import { createCrew, type Crew } from '../../src/bootstrap/container.ts';
+import { createCrew, type Crew } from '../../src/bootstrap/create-crew.ts';
 import type { Platform } from '../../src/bootstrap/platform.ts';
 import { loadConfig } from '../../src/config/schema.ts';
 import { nightDate } from '../../src/domain/policies/night-date.ts';

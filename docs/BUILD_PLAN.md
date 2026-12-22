@@ -145,6 +145,19 @@ publish.
 > RUNS_DIR/<night>/ and the optional Discord webhook via ReportPublisher. Numbers come only from NightSummary. Tests: snapshot tests, HTML escaping of
 > hostile issue text, Discord length limits, and "report numbers ignore what the model claims".
 
+## Step 7b: A morning report worth waking up to
+
+What a person reads first in the morning: short, honest, and the same model in every place. Five commits, each with its
+tests first and a green `npm run check`.
+
+1. **HTML dashboard**, `morning-report.html`: what needs you, the night in numbers, what went wrong, a timeline, what is
+   ready, the Reporter's words. One file, no scripts, light and dark, readable on a phone, in local time.
+2. **Discord**, optional: one short message per night that can ping nobody. A failure never ends the night.
+3. **One publisher for all of them**, in the order Markdown, HTML, Discord.
+4. **Earlier nights:** `report <date> --html` builds the page again, and `report <date> --discord` sends that night's
+   message once.
+5. **README:** a picture of the first night's page.
+
 ## Step 8: End-to-end and chaos
 
 > Implement the hermetic E2E suite (TESTING.md §5.7) and the automated pull-the-plug chaos suite

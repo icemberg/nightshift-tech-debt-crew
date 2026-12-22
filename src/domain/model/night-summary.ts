@@ -22,6 +22,17 @@ export interface ReadyEntry {
   readonly pullRequestUrl?: string | undefined;
 }
 
+/** A pull request that today's checks of a fix would not let pass without a word. */
+export interface FlaggedPullRequest extends ReadyEntry {
+  readonly reasons: readonly string[];
+}
+
+export interface CarefulReviews {
+  readonly flagged: readonly FlaggedPullRequest[];
+  /** The pull requests whose commit could not be read, so nobody can say. */
+  readonly unchecked: number;
+}
+
 /** Hand-overs that say the same is wrong, so one decision may settle them all. */
 export interface HandOverGroup {
   readonly rule: string;
@@ -89,7 +100,8 @@ function needsHumanEntry({ issue, lastFeedback, pullRequestUrl }: FixTaskState):
   });
 }
 
-function readyEntry({ issue, attempts, pullRequestUrl }: FixTaskState): ReadyEntry {
+/** A task by its pull request. */
+export function readyEntry({ issue, attempts, pullRequestUrl }: FixTaskState): ReadyEntry {
   const title = pullRequestTitle(issue, attempts.at(-1)?.description);
   return Object.freeze({ key: issue.key, title, pullRequestUrl });
 }

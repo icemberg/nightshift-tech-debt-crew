@@ -6,6 +6,33 @@ export const SCOUT_STARTED_EVENT = 'scout.started';
 /** Logged when a Scout round has queued what it could. A round without it was cut short, or failed. */
 export const SCOUT_SELECTED_EVENT = 'scout.selected';
 
+/** Logged when a Scout round broke off with an error: `data: { code, error }`. */
+export const SCOUT_FAILED_EVENT = 'scout.failed';
+
+/** One round as the log tells it. */
+export interface LoggedRound {
+  readonly startedAt: string;
+  readonly isFinished: boolean;
+  /** The data of its SCOUT_FAILED_EVENT, when it has one. */
+  readonly failure: RunEvent['data'] | undefined;
+}
+
+/** Every round of the night, in order. One that a crash cut short and a resume finished counts once. */
+export function scoutRounds(events: readonly RunEvent[]): readonly LoggedRound[] {
+  const rounds: LoggedRound[] = [];
+  for (const { event, ts, data } of events) {
+    const open = rounds.at(-1);
+    if (event === SCOUT_STARTED_EVENT) {
+      rounds.push({ startedAt: ts, isFinished: false, failure: undefined });
+    } else if (open?.isFinished === false && event === SCOUT_SELECTED_EVENT) {
+      rounds.splice(-1, 1, { ...open, isFinished: true });
+    } else if (open?.isFinished === false && event === SCOUT_FAILED_EVENT) {
+      rounds.splice(-1, 1, { ...open, failure: data });
+    }
+  }
+  return rounds;
+}
+
 export interface ScoutRound {
   /** In milliseconds, as `Date.getTime`. */
   readonly startedAt: number;

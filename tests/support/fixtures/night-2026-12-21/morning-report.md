@@ -10,6 +10,17 @@
 - **WeekTest.java, line 394** (AaKPS-mogDY9Fuzk4zB4): verify_fix returned RETRYABLE with no file changed. The fixer's reading is that "Europe/Frankfurt" at WeekTest.java line 394 is a valid IANA zone ID, so the rule's premise doesn't hold for that line. The only change it tried, to "Europe/London", would alter the expected getLastMillisecond value in testGetLastMillisecondWithCalendar, so it was reverted. Someone needs to check whether the SonarQube report is stale or the flagged string is elsewhere, and decide whether any change to the test expectations is acceptable. Retrying without that decision would likely repeat the same no-op.
 - **YearTest.java, line 414** (AaKPS-m7gDY9Fuzk4zCG): verify_fix returned RETRYABLE, but the fixer made no lasting change. It reverted its edit, so YearTest.java line 414 is back to its original "Europe/Frankfurt". That ID is a valid Java time zone ID, so the flagged string does not look like the invalid-ID bug the rule describes. The fixer's first attempt replaced it with "GMT", which changes the test input rather than fixing an ID. A retry would likely repeat this. Someone needs to decide whether S9363 is a false positive or points at a different line or ID, and whether any change is wanted at all.
 
+## Review carefully
+
+- [#8](https://github.com/icemberg/jfreechart/pull/8) fix(MinuteTest): change this invalid time zone ID \[java:S9363\]: changes expected values
+- [#10](https://github.com/icemberg/jfreechart/pull/10) fix(MonthTest): change this invalid time zone ID \[java:S9363\]: changes expected values
+- [#13](https://github.com/icemberg/jfreechart/pull/13) fix(SecondTest): change this invalid time zone ID \[java:S9363\]: changes expected values
+
+## What went wrong
+
+- **1 of 16 Scout rounds was lost:** 17:05 UTC, the network failed (ENOTFOUND).
+- **5 fix attempts failed:** DayTest, MillisecondTest, MinuteTest, WeekTest, YearTest.
+
 ## Ready for review
 
 - [#2](https://github.com/icemberg/jfreechart/pull/2) fix(WeekTest): change this invalid time zone ID \[java:S9363\]

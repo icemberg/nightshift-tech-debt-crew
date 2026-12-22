@@ -12,6 +12,7 @@ import { FixIssue, type FixIssueOptions } from '../../src/application/use-cases/
 import { VerifyFix, type VerifyFixOptions } from '../../src/application/use-cases/verify-fix.ts';
 import type { GateAnalysis } from '../../src/domain/policies/gate-result.ts';
 import { BuildNightSummary } from '../../src/application/use-cases/build-night-summary.ts';
+import { BuildReport } from '../../src/application/use-cases/build-report.ts';
 import {
   ListCandidates,
   type ListCandidatesOptions,
@@ -37,6 +38,7 @@ import { InMemoryHandedOverIssues } from './fakes/in-memory-handed-over-issues.t
 import { InMemoryRunLog } from './fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from './fakes/in-memory-task-ledger.ts';
 import { InMemoryTestBaselines } from './fakes/in-memory-test-baselines.ts';
+import { CREW } from './report.ts';
 
 // Every fake a use case can need, wired together, plus factories for the use cases with the
 // defaults the tests assume. Tests override only the options they are about.
@@ -163,8 +165,13 @@ export function buildNightSummary(world: World): BuildNightSummary {
   return new BuildNightSummary(world);
 }
 
+export function buildReport(world: World): BuildReport {
+  const options = { crew: CREW, noGaming: new NoGamingPolicy() };
+  return new BuildReport(world, buildNightSummary(world), options);
+}
+
 export function publishReport(world: World): PublishReport {
-  return new PublishReport(world, buildNightSummary(world));
+  return new PublishReport(world, buildReport(world));
 }
 
 /** Queues AX-1 and commits a clean fix for it; returns the commit SHA. */

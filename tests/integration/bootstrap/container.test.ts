@@ -2,7 +2,8 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCrew, createPlatform } from '../../../src/bootstrap/container.ts';
+import { createPlatform } from '../../../src/bootstrap/container.ts';
+import { createCrew } from '../../../src/bootstrap/create-crew.ts';
 import { fixOptions, scoutOptions, verifyOptions } from '../../../src/bootstrap/options.ts';
 import { loadConfig } from '../../../src/config/schema.ts';
 import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
@@ -98,6 +99,7 @@ describe('createPlatform', () => {
     const platform = createPlatform({});
 
     expect(platform.clock).toBeInstanceOf(SystemClock);
+    expect(platform.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(platform.sonarUrl).toBe('https://sonarcloud.io');
     expect(platform.aicreditsUrl).toBe('https://api.aicredits.in/v1');
     expect(platform.program).toMatchObject({ node: process.execPath, args: process.execArgv });
