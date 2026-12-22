@@ -28,29 +28,26 @@ decide what to try and how to explain it. Plain, tested code decides what is all
 Code runs the night and calls the agents. Tirion writes each fix, and nothing counts until the tests and SonarQube agree.
 
 ```mermaid
-flowchart LR
-  sonar["SonarQube Cloud<br/>issues and quality gate"]
+flowchart TB
+  sonar["1. SonarQube Cloud<br/>open issues of your repository"]
   subgraph machine["Your machine"]
-    crew["The crew<br/>shift loop and four Omega agents"]
-    tirion["Tirion<br/>writes the fix"]
-    docker["Docker sandbox<br/>runs the tests, no network"]
-    ledger[("Ledger<br/>state of every task")]
-    log[("Run log<br/>every event and cost")]
+    crew["2. The crew<br/>shift loop and four Omega agents"]
+    tirion["3. Tirion<br/>writes the fix"]
+    docker["4. Docker sandbox<br/>runs the tests, no network"]
+    state[("Ledger and run log<br/>every task, event and cost")]
+    crew <-->|one issue, then the diff| tirion
+    crew <-->|exact commit, then the verdict| docker
+    crew --- state
   end
-  github["GitHub<br/>branches and pull requests"]
-  you(["You, in the morning"])
-  sonar -->|open issues| crew
-  crew -->|one issue| tirion
-  tirion -->|diff| crew
-  crew -->|exact commit| docker
-  docker -->|verdict| crew
-  crew --> ledger
-  crew --> log
+  github["5. GitHub<br/>a branch and a pull request"]
+  gate["6. SonarQube quality gate<br/>on that exact commit"]
+  report["7. Morning report<br/>ready, needs you, what went wrong"]
+  you(["You review and merge"])
+  sonar -->|safe candidates| crew
   crew -->|verified fix| github
-  github -->|analysis| sonar
-  sonar -->|gate for this commit| crew
-  crew -->|morning report| you
-  you -->|review and merge| github
+  github -->|analysis| gate
+  gate -->|passed or failed| report
+  report --> you
 ```
 
 ### One issue, from the queue to the report
@@ -138,7 +135,7 @@ earlier versions of these prompts.
 A fix has to pass every stage. The first one it fails sends it back, skips it or hands it to a person.
 
 ```mermaid
-flowchart LR
+flowchart TB
   diff["Tirion's diff"] --> hidden["Hidden changes undone<br/>git settings, ignored files"]
   hidden --> policies["Policies<br/>size, paths, no gaming,<br/>near the issue"]
   policies --> checkout["Clean checkout<br/>of the exact commit"]
