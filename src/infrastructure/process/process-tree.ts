@@ -55,6 +55,16 @@ export function killWithGroup(
   return isOurs;
 }
 
+/** Asks the system about one pid, which is cheap. True also for a process of another user. */
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return systemErrorCode(error) !== 'ESRCH';
+  }
+}
+
 /** Sends a signal to a process and everything in its group. Not for Windows, which has no groups. */
 export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {
