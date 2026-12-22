@@ -69,6 +69,15 @@ const USAGE_EXIT_CODES: ReadonlySet<number | null> = new Set([2, 3]);
 /** Interrupted and terminated; `--timeout` ends a run with 143. */
 const STOPPED_EXIT_CODES: ReadonlySet<number | null> = new Set([130, 143]);
 
+/** A limit stopped the run: its cost cap, or the most tokens of one request, which the error then names. */
+const LIMIT_REACHED = 'budget_cap';
+const TOKEN_LIMIT = 'max_conversation_tokens_per_request';
+
+/** True when the cost cap stopped the run. */
+export function stoppedByCostCap({ exit_classification, error }: TirionResult): boolean {
+  return exit_classification === LIMIT_REACHED && error?.includes(TOKEN_LIMIT) !== true;
+}
+
 /** True when the run got far enough to have called a model. */
 export function hasStarted(result: TirionResult): boolean {
   return isPresent(result.session_id) || result.model_steps > 0;
@@ -128,7 +137,7 @@ function outcomeOfResult(run: ProcessResult, result: TirionResult): FixOutcome |
       ? outcome('REFUSED', 'The model gave no answer.')
       : outcome('COMPLETED', answer);
   }
-  if (!hasStarted(result)) {
+  if (!hasStarted(result) && result.exit_classification !== LIMIT_REACHED) {
     throw notStarted(run, result);
   }
   const reason = [result.exit_classification, result.outcome.reason].filter(isPresent).join(', ');

@@ -23,6 +23,8 @@ export const FIXER_DEFAULTS: TirionCliCodeFixerOptions = {
   instructions: INSTRUCTIONS,
   timeoutSeconds: 900,
   maxModelRequests: 50,
+  maxUsdPerRequest: 0.005,
+  maxRunUsd: 2,
   maxUntrustedTextChars: 4_000,
 };
 

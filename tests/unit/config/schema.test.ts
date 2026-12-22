@@ -38,6 +38,7 @@ describe('loadConfig', () => {
       MAX_ATTEMPTS_PER_TASK: 2,
       TIRION_TIMEOUT_SECONDS: 900,
       TIRION_MAX_MODEL_REQUESTS: 50,
+      TIRION_MAX_USD_PER_REQUEST: 0.005,
       MAX_RUN_USD: 2,
       GATE_TIMEOUT_MINUTES: 10,
       MAX_CONSECUTIVE_FAILURES: 3,
@@ -201,6 +202,12 @@ describe('loadConfig with invalid settings', () => {
       expect(error.message).toContain('MAX_RUN_USD:');
     },
   );
+
+  it.each(['0', '-1', 'free'])('rejects %j as the price of a request', (value) => {
+    const error = configErrorFor(validConfigEnv({ TIRION_MAX_USD_PER_REQUEST: value }));
+
+    expect(error.context).toEqual({ variables: ['TIRION_MAX_USD_PER_REQUEST'] });
+  });
 
   it('rejects an AUTO_MERGE value other than true or false', () => {
     expect(configErrorFor(validConfigEnv({ AUTO_MERGE: 'yes' })).message).toContain(

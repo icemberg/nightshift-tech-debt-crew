@@ -379,8 +379,13 @@ that fails, the feedback says `unknown tool (session <id>)`.
 API-price estimate and `coveredUsd` the part a subscription covers (`subscription_covered_usd_micros`, at
 most the estimate, and 0 when Tirion does not say). `MAX_RUN_USD` caps the billable rest, so runs that a
 subscription covers in full are limited only by the task, attempt, time and request limits.
-`spend.unknown` warns of a run that may
-have cost more than was recorded, such as one that had to be killed: `MAX_RUN_USD` cannot see that part.
+- **Unknown cost.** A run that does not say what it cost, such as one that had to be killed, logs `spend.unknown` and is
+  charged its worst case: `TIRION_MAX_MODEL_REQUESTS` times `TIRION_MAX_USD_PER_REQUEST`. When a part is known, only the
+  rest up to that is added. The charge counts as covered when tonight's last priced run before it was covered in full,
+  else as billable. A run that a crash of the crew cut off logs nothing, so `MAX_RUN_USD` cannot see that one.
+- **Cost cap.** The same evidence decides whether a run gets `TIRION_SESSION_COST_CAP_USD`: with a covered run before it,
+  no cap, else what is left of `MAX_RUN_USD`. A run that the cap stops is a failed attempt and logs `spend.cap_reached`.
+  From then on the budget counts as reached, until a person raises it, since every later run would stop as well.
 
 **SonarQube in the loop.** Vortex (Tirion's built-in SonarQube check) needs a paid Sonar
 subscription; our organization is on the Free plan, so the design does not depend on it:
@@ -489,7 +494,8 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   `verify.pr_opened`, `verify.gate`, `verify.merged`, `verify.merge_refused`,
   `verify.merge_failed`, `task.ready`, `verify.not_published`, `task.needs_human`, `task.escalated`, `retry.scheduled`, `spend.recorded`
   (`data: { id, usd, coveredUsd }`, each id counted once; `usd` minus `coveredUsd` counts towards
-  `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown`, `report.published`,
+  `MAX_RUN_USD`, and the report shows all three amounts), `spend.unknown` (the same fields), `spend.cap_reached`,
+  `report.published`,
   `report.already_sent`, `shift.ended`.
 - For aicredits also `model.error` (each failed try: status, error type, the server's message cut short, and
   `requestId` from `X-Request-Id`), `model.request_healed` (what aicredits changed in
@@ -498,8 +504,12 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
 - `omega-trace.json`: Omega's own trace, a JSON array. Omega gets the path as `OMEGA_TRACE_FILE` in an
   environment of its own, so an exporter that the real environment configures stays off. Omega does not
   redact a trace, so the crew redacts every event first.
-- `morning-report.md`: the report, with the numbers of the ledger, the text of the Reporter, and the model
-  and prompt version of each agent. Step 7 adds `morning-report.html`.
+- `morning-report.md`: what a person must do comes first. Code writes all of it from the ledger and the run log:
+  - **Needs a human**, grouped by rule and message, with file, line, pull request and reason.
+  - **Ready for review**, one line per task with the title and link of its pull request.
+  - **The night** (start, end, Scout rounds run and lost, waits, crashes) and **Spend**. A row that would be 0 is left out.
+  - The Reporter adds at most 600 characters. `publish_report` refuses digits, slashes and file names, so its words can
+    never contradict the numbers. Step 7 adds `morning-report.html`.
 
 Secrets (tokens, webhook URLs) are never written to any log. `JsonlRunLog` redacts every string before
 it is written: the exact secrets it is given (also URL-encoded, JSON-escaped or in base64), known token
@@ -507,7 +517,8 @@ shapes, and any text under a name such as `token` or `authorization`.
 
 A crash can leave an unfinished last line. Reading skips it, and the next append removes it and logs
 `log.repaired` (or completes it, when only its line break is missing). Any other bad line stops the
-shift with `RUN_LOG_CORRUPT`, because the night's spend is counted from this log.
+shift with `RUN_LOG_CORRUPT`, because the night's spend is counted from this log. The parsed log stays in memory and
+is read again only when the size of the file is not the one we know.
 
 ## 11. Configuration
 
@@ -526,7 +537,7 @@ Main groups:
   `MAX_FILES_PER_FIX`, `MAX_LINES_PER_FIX`, `EXCLUDED_PATHS`
 - **Limits:** `MAX_TASKS_PER_NIGHT`, `MAX_TASKS_PER_SCOUT` (default 3: the most issues one Scout round may
   queue; `MAX_TASKS_PER_NIGHT` still caps the night), `MAX_ATTEMPTS_PER_TASK`, `TIRION_TIMEOUT_SECONDS`,
-  `TIRION_MAX_MODEL_REQUESTS`, `MAX_RUN_USD`, `GATE_TIMEOUT_MINUTES`,
+  `TIRION_MAX_MODEL_REQUESTS`, `TIRION_MAX_USD_PER_REQUEST`, `MAX_RUN_USD`, `GATE_TIMEOUT_MINUTES`,
   `MAX_CONSECUTIVE_FAILURES`, `MAX_UNTRUSTED_TEXT_CHARS`
 - **Schedule:** `SHIFT_END_TIME`, `SCOUT_INTERVAL_MINUTES` (from the start of one Scout round to the next)
 - **Behaviour:** `AUTO_MERGE` (default `false`), `TEST_SANDBOX` (`docker`, the default, or `local`; §14)

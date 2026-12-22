@@ -1,5 +1,6 @@
 import { summarizeNight, type NightSummary } from '../../domain/model/night-summary.ts';
 import { nightSpend, recoveredCrashes } from '../../domain/policies/budget.ts';
+import { nightTimes } from '../../domain/policies/night-times.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 
@@ -25,6 +26,7 @@ export class BuildNightSummary {
     return summarizeNight(tasks, {
       recoveredCrashes: recoveredCrashes(events),
       spend: nightSpend(events),
+      times: nightTimes(events),
     });
   }
 }

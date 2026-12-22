@@ -1,39 +1,92 @@
 import type { NightSpend } from '../policies/budget.ts';
+import type { NightTimes } from '../policies/night-times.ts';
+import { pullRequestTitle } from '../policies/pull-request-text.ts';
 import type { FixTaskState } from './fix-task.ts';
 import { TASK_STATUSES, type TaskStatus } from './task-status.ts';
 
 export interface NeedsHumanEntry {
   readonly key: string;
+  readonly rule: string;
+  readonly message: string;
+  readonly component: string;
+  readonly line?: number | undefined;
   readonly reason?: string | undefined;
+  readonly pullRequestUrl?: string | undefined;
 }
 
-/** Input to the morning report. Every number comes from the ledger, never from a model. */
+export interface ReadyEntry {
+  readonly key: string;
+  /** The title of its pull request. */
+  readonly title: string;
+  readonly pullRequestUrl?: string | undefined;
+}
+
+/** Hand-overs that say the same is wrong, so one decision may settle them all. */
+export interface HandOverGroup {
+  readonly rule: string;
+  readonly message: string;
+  readonly entries: readonly NeedsHumanEntry[];
+}
+
+/** Input to the morning report. Everything comes from the ledger and the run log, never from a model's claim. */
 export interface NightSummary {
   readonly countsByStatus: Readonly<Record<TaskStatus, number>>;
   readonly totalTasks: number;
   readonly needsHuman: readonly NeedsHumanEntry[];
+  readonly ready: readonly ReadyEntry[];
   readonly recoveredCrashes: number;
   readonly spend: NightSpend;
+  /** Undefined when no shift ran. */
+  readonly times?: NightTimes | undefined;
 }
 
-export interface NightExtras {
-  readonly recoveredCrashes: number;
-  readonly spend: NightSpend;
-}
+export type NightExtras = Pick<NightSummary, 'recoveredCrashes' | 'spend' | 'times'>;
 
 export function summarizeNight(tasks: readonly FixTaskState[], extras: NightExtras): NightSummary {
   const counts = TASK_STATUSES.map((status) => [
     status,
     tasks.filter((task) => task.status === status).length,
   ]);
-  const needsHuman = tasks
-    .filter((task) => task.status === 'NEEDS_HUMAN')
-    .map((task) => Object.freeze({ key: task.issue.key, reason: task.lastFeedback }));
   return Object.freeze({
     countsByStatus: Object.freeze(Object.fromEntries(counts) as Record<TaskStatus, number>),
     totalTasks: tasks.length,
-    needsHuman: Object.freeze(needsHuman),
+    needsHuman: Object.freeze(
+      tasks.filter(({ status }) => status === 'NEEDS_HUMAN').map(needsHumanEntry),
+    ),
+    ready: Object.freeze(tasks.filter(({ status }) => status === 'READY').map(readyEntry)),
     recoveredCrashes: extras.recoveredCrashes,
     spend: extras.spend,
+    times: extras.times,
   });
+}
+
+/** Groups by rule and message, the largest group first. */
+export function handOverGroups(entries: readonly NeedsHumanEntry[]): readonly HandOverGroup[] {
+  const groups = new Map<string, NeedsHumanEntry[]>();
+  for (const entry of entries) {
+    const id = JSON.stringify([entry.rule, entry.message]);
+    groups.set(id, [...(groups.get(id) ?? []), entry]);
+  }
+  return [...groups.values()]
+    .flatMap((group) => {
+      const [first] = group;
+      return first === undefined
+        ? []
+        : [{ rule: first.rule, message: first.message, entries: group }];
+    })
+    .toSorted((left, right) => right.entries.length - left.entries.length);
+}
+
+function needsHumanEntry({ issue, lastFeedback, pullRequestUrl }: FixTaskState): NeedsHumanEntry {
+  const { key, rule, message, component, line } = issue;
+  return Object.freeze({
+    ...{ key, rule, message, component, line },
+    reason: lastFeedback,
+    pullRequestUrl,
+  });
+}
+
+function readyEntry({ issue, attempts, pullRequestUrl }: FixTaskState): ReadyEntry {
+  const title = pullRequestTitle(issue, attempts.at(-1)?.description);
+  return Object.freeze({ key: issue.key, title, pullRequestUrl });
 }

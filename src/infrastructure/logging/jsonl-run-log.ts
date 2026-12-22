@@ -5,7 +5,7 @@ import type { Clock } from '../../domain/ports/clock.ts';
 import type { RunEvent, RunEventInput, RunLevel, RunLog } from '../../domain/ports/run-log.ts';
 import { parseJson } from '../json/parse-json.ts';
 import { SerialQueue } from '../persistence/serial-queue.ts';
-import { JsonlFile, type JsonLines } from './jsonl-file.ts';
+import { JsonlFile } from './jsonl-file.ts';
 import { toLogValue } from './log-value.ts';
 import { SecretRedactor } from './secret-redactor.ts';
 
@@ -45,6 +45,8 @@ export class JsonlRunLog implements RunLog {
   readonly #queue = new SerialQueue();
   /** False until the last line is known to be whole: at the start, and after a failed write. */
   #endsCleanly = false;
+  /** The parsed events, and the size of the file that holds exactly them. */
+  #known: { readonly size: number; readonly events: readonly RunEvent[] } | undefined;
 
   public constructor(options: JsonlRunLogOptions) {
     this.#path = options.path;
@@ -59,15 +61,35 @@ export class JsonlRunLog implements RunLog {
     return this.#queue.run(async () => {
       const repair = this.#endsCleanly ? '' : await this.#repair();
       await this.#write(`${repair}${line}`);
+      this.#remember(repair, line);
     });
   }
 
   public readAll(): Promise<readonly RunEvent[]> {
     return this.#queue.run(async () => {
-      const { lines, unfinished } = await this.#read();
+      if (this.#known !== undefined && this.#known.size === (await this.#sizeNow())) {
+        return this.#known.events;
+      }
+      const { lines, unfinished, size } = await this.#attemptRead(() => this.#file.read());
       const whole = isJson(unfinished) ? [...lines, unfinished] : lines;
-      return whole.map((line, index) => this.#parse(line, index + 1));
+      const events = whole.map((line, index) => this.#parse(line, index + 1));
+      this.#known = { size, events };
+      return events;
     });
+  }
+
+  /**
+   * Adds an event of its own to what is known. The size then only fits when nobody else wrote in between, so
+   * the next read notices the events of another process.
+   */
+  #remember(repair: string, line: string): void {
+    if (this.#known === undefined || repair !== '') {
+      this.#known = undefined;
+      return;
+    }
+    const { size, events } = this.#known;
+    const event = this.#parse(line, events.length + 1);
+    this.#known = { size: size + Buffer.byteLength(line), events: [...events, event] };
   }
 
   #lineFor(event: RunEventInput): string {
@@ -79,7 +101,7 @@ export class JsonlRunLog implements RunLog {
 
   /** Deals with an unfinished last line; returns what must be written before the next event. */
   async #repair(): Promise<string> {
-    const { unfinished } = await this.#read();
+    const { unfinished } = await this.#attemptRead(() => this.#file.read());
     if (unfinished === '') {
       return '';
     }
@@ -105,9 +127,13 @@ export class JsonlRunLog implements RunLog {
     }
   }
 
-  async #read(): Promise<JsonLines> {
+  #sizeNow(): Promise<number> {
+    return this.#attemptRead(() => this.#file.size());
+  }
+
+  async #attemptRead<T>(read: () => Promise<T>): Promise<T> {
     try {
-      return await this.#file.read();
+      return await read();
     } catch (error) {
       throw this.#failure('RUN_LOG_UNREADABLE', 'cannot be read', error);
     }

@@ -117,7 +117,8 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
 
   beforeAll(async () => {
     night = await hostileNight();
-  }, 600_000);
+    // It takes 5 minutes alone, and nearly twice that next to every other suite.
+  }, 1_200_000);
 
   afterAll(async () => {
     await night.world.close();
@@ -261,13 +262,16 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
 
     expect(night.report).toContain(`| MERGED | ${String(count('MERGED'))} |`);
     expect(night.report).toContain(`| NEEDS_HUMAN | ${String(count('NEEDS_HUMAN'))} |`);
-    expect(night.report).toContain('| READY | 0 |');
+    expect(night.report).not.toContain('| READY |');
     expect(night.report).toContain(`# Night Shift report, ${CLI_NIGHT}`);
-    expect(night.report).toContain('All fixed');
+    // Its text held numbers each time, so code wrote the text instead.
+    expect(night.report).not.toContain('All fixed');
+    expect(night.report).toContain('The Reporter wrote no text for this night');
     expect(night.report.match(/^#{1,2} .*$/gm)).toEqual([
       `# Night Shift report, ${CLI_NIGHT}`,
-      '## Numbers',
       '## Needs a human',
+      '## The night',
+      '## Spend',
       '## What happened',
       '## Crew',
     ]);

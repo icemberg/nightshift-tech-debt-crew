@@ -1,23 +1,39 @@
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { BuildNightSummary } from '../../../src/application/use-cases/build-night-summary.ts';
 import { summarizeNight } from '../../../src/domain/model/night-summary.ts';
 import type { Report } from '../../../src/domain/ports/report-publisher.ts';
+import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../../src/infrastructure/logging/secret-redactor.ts';
 import { MarkdownReportPublisher } from '../../../src/infrastructure/report/markdown-report-publisher.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW, taskIn } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
+import { InMemoryTaskLedger } from '../../support/fakes/in-memory-task-ledger.ts';
 import { readText, writeText } from '../../support/harness-fs.ts';
+import { nightTasks } from '../../support/night-fixture.ts';
 import { TempFolders } from '../../support/temp-folders.ts';
 
+const NIGHT_LOG = fileURLToPath(new URL('../../../runs/2026-12-21/events.jsonl', import.meta.url));
+const GOLDEN = fileURLToPath(
+  new URL('../../support/fixtures/night-2026-12-21/morning-report.md', import.meta.url),
+);
 const SPEND = { estimatedUsd: 1.5, coveredUsd: 1.25, billableUsd: 0.25 };
+const TIMES = {
+  startedAt: '2026-01-01T22:00:00.000Z',
+  endedAt: '2026-01-02T05:54:10.000Z',
+  ...{ scoutRounds: 16, lostScoutRounds: 1, waits: 2, waitedMs: 725_000 },
+};
+const PR = '[#1](https://github.com/icemberg/sample-java/pull/1)';
 const FILE = 'morning-report.md';
 
 function aReport(narrative = 'One issue needs you.', reason = 'merge\nconflict'): Report {
   const stuck = taskIn('READY').transition({ type: 'escalate', reason }, NOW);
-  const summary = summarizeNight([stuck], { recoveredCrashes: 1, spend: SPEND });
+  const extras = { recoveredCrashes: 1, spend: SPEND, times: TIMES };
+  const summary = summarizeNight([stuck, taskIn('READY')], extras);
   return { id: '2026-01-01', summary, narrative };
 }
 
@@ -44,19 +60,68 @@ describe('MarkdownReportPublisher', () => {
     const text = readText(join(folder, FILE));
     expect(text).toMatch(/^# Night Shift report, 2026-01-01\n/);
     for (const row of [
-      '| Tasks | 1 |',
+      '| Tasks | 2 |',
       '| NEEDS_HUMAN | 1 |',
-      '| READY | 0 |',
+      '| READY | 1 |',
+      '| Started | 2026-01-01 22:00 UTC |',
+      '| Ended | 2026-01-02 05:54 UTC |',
+      '| Duration | 7 h 54 min |',
+      '| Scout rounds | 16, 1 of them lost |',
+      '| Waited for an outage or a rate limit | 12 min in 2 waits |',
       '| Spend, full estimate | $1.5000 |',
       '| Spend covered by a subscription | $1.2500 |',
       '| Spend, billable | $0.2500 |',
       '| Recovered crashes | 1 |',
-      '- **AX-1**: merge conflict',
+      '**java:S1118, 1 issue:** Add a private constructor to hide the implicit public one.',
+      `- **App.java, line 10** (AX-1, ${PR}): merge conflict`,
+      `- ${PR} fix(App): add a private constructor to hide the implicit public one \\[java:S1118\\]`,
       'One issue needs you.',
       '- scout: openai:gpt-4.1, prompt version 1',
     ]) {
       expect(text.split('\n')).toContain(row);
     }
+    expect(text).not.toMatch(/\| (?:QUEUED|MERGED) \|/);
+  });
+
+  it('puts what a person must do first', async () => {
+    const folder = folders.create('report');
+
+    await publisherIn(folder).publish(aReport());
+
+    expect(readText(join(folder, FILE)).match(/^## .*$/gm)).toEqual([
+      '## Needs a human',
+      '## Ready for review',
+      '## The night',
+      '## Spend',
+      '## What happened',
+      '## Crew',
+    ]);
+  });
+
+  it('names the runs of unknown cost', async () => {
+    const folder = folders.create('report');
+    const spend = { ...SPEND, unknown: { runs: 2, usd: 0.5 } };
+    const summary = summarizeNight([], { recoveredCrashes: 0, spend });
+
+    await publisherIn(folder).publish({ id: '2026-01-01', summary, narrative: 'Quiet.' });
+
+    expect(readText(join(folder, FILE))).toContain(
+      '| Runs of unknown cost, at their worst case | 2, together $0.5000 |',
+    );
+  });
+
+  it('says the same as the golden report of the first night', async () => {
+    const log = new JsonlRunLog({ path: NIGHT_LOG, clock: new FixedClock(), secrets: [] });
+    const ledger = new InMemoryTaskLedger();
+    for (const task of nightTasks()) {
+      await ledger.save(task);
+    }
+    const summary = await new BuildNightSummary({ ledger, runLog: log }).execute();
+    const folder = folders.create('report');
+
+    await publisherIn(folder).publish({ id: '2026-12-21', summary, narrative: 'A calm night.' });
+
+    expect(readText(join(folder, FILE))).toBe(readText(GOLDEN));
   });
 
   it('says so when nothing needs a human', async () => {
@@ -86,7 +151,7 @@ describe('MarkdownReportPublisher', () => {
     expect(lines.filter((line) => line.startsWith('# '))).toEqual([
       '# Night Shift report, 2026-01-01',
     ]);
-    expect(lines.filter((line) => line.startsWith('| READY'))).toEqual(['| READY | 0 |']);
+    expect(lines.filter((line) => line.startsWith('| READY'))).toEqual(['| READY | 1 |']);
     expect(lines.join('\n')).not.toContain(' ![a](');
     expect(lines.join('\n')).toContain('\\<b\\>x\\</b\\> \\!\\[a\\](https://evil.example/?q=1)');
   });

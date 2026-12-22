@@ -69,6 +69,7 @@ const SettingsSchema = z.object({
   MAX_ATTEMPTS_PER_TASK: positiveWholeNumber().default(2),
   TIRION_TIMEOUT_SECONDS: positiveWholeNumber().default(900),
   TIRION_MAX_MODEL_REQUESTS: positiveWholeNumber().default(50),
+  TIRION_MAX_USD_PER_REQUEST: positiveNumber().default(0.005),
   MAX_RUN_USD: positiveNumber().default(2),
   GATE_TIMEOUT_MINUTES: positiveWholeNumber().default(10),
   MAX_CONSECUTIVE_FAILURES: positiveWholeNumber().default(3),

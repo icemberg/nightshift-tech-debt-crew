@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  COST_CAP_REACHED_EVENT,
   SHIFT_RESUMED_EVENT,
   SPEND_EVENT,
+  SPEND_UNKNOWN_EVENT,
   isBudgetReached,
   nightSpend,
   recoveredCrashes,
@@ -80,6 +82,26 @@ describe('nightSpend', () => {
     expect(nightSpend([logged(SPEND_EVENT, data)])).toEqual(NOTHING);
   });
 
+  it('counts a run of unknown cost at what it was charged, and shows it by itself', () => {
+    const events = [
+      logged(SPEND_EVENT, { id: 'a', usd: 1, coveredUsd: 1 }),
+      logged(SPEND_UNKNOWN_EVENT, { id: 'b', usd: 0.25, coveredUsd: 0 }),
+      logged(SPEND_UNKNOWN_EVENT, { id: 'c', usd: 0.25, coveredUsd: 0.25 }),
+      logged(SPEND_UNKNOWN_EVENT, { id: 'c', usd: 0.25, coveredUsd: 0.25 }),
+    ];
+
+    expect(nightSpend(events)).toEqual({
+      estimatedUsd: 1.5,
+      coveredUsd: 1.25,
+      billableUsd: 0.25,
+      unknown: { runs: 2, usd: 0.5 },
+    });
+  });
+
+  it('ignores a run of unknown cost from before it was charged', () => {
+    expect(nightSpend([logged(SPEND_UNKNOWN_EVENT, { attempt: 1 })])).toEqual(NOTHING);
+  });
+
   it('is zero for an empty log', () => {
     expect(nightSpend([])).toEqual(NOTHING);
   });
@@ -94,6 +116,16 @@ describe('isBudgetReached', () => {
     const spend = { estimatedUsd: 100, coveredUsd: 100 - billableUsd, billableUsd };
 
     expect(isBudgetReached(spend, max)).toBe(reached);
+  });
+
+  it('is reached once the cap stopped a run, until a person raises the budget', () => {
+    const spend = nightSpend([
+      logged(SPEND_EVENT, { id: 'a', usd: 1.9 }),
+      logged(COST_CAP_REACHED_EVENT, { maxRunUsd: 2 }),
+    ]);
+
+    expect(isBudgetReached(spend, 2)).toBe(true);
+    expect(isBudgetReached(spend, 3)).toBe(false);
   });
 });
 

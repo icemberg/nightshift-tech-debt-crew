@@ -62,11 +62,14 @@ describe('the output of the command line', { timeout: 60_000 }, () => {
 
     const scoutLines = scout.text.split('\n').slice(1, -1);
     const reportLines = report.text.split('\n');
-    const humanLines = reportLines.slice(reportLines.indexOf('Needs a human') + 1);
+    // One problem, so one title above all of them.
+    const [title, ...humanLines] = reportLines.slice(reportLines.indexOf('Needs a human') + 1);
     expect(scoutLines.length).toBeGreaterThan(TERMINAL_TRICKS.length);
     expect(scoutLines.every((line) => /^AX-\d+ +java:S1118 /.test(line))).toBe(true);
     expect(humanLines).toHaveLength(HOSTILE.length);
-    expect(humanLines.every((line) => /^ {2}AX-\d+ /.test(line))).toBe(true);
+    const { message } = aSafeIssue();
+    expect(title).toBe(`  java:S1118, ${String(HOSTILE.length)} issues: ${message}`);
+    expect(humanLines.every((line) => /^ {4}AX-\d+ /.test(line))).toBe(true);
     expect([...scoutLines, ...humanLines].some((line) => UNPRINTABLE.test(line))).toBe(false);
   });
 

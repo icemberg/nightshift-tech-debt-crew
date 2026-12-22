@@ -268,6 +268,8 @@ function createFixer(
     instructions: readFileSync(FIX_INSTRUCTIONS, 'utf8'),
     timeoutSeconds: config.TIRION_TIMEOUT_SECONDS,
     maxModelRequests: config.TIRION_MAX_MODEL_REQUESTS,
+    maxUsdPerRequest: config.TIRION_MAX_USD_PER_REQUEST,
+    maxRunUsd: config.MAX_RUN_USD,
     maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
     providerProfile: config.FIXER_TIRION_PROFILE,
     model: config.FIXER_TIRION_MODEL,

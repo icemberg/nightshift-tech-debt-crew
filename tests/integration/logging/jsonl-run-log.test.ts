@@ -100,6 +100,40 @@ describe('JsonlRunLog', () => {
     expect(await eventNames()).toEqual(['shift.started', 'shift.resumed']);
   });
 
+  describe('what it keeps in memory', () => {
+    it('is used again while the size of the file stays the same', async () => {
+      const log = runLog();
+      await append(log, 'a');
+      await log.readAll();
+      writeText(path, `${lineOf('z')}\n`);
+
+      expect((await log.readAll()).map(({ event }) => event)).toEqual(['a']);
+    });
+
+    it('gives way to what another process has written', async () => {
+      const log = runLog();
+      await append(log, 'a');
+      await log.readAll();
+      await append(runLog(), 'other');
+      await append(log, 'c');
+
+      expect((await log.readAll()).map(({ event }) => event)).toEqual(['a', 'other', 'c']);
+    });
+
+    it('holds its own events exactly as the file does', async () => {
+      const log = runLog();
+      await log.readAll();
+      const data = { token: 'secret', when: undefined, n: 1 };
+      await log.append({ level: 'info', event: 'a', taskKey: 'AX-1', data });
+      const before = await log.readAll();
+      await append(log, 'b');
+
+      expect(await log.readAll()).toEqual(await runLog().readAll());
+      // A list that was given out never grows afterwards.
+      expect(before).toHaveLength(1);
+    });
+  });
+
   describe('after a crash in the middle of a write', () => {
     it('skips an unfinished last line when reading, without changing the file', async () => {
       const content = `${lineOf('a')}\n${lineOf('b').slice(0, 30)}`;

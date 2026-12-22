@@ -434,22 +434,19 @@ describe('the command line', { timeout: 60_000 }, () => {
         exitCode: 0,
         text: [
           `Night ${CLI_NIGHT}`,
-          'Tasks                      2',
-          '  QUEUED                   1',
-          '  FIXING                   0',
-          '  FIXED                    0',
-          '  AWAITING_GATE            0',
-          '  READY                    0',
-          '  MERGED                   0',
-          '  RETRYABLE                0',
-          '  NEEDS_HUMAN              1',
-          '  SKIPPED                  0',
-          'Spend, full estimate       $1.2500',
-          '  covered by subscription  $1.0000',
-          '  billable                 $0.2500',
-          'Recovered crashes          1',
+          'Tasks                            2',
+          '  QUEUED                         1',
+          '  NEEDS_HUMAN                    1',
+          'Started                          2026-01-01 22:00 UTC',
+          'Ended                            2026-01-01 22:00 UTC',
+          'Duration                         0 s',
+          'Recovered crashes                1',
+          'Spend, full estimate             $1.2500',
+          'Spend covered by a subscription  $1.0000',
+          'Spend, billable                  $0.2500',
           'Needs a human',
-          '  AX-2  merge conflict',
+          '  java:S1118, 1 issue: Add a private constructor to hide the implicit public one.',
+          '    AX-2  merge conflict',
         ].join('\n'),
       });
     });
@@ -461,7 +458,7 @@ describe('the command line', { timeout: 60_000 }, () => {
       const tonight = await world.run(['report']);
 
       expect(other.exitCode).toBe(0);
-      expect(other.text).toMatch(/^Night 2026-02-02\nTasks +0\n/);
+      expect(other.text).toMatch(/^Night 2026-02-02\nTasks +0$/);
       expect(tonight).toEqual({ exitCode: 1, text: `Night ${CLI_NIGHT}: nothing was recorded` });
     });
 

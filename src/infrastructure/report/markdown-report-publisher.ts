@@ -56,13 +56,19 @@ export class MarkdownReportPublisher implements ReportPublisher {
 
 /** The outside texts are redacted before they are escaped: an escape inside a secret would hide it. */
 function redactedTexts(report: Report, redactor: SecretRedactor): Report {
-  const needsHuman = report.summary.needsHuman.map(({ key, reason }) => ({
-    key,
-    reason: reason === undefined ? undefined : redactor.redact(reason),
+  const needsHuman = report.summary.needsHuman.map((entry) => ({
+    ...entry,
+    message: redactor.redact(entry.message),
+    component: redactor.redact(entry.component),
+    reason: entry.reason === undefined ? undefined : redactor.redact(entry.reason),
+  }));
+  const ready = report.summary.ready.map((entry) => ({
+    ...entry,
+    title: redactor.redact(entry.title),
   }));
   return {
     ...report,
-    summary: { ...report.summary, needsHuman },
+    summary: { ...report.summary, needsHuman, ready },
     narrative: redactor.redact(report.narrative),
   };
 }

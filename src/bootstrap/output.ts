@@ -1,5 +1,11 @@
-import type { NightSummary } from '../domain/model/night-summary.ts';
+import { handOverGroups, type NightSummary } from '../domain/model/night-summary.ts';
 import type { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
+import {
+  groupTitle,
+  spendRows,
+  statusRows,
+  timeRows,
+} from '../infrastructure/report/night-rows.ts';
 
 /** What a command wants to print, one entry per line, and how the process ends. */
 export interface CommandOutput {
@@ -25,30 +31,19 @@ export const NO_SANDBOX_WARNING =
 
 /** The numbers of a night, and who needs a human. */
 export function summaryLines(summary: NightSummary): readonly string[] {
-  const { estimatedUsd, coveredUsd, billableUsd } = summary.spend;
-  const counts = Object.entries(summary.countsByStatus).map(([status, count]) => [
-    `  ${status}`,
-    String(count),
-  ]);
-  const needsHuman = summary.needsHuman.map(({ key, reason }) => [
-    `  ${key}`,
-    reason ?? 'no reason recorded',
+  const needsHuman = handOverGroups(summary.needsHuman).flatMap(({ rule, message, entries }) => [
+    `  ${groupTitle(rule, entries.length)}: ${message}`,
+    ...columns(entries.map(({ key, reason }) => [`    ${key}`, reason ?? 'no reason recorded'])),
   ]);
   return [
     ...columns([
       ['Tasks', String(summary.totalTasks)],
-      ...counts,
-      ['Spend, full estimate', dollars(estimatedUsd)],
-      ['  covered by subscription', dollars(coveredUsd)],
-      ['  billable', dollars(billableUsd)],
-      ['Recovered crashes', String(summary.recoveredCrashes)],
+      ...statusRows(summary).map(([status, count]) => [`  ${status}`, count]),
+      ...timeRows(summary),
+      ...spendRows(summary),
     ]),
-    ...(needsHuman.length === 0 ? [] : ['Needs a human', ...columns(needsHuman)]),
+    ...(needsHuman.length === 0 ? [] : ['Needs a human', ...needsHuman]),
   ];
-}
-
-function dollars(usd: number): string {
-  return `$${usd.toFixed(4)}`;
 }
 
 /** Lines the cells of each row up in columns; the last cell of a row keeps its own length. */

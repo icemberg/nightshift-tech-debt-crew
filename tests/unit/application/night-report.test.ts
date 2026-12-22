@@ -43,7 +43,8 @@ describe('BuildNightSummary', () => {
       SKIPPED: 1,
       MERGED: 0,
     });
-    expect(summary.needsHuman).toEqual([{ key: 'AX-3', reason: 'merge conflict' }]);
+    expect(summary.needsHuman).toMatchObject([{ key: 'AX-3', reason: 'merge conflict' }]);
+    expect(summary.ready.map(({ key }) => key)).toEqual(['AX-1', 'AX-2']);
   });
 
   it('takes the spend and the recovered crashes from the run log', async () => {
@@ -58,6 +59,7 @@ describe('BuildNightSummary', () => {
     expect(summary).toMatchObject({
       spend: { estimatedUsd: 0.75, coveredUsd: 0.125, billableUsd: 0.625 },
       recoveredCrashes: 1,
+      times: { scoutRounds: 0, waits: 0 },
     });
   });
 

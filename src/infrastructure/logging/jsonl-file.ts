@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, truncate } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, stat, truncate } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { systemErrorCode } from '../system-error.ts';
@@ -10,6 +10,8 @@ export interface JsonLines {
   readonly lines: readonly string[];
   /** What a crash in the middle of a write left behind; empty in a healthy file. */
   readonly unfinished: string;
+  /** The size of the file it was read from, in bytes. */
+  readonly size: number;
 }
 
 /** A JSON Lines file: whole lines are only ever added, and only an unfinished last one is cut. */
@@ -35,7 +37,21 @@ export class JsonlFile {
     return {
       lines: whole === '' ? [] : whole.slice(0, -1).split('\n'),
       unfinished: bytes.subarray(end).toString('utf8'),
+      size: bytes.length,
     };
+  }
+
+  /** The size in bytes; 0 for a file that does not exist. */
+  public async size(): Promise<number> {
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
+      return (await stat(this.#path)).size;
+    } catch (error) {
+      if (systemErrorCode(error) === 'ENOENT') {
+        return 0;
+      }
+      throw error;
+    }
   }
 
   /** Cuts the file back to its last whole line. */

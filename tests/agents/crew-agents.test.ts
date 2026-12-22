@@ -101,13 +101,14 @@ describe('the agents on a scripted model', () => {
     const target = await start([
       call('night_summary'),
       call('publish_report', { narrative: 'We fixed 99 issues.' }),
+      call('publish_report', { narrative: 'We fixed them all.' }),
       say('Published.'),
     ]);
 
     await run(target, 'reporter', reporterInput('SHIFT_END_TIME came'));
 
     expect(target.world.publisher.reports()).toMatchObject([
-      { id: TOOL_NIGHT, narrative: 'We fixed 99 issues.', summary: { totalTasks: 0 } },
+      { id: TOOL_NIGHT, narrative: 'We fixed them all.', summary: { totalTasks: 0 } },
     ]);
   });
 

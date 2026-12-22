@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
-import { nightSpend } from '../../../src/domain/policies/budget.ts';
+import { isBudgetReached, nightSpend } from '../../../src/domain/policies/budget.ts';
 import { MAX_LINES_FROM_ISSUE } from '../../../src/domain/policies/issue-locality.ts';
 import type { FixOutcome } from '../../../src/domain/ports/code-fixer.ts';
 import type { ProcessResult } from '../../../src/infrastructure/process/process-runner.ts';
@@ -130,7 +130,7 @@ describe('TirionCliCodeFixer', () => {
     await tirionFixer(runner, aRunLog()).fix(REQUEST);
 
     expect(runner.requests[0]?.args).not.toContain('--build-base-model');
-    expect(runner.requests[0]?.env).toBeUndefined();
+    expect(runner.requests[0]?.env?.TIRION_BUILD_PROVIDER_PROFILE).toBeUndefined();
   });
 
   it('passes the provider profile by environment variable', async () => {
@@ -139,7 +139,7 @@ describe('TirionCliCodeFixer', () => {
 
     await tirionFixer(runner, aRunLog(), options).fix(REQUEST);
 
-    expect(runner.requests[0]?.env).toEqual({ TIRION_BUILD_PROVIDER_PROFILE: 'claude_code' });
+    expect(runner.requests[0]?.env).toMatchObject({ TIRION_BUILD_PROVIDER_PROFILE: 'claude_code' });
     expect(runner.requests[0]?.args).not.toContain('--build-provider-profile');
   });
 
@@ -357,6 +357,129 @@ describe('TirionCliCodeFixer', () => {
       await Promise.allSettled([fixWith(result, runLog)]);
 
       expect(runLog.names()).toEqual(events);
+    });
+  });
+
+  describe('the cost cap', () => {
+    const capsOf = ({ requests }: ScriptedRunner) =>
+      requests.map(({ env }) => env?.TIRION_SESSION_COST_CAP_USD);
+    const covered = { estimated_usd_micros: 100, subscription_covered_usd_micros: 100 };
+    const COVERED = { stdout: tirionResult({ usage: { session: covered } }) };
+    const next = (id: string) => tirionResult({ session_id: id, usage: { session: covered } });
+
+    it('is what is left of the budget, for a run not known to be covered', async () => {
+      const runLog = aRunLog();
+      const data = { id: 'agent', usd: 0.5, coveredUsd: 0 };
+      await runLog.append({ level: 'info', event: 'spend.recorded', data });
+      const runner = new ScriptedRunner({ stdout: tirionResult() }, { stdout: next('s2') });
+      const fixer = tirionFixer(runner, runLog);
+
+      await fixer.fix(REQUEST);
+      await fixer.fix(REQUEST);
+
+      expect(capsOf(runner)).toEqual(['1.500000', '1.496490']);
+    });
+
+    it('is not set after a run that a subscription covered in full', async () => {
+      const runner = new ScriptedRunner(COVERED, { stdout: next('s2') });
+      const fixer = tirionFixer(runner, aRunLog());
+
+      await fixer.fix(REQUEST);
+      await fixer.fix(REQUEST);
+
+      expect(capsOf(runner)).toEqual(['2.000000', undefined]);
+    });
+
+    const stopped = (error: string): Partial<ProcessResult> => ({
+      exitCode: 1,
+      stdout: tirionResult({
+        outcome: { status: 'failed' },
+        exit_classification: 'budget_cap',
+        final_text: null,
+        error,
+      }),
+    });
+
+    it('fails the attempt when it stops the run, and no new work starts', async () => {
+      const runLog = aRunLog();
+
+      const outcome = await fixWith(stopped('the session reached its cost cap'), runLog);
+
+      expect(outcome).toMatchObject({ status: 'FAILED' });
+      expect(outcome.summary).toContain('cost cap');
+      expect(isBudgetReached(nightSpend(await runLog.readAll()), 2)).toBe(true);
+    });
+
+    it('is not blamed for another limit of the same class', async () => {
+      const runLog = aRunLog();
+
+      await fixWith(stopped('max_conversation_tokens_per_request is too small'), runLog);
+
+      expect(isBudgetReached(nightSpend(await runLog.readAll()), 2)).toBe(false);
+    });
+
+    it('is no failure of the environment when it stops the first request', async () => {
+      const stdout = tirionResult({
+        session_id: null,
+        model_steps: 0,
+        exit_classification: 'budget_cap',
+        error: 'the cost cap leaves no room',
+      });
+
+      expect((await fixWith({ exitCode: 1, stdout })).status).toBe('FAILED');
+    });
+  });
+
+  describe('a run of unknown cost', () => {
+    const covered = { estimated_usd_micros: 100_000, subscription_covered_usd_micros: 100_000 };
+    const PRICED = { stdout: tirionResult({ usage: { session: covered } }) };
+    const UNKNOWN = { stdout: tirionResult({ session_id: 's2', usage: {} }) };
+    const PARTLY = { stdout: tirionResult({ session_id: 's2', usage: { turn: covered } }) };
+
+    async function spendOf(...results: Partial<ProcessResult>[]) {
+      const runLog = aRunLog();
+      const fixer = tirionFixer(new ScriptedRunner(...results), runLog);
+      let left = results.length;
+      while (left > 0) {
+        await fixer.fix(REQUEST);
+        left -= 1;
+      }
+      return nightSpend(await runLog.readAll());
+    }
+
+    it('is billed at 50 requests of $0.005 when no run has a price yet', async () => {
+      expect(await spendOf(UNKNOWN)).toEqual({
+        estimatedUsd: 0.25,
+        coveredUsd: 0,
+        billableUsd: 0.25,
+        unknown: { runs: 1, usd: 0.25 },
+      });
+    });
+
+    it('counts as covered after a run that was covered in full', async () => {
+      expect(await spendOf(PRICED, UNKNOWN)).toMatchObject({
+        estimatedUsd: 0.35,
+        billableUsd: 0,
+        unknown: { runs: 1, usd: 0.25 },
+      });
+    });
+
+    it('adds only the rest when the cost of the last turn is known', async () => {
+      const spend = await spendOf(PRICED, PARTLY);
+
+      expect(spend.estimatedUsd).toBeCloseTo(0.1 + 0.25, 10);
+      expect(spend.billableUsd).toBe(0);
+    });
+
+    it('is charged again for each run whose result cannot be read', async () => {
+      const runLog = aRunLog();
+      const killed = { status: 'TIMED_OUT', exitCode: null } as const;
+      const fixer = tirionFixer(new ScriptedRunner(killed, killed), runLog);
+
+      await fixer.fix(REQUEST);
+      await fixer.fix(REQUEST);
+
+      expect(nightSpend(await runLog.readAll()).unknown).toEqual({ runs: 2, usd: 0.5 });
     });
   });
 
