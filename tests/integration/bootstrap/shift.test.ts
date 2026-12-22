@@ -61,6 +61,10 @@ describe('the shift command', { timeout: 420_000 }, () => {
     expect(Array.isArray(JSON.parse(trace))).toBe(true);
     expect(fileExists(join(target.stateDir, CLI_NIGHT, 'runs.sqlite'))).toBe(true);
     expect(text + report + log + trace).not.toContain(KEY);
+    // No webhook is set.
+    expect(fileExists(join(folder, 'morning-report.html'))).toBe(true);
+    expect(target.sender.posts).toEqual([]);
+    expect(log).not.toContain('discord');
   });
 
   it('spreads the work over several Scout rounds of at most MAX_TASKS_PER_SCOUT issues', async () => {
@@ -83,7 +87,8 @@ describe('the shift command', { timeout: 420_000 }, () => {
   });
 
   it('pushes nothing and opens no pull request with --dry-run, and keeps its files apart', async () => {
-    const target = await aNight({ AUTO_MERGE: 'true' });
+    const webhook = 'https://discord.example/api/webhooks/1/x';
+    const target = await aNight({ AUTO_MERGE: 'true', DISCORD_WEBHOOK_URL: webhook });
 
     const { exitCode, text } = await target.run(['shift', '--dry-run']);
 
@@ -99,6 +104,7 @@ describe('the shift command', { timeout: 420_000 }, () => {
       true,
     );
     expect(fileExists(join(target.stateDir, `${CLI_NIGHT}-dry-run`, 'ledger.json'))).toBe(true);
+    expect(target.sender.posts).toEqual([]);
   });
 
   it('says what it does before it starts, with the warning about the missing sandbox', async () => {

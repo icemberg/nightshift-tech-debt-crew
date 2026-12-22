@@ -222,7 +222,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
 | `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash or a failed stop leaves running | `FileShiftLock` |
-| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`, `HtmlReportPublisher`, `DiscordReportPublisher` |
+| `ReportPublisher` | deliver the morning report | `CompositeReportPublisher` over `MarkdownReportPublisher`, `HtmlReportPublisher` and, with a webhook, `DiscordReportPublisher` |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
 Ports are small and role-specific (Interface Segregation). A use case depends only on the ports it
@@ -553,6 +553,7 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   - **A failure never ends the night.** A rate limit is waited out as asked, for ten minutes at most, and logs
     `report.discord_waiting`, which is no part of the night.
   - The webhook URL is a secret: it stands in no log, error or output.
+  - A dry run writes its files and sends nothing.
 - `report.published` holds the Reporter's words and the crew, which nothing else records, so `BuildReport.rebuild` can
   build the report of an earlier night again.
 
@@ -618,6 +619,7 @@ Only where they remove a real problem:
 | Specification | `IssueSpecification` | readable, testable, configurable safety rules |
 | State machine (transition table) | `TaskStateMachine` | no illegal status jumps, clear lifecycle |
 | Decorator | `RateLimitedHttpClient` | rate limits waited out without touching every adapter |
+| Composite | `CompositeReportPublisher` | several places for one report; one that fails does not stop the others |
 | Adapter | each CLI wrapper | uniform interface over Tirion, git, gh, mvn |
 | Command (use case objects) | `application/use-cases` | one job per class, easy to wrap as an agent tool |
 | Composition Root / Dependency Injection | `bootstrap/container.ts` | the only place that knows concrete adapters |

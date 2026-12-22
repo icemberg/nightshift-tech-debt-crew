@@ -40,6 +40,7 @@ import { FileTestBaselines } from '../infrastructure/persistence/file-test-basel
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
+import { CompositeReportPublisher } from '../infrastructure/report/composite-report-publisher.ts';
 import { DiscordReportPublisher } from '../infrastructure/report/discord-report-publisher.ts';
 import { HtmlReportPublisher } from '../infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
@@ -123,7 +124,7 @@ export function createPorts(
     testRunner: createTestRunner(config, runner),
     handedOver: new FileHandedOverIssues(handedOverOptions(config, night, dryRun), clock),
     testBaselines: new FileTestBaselines(join(config.STATE_DIR, 'test-baselines'), clock),
-    publisher: createPublisher(config, clock, night),
+    publisher: createPublisher(config, platform, { night, runLog, dryRun }),
   };
 }
 
@@ -202,11 +203,21 @@ function sandboxRepository({ MAVEN_REPO_LOCAL }: Config): string {
   return MAVEN_REPO_LOCAL;
 }
 
-function createPublisher(config: Config, clock: Clock, night: string): ReportPublisher {
-  return new MarkdownReportPublisher(clock, {
-    folder: join(config.RUNS_DIR, night),
-    redactor: createRedactor(config),
-  });
+/** The files first: they are there whatever becomes of the message. A dry run sends none. */
+function createPublisher(
+  config: Config,
+  platform: Platform,
+  { night, runLog, dryRun }: { night: string; runLog: RunLog; dryRun: boolean },
+): ReportPublisher {
+  const discord = dryRun ? undefined : createDiscordPublisher(config, platform, runLog);
+  return new CompositeReportPublisher([
+    new MarkdownReportPublisher(platform.clock, {
+      folder: join(config.RUNS_DIR, night),
+      redactor: createRedactor(config),
+    }),
+    createHtmlPublisher(config, platform, night),
+    ...(discord === undefined ? [] : [discord]),
+  ]);
 }
 
 /** The page for a person, in the time zone of this machine. */

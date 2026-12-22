@@ -9,6 +9,7 @@ import { installFakeBinaries, type FakeBinaries } from './bin/fake-binaries.ts';
 import { readGitHub, writeGitHub } from './bin/fake-github.ts';
 import { validConfigEnv, type Env } from './config-env.ts';
 import { NOW } from './domain.ts';
+import { FakeHttpSender } from './fakes/fake-http-sender.ts';
 import { readText } from './harness-fs.ts';
 import { ScriptedModelServer, type ModelScript } from './scripted-model-server.ts';
 import { startStubSonar } from './sonar.ts';
@@ -30,6 +31,8 @@ export class CliWorld {
   public readonly fakes: FakeBinaries;
   public readonly sonar: StubSonarServer;
   public readonly model: ScriptedModelServer;
+  /** What went to Discord. */
+  public readonly sender = new FakeHttpSender();
   public readonly runsDir: string;
   public readonly stateDir: string;
   public readonly mavenDir: string;
@@ -56,6 +59,7 @@ export class CliWorld {
       extraEnv: this.fakes.extraEnv,
       sonarUrl: this.sonar.url,
       modelUrl: this.model.url,
+      sender: this.sender,
     });
   }
 

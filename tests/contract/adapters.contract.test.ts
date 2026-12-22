@@ -25,6 +25,7 @@ import type { CommandRunner } from '../../src/infrastructure/process/process-run
 import { FileHandedOverIssues } from '../../src/infrastructure/persistence/file-handed-over-issues.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
+import { CompositeReportPublisher } from '../../src/infrastructure/report/composite-report-publisher.ts';
 import { DiscordReportPublisher } from '../../src/infrastructure/report/discord-report-publisher.ts';
 import { HtmlReportPublisher } from '../../src/infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
@@ -141,6 +142,9 @@ function registerReportPublisher(): void {
     return new HtmlReportPublisher(clock, options);
   });
   registerDiscordPublisher();
+  registerFilePublisher('CompositeReportPublisher', 'morning-report.md', (folder) => {
+    return new CompositeReportPublisher([new MarkdownReportPublisher(clock, { folder, redactor })]);
+  });
 }
 
 /** Each night has a log of its own, which says whether its message was sent. */

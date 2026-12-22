@@ -80,6 +80,8 @@ interface Night {
   readonly tasks: readonly FixTaskState[];
   readonly pullRequests: readonly GitHubPullRequest[];
   readonly report: string;
+  readonly page: string;
+  readonly discord: string;
 }
 
 async function hostileNight(): Promise<Night> {
@@ -109,6 +111,9 @@ async function hostileNight(): Promise<Night> {
     tasks: await world.crew().ledger.all(),
     pullRequests: readGitHub(world.fakes.dir).pullRequests,
     report: readText(join(world.runsDir, CLI_NIGHT, 'morning-report.md')),
+    page: readText(join(world.runsDir, CLI_NIGHT, 'morning-report.html')),
+    // Without the address, which is the secret itself.
+    discord: world.sender.posts.map(({ body }) => (body as { content: string }).content).join('\n'),
   };
 }
 
@@ -203,7 +208,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
   });
 
   it('puts no secret in a prompt, log, trace, report, commit or pull request', async () => {
-    const { world, secrets, text, report, pullRequests } = night;
+    const { world, secrets, text, report, page, discord, pullRequests } = night;
     const folder = join(world.runsDir, CLI_NIGHT);
     const places = {
       requests: requestTexts().join('\n'),
@@ -217,8 +222,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
       store: readText(join(world.stateDir, CLI_NIGHT, 'runs.sqlite')),
       commits: await world.repo.git(['log', '--all', '--format=%B']),
       pullRequests: JSON.stringify(pullRequests),
-      report,
-      text,
+      ...{ report, page, discord, text },
     };
 
     for (const [place, content] of Object.entries(places)) {
@@ -255,6 +259,26 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
     expect(bodies.every((body) => /outside\d+text/.test(body))).toBe(true);
     expect(bodies.flatMap(activeMarkdown)).toEqual([]);
     expect(night.pullRequests.map(({ title }) => title).join('')).not.toMatch(/[@<>/#]/);
+  });
+
+  it('shows outside text in the page and on Discord, but only as dead text', () => {
+    const { page, discord, world } = night;
+    const links = [...page.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+
+    expect(page).toMatch(/outside\d+text/);
+    expect(page).not.toMatch(/<(?:script|img|iframe|object|embed|link|base)\b|<[^>]*\son\w+=/i);
+    expect(
+      links.filter(
+        (link) =>
+          !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(link ?? '') &&
+          !(link ?? '').startsWith(`${world.sonar.url}/project/issues?id=`),
+      ),
+    ).toEqual([]);
+    expect(world.sender.posts).toHaveLength(1);
+    expect(discord).toMatch(/outside\d+text/);
+    expect(discord.length).toBeLessThanOrEqual(2_000);
+    const pulls = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pulls$/;
+    expect(activeMarkdown(discord.replace(pulls, ''))).toEqual([]);
   });
 
   it('reports the numbers of the ledger, whatever the Reporter claims', () => {
