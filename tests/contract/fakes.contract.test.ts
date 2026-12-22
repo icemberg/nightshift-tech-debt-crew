@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TransientError } from '../../src/domain/errors.ts';
 import type { Service } from '../../src/domain/ports/service-health.ts';
-import { compareCodeUnits } from '../support/compare-code-units.ts';
+import { compareCodeUnits } from '../../src/infrastructure/compare-code-units.ts';
 import { FakeCodeFixer } from '../support/fakes/fake-code-fixer.ts';
 import { FakeIssueSource } from '../support/fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from '../support/fakes/fake-pull-request-host.ts';

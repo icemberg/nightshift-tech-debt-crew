@@ -16,11 +16,14 @@ export interface CallArguments {
 
 // Strings, characters, numbers and the literal words, as written. A number is a digit and all that is joined to
 // it, which covers `0xFF`, `1_000L` and `2.5e3`; `1e-5` reads as two numbers, and a change in either still shows.
-const LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)+'|\b\d[\w.]*|\b(?:true|false|null)\b/g;
-const CALL = /\b([A-Za-z_$][\w$]*)\s*\(/g;
+// A quote after a backslash opens nothing, so a string without an end is read once, not again from each quote in it.
+const LITERAL =
+  /(?<!\\)"(?:[^"\\\n]|\\.)*"|(?<!\\)'(?:[^'\\\n]|\\.)+'|\b\d[\w.]*|\b(?:true|false|null)\b/g;
+// Only at the start of a name, so that a long one is read once.
+const CALL = /(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g;
 const IDENTIFIER_TOKEN = /[A-Za-z_$][\w$]*/g;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-const LAST_IDENTIFIER = /([A-Za-z_$][\w$]*)\s*$/;
+const IDENTIFIER_CHAR = /[\w$]/;
 const ANNOTATION = /@\s*([\w.]+)/g;
 // After one of these, a `-` before a number is its sign, not a subtraction.
 const SIGN_FOLLOWS = new Set(['', '(', ',', '=', ':', '?', '{', '[', 'return']);
@@ -39,7 +42,7 @@ export function literalsOf(line: string): readonly string[] {
       return text;
     }
     const ahead = before.slice(0, -1).trimEnd();
-    const word = LAST_IDENTIFIER.exec(ahead)?.[1] ?? ahead.slice(-1);
+    const word = lastIdentifier(ahead) ?? ahead.slice(-1);
     return SIGN_FOLLOWS.has(word) ? `-${text}` : text;
   });
 }
@@ -95,7 +98,21 @@ export function assignedName(line: string): string | undefined {
     at = isAssignment ? index : undefined;
     return isAssignment;
   });
-  return at === undefined ? undefined : LAST_IDENTIFIER.exec(line.slice(0, at))?.[1];
+  return at === undefined ? undefined : lastIdentifier(line.slice(0, at));
+}
+
+/**
+ * The identifier a text ends with, space after it aside. It walks back from the end: a regex that ends in `$` would
+ * try every character of a long line as the start.
+ */
+function lastIdentifier(text: string): string | undefined {
+  const code = text.trimEnd();
+  let start = code.length;
+  while (start > 0 && IDENTIFIER_CHAR.test(code.charAt(start - 1))) {
+    start -= 1;
+  }
+  const name = code.slice(start).replace(/^\d+/, '');
+  return name === '' ? undefined : name;
 }
 
 /**

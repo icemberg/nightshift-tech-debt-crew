@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { HandedOverIssues } from '../../../src/domain/ports/handed-over-issues.ts';
+import { compareCodeUnits } from '../../../src/infrastructure/compare-code-units.ts';
 import { subjectPerTest, type ContractSubject } from './contract.ts';
 
 const FIRST = '2026-01-01T22:00:00.000Z';
@@ -37,7 +38,7 @@ export function handedOverIssuesContract(
 
       await Promise.all(keys.map((key) => port.add(key, FIRST)));
 
-      expect([...(await port.all()).keys()].sort()).toEqual(keys);
+      expect([...(await port.all()).keys()].sort(compareCodeUnits)).toEqual(keys);
     });
   });
 }

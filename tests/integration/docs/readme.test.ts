@@ -14,6 +14,7 @@ import { NEEDS_HUMAN_LABEL } from '../../../src/domain/policies/handover-note.ts
 import { NoGamingPolicy } from '../../../src/domain/policies/no-gaming-policy.ts';
 import { MAX_NIGHT_RESUMES } from '../../../src/domain/policies/shift-history.ts';
 import { TRANSITION_TABLE } from '../../../src/domain/policies/task-state-machine.ts';
+import { compareCodeUnits } from '../../../src/infrastructure/compare-code-units.ts';
 import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
 import { timeRows } from '../../../src/infrastructure/report/night-rows.ts';
 import { validConfigEnv } from '../../support/config-env.ts';
@@ -36,10 +37,10 @@ const THUMBNAIL = 'https://img.youtube.com/vi/qJxP3sBOjnk/maxresdefault.jpg';
 /** The text from a heading, or from the summary of a folded part, to the next one. */
 function sectionOf(title: string): string {
   const lines = README.split('\n');
-  const start = lines.findIndex((line) => /^#+ |^<summary>/.test(line) && line.includes(title));
+  const start = lines.findIndex((line) => /^(?:#+ |<summary>)/.test(line) && line.includes(title));
   expect(start, title).toBeGreaterThan(-1);
   const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^#+ |^<summary>/.test(line));
+  const end = rest.findIndex((line) => /^(?:#+ |<summary>)/.test(line));
   return rest.slice(0, end === -1 ? undefined : end).join('\n');
 }
 
@@ -180,8 +181,10 @@ describe('README.md', () => {
       ([, from = '', to = '', event = '']) => `${from} ${event} ${to}`,
     );
 
-    expect(drawn.toSorted()).toEqual(
-      TRANSITION_TABLE.map(({ from, event, to }) => `${from} ${event} ${to}`).toSorted(),
+    expect(drawn.toSorted(compareCodeUnits)).toEqual(
+      TRANSITION_TABLE.map(({ from, event, to }) => `${from} ${event} ${to}`).toSorted(
+        compareCodeUnits,
+      ),
     );
   });
 

@@ -33,6 +33,6 @@ function waitIn(value: string | undefined, now: Date): number | undefined {
     return seconds < FIRST_MOMENT ? seconds * 1_000 : seconds * 1_000 - now.getTime();
   }
   // An HTTP date names its month, so a bare or a negative number is none.
-  const moment = /[a-z]{3}/i.test(text) ? Date.parse(text) : NaN;
+  const moment = /[a-z]{3}/i.test(text) ? Date.parse(text) : Number.NaN;
   return Number.isNaN(moment) ? undefined : moment - now.getTime();
 }

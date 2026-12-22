@@ -15,7 +15,7 @@ export type TaskStatus = 'HEADLESS' | 'SHOWS_A_WINDOW' | 'NOT_INSTALLED';
 const TIMEOUT_MS = 60_000;
 
 // A quote or a last backslash would end an argument in another place; Windows replaces %NAME% and $(Arg0).
-const UNSAFE = /["%\p{Cc}]|\$\(|\\$/u;
+const UNSAFE = /["%\p{Cc}]|\$\(|(?:\\$)/u;
 
 /**
  * A task of the Windows Task Scheduler that runs `resume` every 5 minutes, for the signed-in user: no stored

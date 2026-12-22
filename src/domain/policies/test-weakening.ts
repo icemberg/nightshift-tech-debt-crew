@@ -21,7 +21,7 @@ import { selfComparisons } from './self-comparison.ts';
 
 const ASSERTION_NAME = /^(?:assert\w*|fail|verify)$/;
 const EARLY_RETURN = /\breturn\s*;/g;
-const ASSUMPTION = /^assume[A-Z]\w*$|^assumingThat$/;
+const ASSUMPTION = /^(?:assume[A-Z]\w*|assumingThat)$/;
 const REPORTS = 'target/surefire-reports';
 
 /** One hunk's lines, or the whole file's when the hunks do not account for them. */

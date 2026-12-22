@@ -17,7 +17,7 @@ import type {
   RecordedFix,
   Workspace,
 } from '../../../src/domain/ports/workspace.ts';
-import { compareCodeUnits } from '../compare-code-units.ts';
+import { compareCodeUnits } from '../../../src/infrastructure/compare-code-units.ts';
 import { settle } from './settle.ts';
 
 export interface FakeFile {

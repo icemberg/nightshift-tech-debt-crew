@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { FixTask } from '../../../src/domain/model/fix-task.ts';
 import type { HandOverCause } from '../../../src/domain/model/hand-over-cause.ts';
+import { compareCodeUnits } from '../../../src/infrastructure/compare-code-units.ts';
 import { FileHandedOverIssues } from '../../../src/infrastructure/persistence/file-handed-over-issues.ts';
 import { formatLedger } from '../../../src/infrastructure/persistence/ledger-format.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
@@ -72,7 +73,7 @@ describe('FileHandedOverIssues', () => {
 
     await issues().add('AX-2', LATER.toISOString());
 
-    expect([...(await issues().all()).keys()].sort()).toEqual(['AX-1', 'AX-2']);
+    expect([...(await issues().all()).keys()].sort(compareCodeUnits)).toEqual(['AX-1', 'AX-2']);
   });
 
   it('finds the five issues of the first night', async () => {

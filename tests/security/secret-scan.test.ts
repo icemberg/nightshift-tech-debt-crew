@@ -15,7 +15,7 @@ const ISSUE_KEY = 'AaKPS-mogDY9Fuzk4zB5';
 /** The settings without their comments. */
 function config(): string {
   const text = fileExists(CONFIG_PATH) ? readText(CONFIG_PATH) : '';
-  return text.replaceAll(/^\s*#.*$/gm, '');
+  return text.replaceAll(/^[ \t]*#.*$/gm, '');
 }
 
 /** The one shape that may pass. Gitleaks tries it on the secret it found, not on the whole line. */

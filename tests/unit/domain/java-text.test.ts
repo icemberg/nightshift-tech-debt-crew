@@ -24,6 +24,33 @@ describe('literalsOf', () => {
   });
 });
 
+describe('callsIn', () => {
+  it.each([
+    ['a.check(b(1))', ['check', 'b']],
+    ['$check (a$b(1))', ['$check', 'a$b']],
+    ['1 + (2)', []],
+  ])('names the calls of %j', (line, names) => {
+    expect(callsIn(line).map(({ name }) => name)).toEqual(names);
+  });
+});
+
+describe('a long hostile line', () => {
+  const CHARS = 60_000;
+
+  it.each<[string, (line: string) => unknown, string, unknown]>([
+    ['one long name before a sign', literalsOf, `${'a'.repeat(CHARS)}- -1`, ['1']],
+    ['one long name that gets no value', assignedName, `${'a'.repeat(CHARS)}. = 1`, undefined],
+    ['a string of escaped quotes without an end', literalsOf, `"${'\\"'.repeat(CHARS / 2)}`, []],
+    ['a character of them without an end', literalsOf, `'${"\\'".repeat(CHARS / 2)}`, []],
+    ['one long name with dollar signs', callsIn, 'a$'.repeat(CHARS / 2), []],
+  ])('is read quickly: %s', (_what, read, line, expected) => {
+    const started = performance.now();
+
+    expect(read(line)).toEqual(expected);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+});
+
 describe('callArguments', () => {
   const argumentsOf = (line: string) => callArguments(line, callsIn(line)[0]!.open)?.args;
 
@@ -48,6 +75,8 @@ describe('assignedName', () => {
     ['if (a == b || a != c || a <= d || a >= e) {', undefined],
     ['f("x = 1"); // y = 2', undefined],
     ['values[0] = 1;', undefined],
+    ['int max_1$ \t= 2;', 'max_1$'],
+    ['= 1', undefined],
   ])('reads %j', (line, name) => {
     expect(assignedName(line)).toBe(name);
   });

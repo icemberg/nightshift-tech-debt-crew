@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { compareCodeUnits } from './compare-code-units.ts';
+import { compareCodeUnits } from '../../src/infrastructure/compare-code-units.ts';
 
 // File access for the test harness. It touches only temp folders it creates and the fixtures
 // folder, so its paths are variables by design; that is why the fs lint rule is relaxed per call.

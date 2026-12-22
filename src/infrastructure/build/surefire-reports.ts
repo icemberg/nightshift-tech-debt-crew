@@ -5,7 +5,8 @@ import type { TestCounts } from '../../domain/ports/test-runner.ts';
 import { systemErrorCode } from '../system-error.ts';
 
 const REPORT_FILE = /^TEST-.+\.xml$/;
-const SUITE = /<testsuite\b[^>]*>/;
+// XML allows no `<` in a tag. Without it here, a report full of unfinished tags would take very long to read.
+const SUITE = /<testsuite\b[^<>]*>/;
 const TESTS = /\stests="(\d+)"/;
 const SKIPPED = /\sskipped="(\d+)"/;
 // The suite's own tag comes first; what the tests printed comes after it and is never read.

@@ -34,7 +34,7 @@ import {
   type GitHubPullRequest,
   type GitHubState,
 } from '../support/bin/fake-github.ts';
-import { compareCodeUnits } from '../support/compare-code-units.ts';
+import { compareCodeUnits } from '../../src/infrastructure/compare-code-units.ts';
 import { runnerWith } from '../support/fake-tools.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';

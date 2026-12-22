@@ -1,6 +1,8 @@
 import { lstat, mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
+import { compareCodeUnits } from '../compare-code-units.ts';
+
 /**
  * The files that tell git what to run and what to see, by their path in the repository with `/`: its
  * config, `.git/info` (excludes, attributes) and every `.gitattributes`. A filter named in them runs on
@@ -44,7 +46,7 @@ export async function restoreGitSettings(
   const now = await readGitSettings(repoPath);
   const changed = [...new Set([...before.keys(), ...now.keys()])]
     .filter((path) => !isSame(before.get(path), now.get(path)))
-    .sort();
+    .sort(compareCodeUnits);
   for (const path of changed) {
     await restore(repoPath, path, before.get(path));
   }

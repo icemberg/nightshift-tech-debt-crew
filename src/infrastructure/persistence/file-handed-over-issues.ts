@@ -7,6 +7,7 @@ import { PermanentError } from '../../domain/errors.ts';
 import type { FixTaskState } from '../../domain/model/fix-task.ts';
 import type { Clock } from '../../domain/ports/clock.ts';
 import type { HandedOverIssues } from '../../domain/ports/handed-over-issues.ts';
+import { compareCodeUnits } from '../compare-code-units.ts';
 import { parseJson } from '../json/parse-json.ts';
 import { systemErrorCode } from '../system-error.ts';
 import { writeFileAtomically } from './atomic-file.ts';
@@ -100,7 +101,7 @@ function isHandedOver({ status, handOverCause = 'fix' }: FixTaskState): boolean 
 async function nightsIn(folder: string): Promise<readonly string[]> {
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
-    return (await readdir(folder)).filter((name) => NIGHT.test(name)).sort();
+    return (await readdir(folder)).filter((name) => NIGHT.test(name)).sort(compareCodeUnits);
   } catch (error) {
     if (systemErrorCode(error) === 'ENOENT') {
       return [];

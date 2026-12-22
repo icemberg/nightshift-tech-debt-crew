@@ -19,6 +19,9 @@ const noteSchema = z.strictObject({
   ),
 });
 
+/** Linux says ENOTDIR when a part of the path is a file, where Windows says ENOENT. */
+const NO_FILE_CODES: ReadonlySet<string | undefined> = new Set(['ENOENT', 'ENOTDIR']);
+
 /**
  * What git's settings were before the fixer ran, outside the repository it works in. A crash while it works
  * would else leave settings of the fixer's behind, and the next git command would run what they name.
@@ -78,7 +81,7 @@ export class GitSettingsNote {
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- the path comes from our own config
       return await readFile(this.#path, 'utf8');
     } catch (error) {
-      if (systemErrorCode(error) === 'ENOENT') {
+      if (NO_FILE_CODES.has(systemErrorCode(error))) {
         return undefined;
       }
       throw this.#invalid('it cannot be read', error);

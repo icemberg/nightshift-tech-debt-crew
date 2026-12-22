@@ -16,7 +16,7 @@ export interface FakeLockState {
 export class FakeShiftLock implements ShiftLock {
   private readonly state: FakeLockState;
 
-  public constructor(state: FakeLockState = { fixerRuns: [], containers: [] }) {
+  public constructor(state: FakeLockState) {
     this.state = state;
   }
 
