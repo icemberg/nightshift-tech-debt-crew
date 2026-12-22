@@ -9,8 +9,10 @@ import type { RunLog } from '../domain/ports/run-log.ts';
 export interface RateLimitWaiterOptions {
   readonly clock: Clock;
   readonly runLog: RunLog;
-  /** SHIFT_END_TIME: no long wait goes past it. */
+  /** SHIFT_END_TIME, or another end of the caller's: no long wait goes past it. */
   readonly endsAt: Date;
+  /** The event for each wait, when it is no wait of the shift. */
+  readonly event?: string | undefined;
   /** The task the calls are for, when that is known. */
   readonly taskKey?: (() => string | undefined) | undefined;
 }
@@ -51,7 +53,8 @@ async function waitFor(limit: RateLimitedError, options: RateLimitWaiterOptions)
   const { service, waitMs, context } = limit;
   const data = { ...context, service, waitMs };
   const taskKey = options.taskKey?.();
-  await options.runLog.append({ level: 'warn', event: RATE_LIMIT_WAITING_EVENT, taskKey, data });
+  const { event = RATE_LIMIT_WAITING_EVENT, runLog } = options;
+  await runLog.append({ level: 'warn', event, taskKey, data });
   await options.clock.wait(waitMs);
 }
 

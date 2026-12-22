@@ -19,13 +19,13 @@ export interface Report {
   readonly isBuiltAfterwards: boolean;
 }
 
-export type PublishOutcome = 'SENT' | 'ALREADY_SENT';
+/** NOT_SENT: a place the night does not depend on failed. The publisher has logged why. */
+export type PublishOutcome = 'SENT' | 'ALREADY_SENT' | 'NOT_SENT';
 
 /**
- * Delivers the morning report (adapters: MarkdownReportPublisher, HtmlReportPublisher).
+ * Delivers the morning report (adapters: MarkdownReportPublisher, HtmlReportPublisher, DiscordReportPublisher).
  *
- * - Errors: TransientError on a timeout, HTTP 429 or 5xx; PermanentError when the target rejects
- *   the report (bad webhook, unwritable folder).
+ * - Errors: PermanentError when a file cannot be written. A failure of Discord is an outcome, NOT_SENT.
  * - Idempotent per `id`: a report already sent is not sent again (ALREADY_SENT).
  * - Timeout: every delivery has the adapter's timeout.
  */

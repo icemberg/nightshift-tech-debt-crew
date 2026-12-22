@@ -6,7 +6,7 @@ import {
 } from '../../domain/errors.ts';
 import { askedWaitMs, DEFAULT_WAIT_MS } from '../../domain/policies/rate-limit.ts';
 import { systemErrorCode } from '../system-error.ts';
-import type { HttpClient, HttpRequest } from './http-client.ts';
+import type { HttpClient, HttpPost, HttpRequest, HttpSender } from './http-client.ts';
 
 export interface FetchHttpClientOptions {
   readonly timeoutMs?: number | undefined;
@@ -18,8 +18,8 @@ export interface FetchHttpClientOptions {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-/** HttpClient over Node's fetch. One try per call. */
-export class FetchHttpClient implements HttpClient {
+/** HttpClient and HttpSender over Node's fetch. One try per call. */
+export class FetchHttpClient implements HttpClient, HttpSender {
   readonly #timeoutMs: number;
   readonly #maxBodyBytes: number;
   readonly #now: () => Date;
@@ -30,8 +30,17 @@ export class FetchHttpClient implements HttpClient {
     this.#now = options.now ?? (() => new Date());
   }
 
-  public async get(request: HttpRequest): Promise<string> {
-    const outgoing = buildRequest(request, AbortSignal.timeout(this.#timeoutMs));
+  public get(request: HttpRequest): Promise<string> {
+    return this.#send(request, {});
+  }
+
+  public async post({ body, ...request }: HttpPost): Promise<void> {
+    const headers = { ...request.headers, 'content-type': 'application/json' };
+    await this.#send({ ...request, headers }, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  async #send(request: HttpRequest, init: RequestInit): Promise<string> {
+    const outgoing = buildRequest(request, init, AbortSignal.timeout(this.#timeoutMs));
     try {
       const response = await fetch(outgoing);
       if (!response.ok) {
@@ -65,10 +74,11 @@ export class FetchHttpClient implements HttpClient {
   }
 }
 
-function buildRequest(request: HttpRequest, signal: AbortSignal): Request {
+function buildRequest(request: HttpRequest, init: RequestInit, signal: AbortSignal): Request {
   try {
     // Redirects are refused: following one could send the token or the data somewhere else.
     return new Request(request.url, {
+      ...init,
       headers: { ...request.headers },
       redirect: 'manual',
       signal,

@@ -13,7 +13,12 @@ import { getJson } from '../../../src/infrastructure/http/http-client.ts';
 import { RateLimitedHttpClient } from '../../../src/infrastructure/http/rate-limited-http-client.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW } from '../../support/domain.ts';
-import { closeServer, listenOnLoopback, type ListeningServer } from '../../support/http-stub.ts';
+import {
+  closeServer,
+  listenOnLoopback,
+  readBody,
+  type ListeningServer,
+} from '../../support/http-stub.ts';
 import { aWorld } from '../../support/use-case-world.ts';
 
 type Answer = (response: ServerResponse, request: IncomingMessage) => void;
@@ -173,6 +178,54 @@ describe('HTTP clients', { timeout: 20_000 }, () => {
 
       expect(error).toBeInstanceOf(PermanentError);
       expect(error).toMatchObject({ code: 'HTTP_INVALID_REQUEST' });
+    });
+  });
+
+  describe('FetchHttpClient.post', () => {
+    const post = (options: FetchHttpClientOptions = {}, url = listening.origin): Promise<void> =>
+      new FetchHttpClient(options).post({ name: 'test.post', url, body: { text: 'caf\u00E9' } });
+
+    it('sends the body as JSON', async () => {
+      const bodies: string[] = [];
+      answers = [
+        (response, request) => {
+          void readBody(request).then((body) => {
+            bodies.push(`${request.method ?? ''} ${body}`);
+            response.writeHead(200).end('{"id":"1"}');
+          });
+        },
+      ];
+
+      await post();
+
+      expect(bodies).toEqual(['POST {"text":"caf\u00E9"}']);
+      expect(received.at(0)?.['content-type']).toBe('application/json');
+    });
+
+    it.each<[number, Record<string, string>, string]>([
+      [401, {}, 'HTTP_AUTH'],
+      [404, {}, 'HTTP_404'],
+      [307, { location: '/elsewhere' }, 'HTTP_REDIRECT'],
+      [500, {}, 'HTTP_500'],
+      [429, { 'retry-after': '7' }, 'RATE_LIMITED'],
+    ])('reads HTTP %i as `get` does, and sends nothing again', async (code, headers, expected) => {
+      answers = [(response) => response.writeHead(code, headers).end(), status(200)];
+
+      expect(await rejectionOf(post())).toMatchObject({ code: expected });
+      expect(received).toHaveLength(1);
+    });
+
+    it('times out when the server never answers', async () => {
+      answers = [() => undefined];
+
+      expect(await rejectionOf(post({ timeoutMs: 200 }))).toMatchObject({ code: 'HTTP_TIMEOUT' });
+    });
+
+    it('never names the address in an error', async () => {
+      for (const url of ['nope the-token', 'http://the-token.invalid/hook']) {
+        const error = (await rejectionOf(post({}, url))) as Error;
+        expect(JSON.stringify([error.message, error, error.cause])).not.toContain('the-token');
+      }
     });
   });
 

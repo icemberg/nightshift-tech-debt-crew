@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { ModelFactory } from '../agents/vendor-model.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { Program } from '../infrastructure/autostart/program.ts';
+import type { HttpSender } from '../infrastructure/http/http-client.ts';
 import type { CommandRunner } from '../infrastructure/process/process-runner.ts';
 import type { ShutDown } from './shut-down.ts';
 
@@ -12,6 +13,8 @@ export interface Platform {
   readonly clock: Clock;
   /** The time zone of the machine, such as `Asia/Kolkata`: what a person reads is in local time. */
   readonly timeZone: string;
+  /** Posts to the Discord webhook. In tests it only records what it would post. */
+  readonly sender: HttpSender;
   /** SonarQube Cloud, or a stub server in tests. */
   readonly sonarUrl: string;
   /** The API of aicredits, or a stub server in tests. */

@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { TransientError } from '../../src/domain/errors.ts';
-import type { ReportPublisher } from '../../src/domain/ports/report-publisher.ts';
+import type {
+  PublishOutcome,
+  Report,
+  ReportPublisher,
+} from '../../src/domain/ports/report-publisher.ts';
 import type { Service } from '../../src/domain/ports/service-health.ts';
 import {
   CheckoutTestRunner,
@@ -21,6 +25,7 @@ import type { CommandRunner } from '../../src/infrastructure/process/process-run
 import { FileHandedOverIssues } from '../../src/infrastructure/persistence/file-handed-over-issues.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
+import { DiscordReportPublisher } from '../../src/infrastructure/report/discord-report-publisher.ts';
 import { HtmlReportPublisher } from '../../src/infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
 import {
@@ -38,6 +43,7 @@ import {
 } from '../support/bin/fake-github.ts';
 import { compareCodeUnits } from '../../src/infrastructure/compare-code-units.ts';
 import { runnerWith } from '../support/fake-tools.ts';
+import { FakeHttpSender } from '../support/fakes/fake-http-sender.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { gitWorkspace } from '../support/git-workspace.ts';
@@ -133,6 +139,33 @@ function registerReportPublisher(): void {
   registerFilePublisher('HtmlReportPublisher', 'morning-report.html', (folder) => {
     const options = { folder, redactor, timeZone: TIME_ZONE, project: PROJECT };
     return new HtmlReportPublisher(clock, options);
+  });
+  registerDiscordPublisher();
+}
+
+/** Each night has a log of its own, which says whether its message was sent. */
+function registerDiscordPublisher(): void {
+  reportPublisherContract('DiscordReportPublisher', () => {
+    const sender = new FakeHttpSender();
+    const logs = new Map<string, InMemoryRunLog>();
+    const logOf = (night: string): InMemoryRunLog => {
+      const log = logs.get(night) ?? new InMemoryRunLog(new FixedClock());
+      logs.set(night, log);
+      return log;
+    };
+    const options = {
+      webhookUrl: 'https://discord.example/hook',
+      pullRequestsUrl: 'https://github.com/example/target/pulls',
+      timeZone: TIME_ZONE,
+      redactor: new SecretRedactor([]),
+    };
+    const publish = (report: Report): Promise<PublishOutcome> =>
+      new DiscordReportPublisher(sender, logOf(report.id), {
+        ...options,
+        createWaiter: () => (call) => call(),
+      }).publish(report);
+    const driver = { deliveries: () => Promise.resolve(sender.posts.length) };
+    return Promise.resolve({ port: { publish }, driver });
   });
 }
 

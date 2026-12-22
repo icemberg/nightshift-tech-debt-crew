@@ -11,6 +11,7 @@ import type { VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
 import { AICREDITS_URL } from '../config/models.ts';
 import type { Config } from '../config/schema.ts';
 import { PermanentError } from '../domain/errors.ts';
+import { DISCORD_WAITING_EVENT } from '../domain/policies/discord-record.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
 import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
@@ -39,6 +40,7 @@ import { FileTestBaselines } from '../infrastructure/persistence/file-test-basel
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
+import { DiscordReportPublisher } from '../infrastructure/report/discord-report-publisher.ts';
 import { HtmlReportPublisher } from '../infrastructure/report/html-report-publisher.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
 import { isOnMainsPower } from '../infrastructure/setup/mains-power.ts';
@@ -67,6 +69,7 @@ const FIX_INSTRUCTIONS = new URL('../agents/prompts/tirion-fix.md', import.meta.
 /** The real machine. */
 export function createPlatform(env: Environment): Platform {
   const runner = new ProcessRunner({ env: withDockerDesktop(env) });
+  const clock = new SystemClock();
   return Object.freeze({
     runner,
     shutDown: new ShutDown(
@@ -77,7 +80,8 @@ export function createPlatform(env: Environment): Platform {
     ),
     isOnMainsPower: () => isOnMainsPower(runner),
     program: thisProgram(),
-    clock: new SystemClock(),
+    clock,
+    sender: new FetchHttpClient({ now: () => clock.now() }),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sonarUrl: SONAR_CLOUD_URL,
     aicreditsUrl: AICREDITS_URL,
@@ -217,6 +221,28 @@ export function createHtmlPublisher(
     timeZone,
     project: { baseUrl: sonarUrl, projectKey: config.SONAR_PROJECT_KEY },
   });
+}
+
+/** The night is over when the message goes out, so its waits have a limit of their own. */
+const DISCORD_WAITS_MS = 10 * 60_000;
+
+/** Undefined when no webhook is set. */
+export function createDiscordPublisher(
+  config: Config,
+  { clock, timeZone, sender }: Platform,
+  runLog: RunLog,
+): ReportPublisher | undefined {
+  const { DISCORD_WEBHOOK_URL: webhookUrl, TARGET_REPO_SLUG: repoSlug } = config;
+  const createWaiter = (): WaitAsAsked => {
+    const endsAt = new Date(clock.now().getTime() + DISCORD_WAITS_MS);
+    return rateLimitWaiter({ clock, runLog, endsAt, event: DISCORD_WAITING_EVENT });
+  };
+  return webhookUrl === undefined
+    ? undefined
+    : new DiscordReportPublisher(sender, runLog, {
+        ...{ webhookUrl, timeZone, createWaiter, redactor: createRedactor(config) },
+        pullRequestsUrl: `https://github.com/${repoSlug}/pulls`,
+      });
 }
 
 function createFixer(

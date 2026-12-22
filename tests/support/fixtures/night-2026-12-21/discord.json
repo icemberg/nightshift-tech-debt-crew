@@ -1,0 +1,5 @@
+{
+  "content": "**Tech Debt Night Crew, night of 2026-12-21**\n22:05 to 06:00 IST, UTC+05:30\n45 issues taken: 40 ready for review, 5 need a human, 0 merged. $0.07 billable, $5.09 covered.\n\n**Needs you: 5 issues to decide, 3 pull requests to review carefully**\n- java:S9363, 5 issues: Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.\n- #8 fix(MinuteTest): change this invalid time zone ID \\[java:S9363\\], changes expected values\n- #10 fix(MonthTest): change this invalid time zone ID \\[java:S9363\\], changes expected values\n- and 1 more\n\n**What went wrong:** 1 of 16 Scout rounds was lost; 5 fix attempts failed.\nhttps://github.com/icemberg/jfreechart/pulls",
+  "allowed_mentions": { "parse": [] },
+  "flags": 4
+}

@@ -4,7 +4,9 @@ import { createAicreditsModel, type ModelFactory } from '../../src/agents/vendor
 import type { Platform } from '../../src/bootstrap/platform.ts';
 import { ShutDown } from '../../src/bootstrap/shut-down.ts';
 import { isAicreditsModel } from '../../src/config/models.ts';
+import type { HttpSender } from '../../src/infrastructure/http/http-client.ts';
 import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
+import { FakeHttpSender } from './fakes/fake-http-sender.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
 
 // Erasable TypeScript only: shift-process.ts runs it with plain node.
@@ -29,6 +31,8 @@ export interface TestPlatformOptions {
   readonly extraEnv: Readonly<Record<string, string>>;
   readonly sonarUrl: string;
   readonly modelUrl: string;
+  /** Takes the messages to Discord. By default they go nowhere. */
+  readonly sender?: HttpSender;
   /** Ends the process after a stop. By default nothing does: the process is the one of the tests. */
   readonly exit?: (code: number) => void;
 }
@@ -52,6 +56,7 @@ export function testPlatform(options: TestPlatformOptions): Platform {
     },
     clock: new FixedClock(),
     timeZone: 'Asia/Kolkata',
+    sender: options.sender ?? new FakeHttpSender(),
     sonarUrl: options.sonarUrl,
     aicreditsUrl: options.modelUrl,
     createModel: scriptedModelAt(options.modelUrl),

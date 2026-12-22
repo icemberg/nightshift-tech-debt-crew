@@ -38,6 +38,30 @@ describe('nightTimes', () => {
     expect(times).toMatchObject({ endedAt: at(30) });
   });
 
+  it('does not go on while the message about it waits for a rate limit', () => {
+    const times = nightTimes([
+      event(0, 'shift.started'),
+      event(30, 'task.left'),
+      event(31, 'report.discord_waiting', { waitMs: 300_000 }),
+      event(36, 'spend.recorded'),
+      event(37, 'shift.ended'),
+    ]);
+
+    expect(times).toMatchObject({ endedAt: at(30), waits: 0 });
+  });
+
+  it('goes on when another shift begins after that', () => {
+    const times = nightTimes([
+      event(0, 'shift.started'),
+      event(31, 'report.discord_waiting', { waitMs: 300_000 }),
+      event(37, 'shift.ended'),
+      event(60, 'shift.started'),
+      event(90, 'task.left'),
+    ]);
+
+    expect(times).toMatchObject({ endedAt: at(90) });
+  });
+
   it('counts the rounds of the Scout, and those that never finished', () => {
     const times = nightTimes([
       event(0, 'shift.started'),

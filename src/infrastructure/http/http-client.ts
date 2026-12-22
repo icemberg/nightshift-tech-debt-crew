@@ -24,6 +24,19 @@ export interface HttpClient {
   get(request: HttpRequest): Promise<string>;
 }
 
+export interface HttpPost extends HttpRequest {
+  /** Sent as JSON. */
+  readonly body: unknown;
+}
+
+/**
+ * Sends something once. Errors and timeout as for HttpClient. Not idempotent: after a TransientError the server may
+ * have it already, so the caller decides whether to send it again.
+ */
+export interface HttpSender {
+  post(request: HttpPost): Promise<void>;
+}
+
 /**
  * Gets and validates a JSON response.
  *

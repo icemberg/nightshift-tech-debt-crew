@@ -95,7 +95,8 @@ src/
     build/          MavenTestRunner
     persistence/    FileTaskLedger (atomic JSON file)
     logging/        JsonlRunLog
-    report/         MarkdownReportPublisher, HtmlReportPublisher, and the words and times they share
+    report/         MarkdownReportPublisher, HtmlReportPublisher, DiscordReportPublisher, and the words and times
+                    they share
     clock/          SystemClock
     setup/          the start-up checks `doctor` runs, one function per check; the cleanup after a crash
     lock/           FileShiftLock: one shift at a time, and how another process asks it to stop
@@ -221,7 +222,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
 | `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash or a failed stop leaves running | `FileShiftLock` |
-| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`, `HtmlReportPublisher` |
+| `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`, `HtmlReportPublisher`, `DiscordReportPublisher` |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
 Ports are small and role-specific (Interface Segregation). A use case depends only on the ports it
@@ -542,6 +543,16 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   - All text becomes HTML through one tag, `markup`, which escapes it. Code builds every link, and only to a pull request
     on GitHub or an issue in SonarQube.
   - Its times are in the time zone of the machine, with name and offset. The log and the Markdown file stay in UTC.
+- **Discord** gets one short message per night when `DISCORD_WEBHOOK_URL` is set: the numbers, at most three things that
+  need a person, what went wrong in one line, and a link to the pull requests.
+  - **It pings nobody:** `allowed_mentions` is empty, and outside text goes through `inertMarkdown`, cut short.
+  - **Once:** the log gets `report.discord_sending` before the call, then `report.discord_sent` or
+    `report.discord_failed`. After a crash or a timeout in between nobody can say whether it arrived, so it is not sent
+    again: no message is better than two. When it surely did not arrive (`mayHaveArrived: false`), the next report of
+    that night tries again.
+  - **A failure never ends the night.** A rate limit is waited out as asked, for ten minutes at most, and logs
+    `report.discord_waiting`, which is no part of the night.
+  - The webhook URL is a secret: it stands in no log, error or output.
 - `report.published` holds the Reporter's words and the crew, which nothing else records, so `BuildReport.rebuild` can
   build the report of an earlier night again.
 

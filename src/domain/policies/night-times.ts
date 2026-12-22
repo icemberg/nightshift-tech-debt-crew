@@ -1,5 +1,6 @@
 import type { RunEvent } from '../ports/run-log.ts';
 import { SHIFT_RESUMED_EVENT } from './budget.ts';
+import { DISCORD_WAITING_EVENT } from './discord-record.ts';
 import { scoutRounds } from './scout-round.ts';
 import { SHIFT_NOT_RESUMED_EVENT, SHIFT_STARTED_EVENT } from './shift-history.ts';
 import { waitedMsSince, waitsIn } from './waiting-time.ts';
@@ -39,10 +40,18 @@ export function nightTimes(events: readonly RunEvent[]): NightTimes | undefined 
 
 /**
  * The last event of the night. The report itself is no part of it: a second look at the same night must say the
- * same. Neither is `resume` giving up, long after the shift broke off.
+ * same. Neither is `resume` giving up, long after the shift broke off, nor what comes after the message about the
+ * night had to wait: then the night was over already.
  */
 export function lastSignOfLife(events: readonly RunEvent[]): RunEvent | undefined {
-  return events.findLast(
-    ({ event }) => !event.startsWith('report.') && event !== SHIFT_NOT_RESUMED_EVENT,
-  );
+  let last: RunEvent | undefined;
+  let isOver = false;
+  for (const entry of events) {
+    const { event } = entry;
+    isOver = event === DISCORD_WAITING_EVENT || (isOver && !BEGINS.has(event));
+    if (!isOver && !event.startsWith('report.') && event !== SHIFT_NOT_RESUMED_EVENT) {
+      last = entry;
+    }
+  }
+  return last;
 }
