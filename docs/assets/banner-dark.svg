@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Night Shift: a crew of AI agents that pays down tech debt while you sleep">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1026"/>
+      <stop offset="1" stop-color="#2b2f63"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" rx="18" fill="url(#sky)"/>
+  <g fill="#ffffff">
+    <circle cx="640" cy="52" r="2" opacity=".7"/>
+    <circle cx="730" cy="96" r="1.6" opacity=".5"/>
+    <circle cx="800" cy="40" r="2.4" opacity=".9"/>
+    <circle cx="880" cy="118" r="1.8" opacity=".6"/>
+    <circle cx="930" cy="58" r="1.6" opacity=".8"/>
+    <circle cx="1150" cy="150" r="2" opacity=".6"/>
+    <circle cx="560" cy="30" r="1.5" opacity=".5"/>
+    <circle cx="1130" cy="36" r="1.8" opacity=".8"/>
+  </g>
+  <path d="M1070 44a50 50 0 1 0 26 92 58 58 0 0 1-26-92z" fill="#ffd76a"/>
+  <path d="M620 300v-62h64v-34h58v52h46v-86h72v70h52v-44h66v60h50v-92h70v72h44v64z" fill="#080b1c"/>
+  <g fill="#ffd76a">
+    <rect x="640" y="256" width="12" height="14"/>
+    <rect x="702" y="222" width="12" height="14"/>
+    <rect x="806" y="188" width="12" height="14"/>
+    <rect x="832" y="216" width="12" height="14"/>
+    <rect x="934" y="216" width="12" height="14"/>
+    <rect x="1048" y="184" width="12" height="14"/>
+    <rect x="1072" y="212" width="12" height="14"/>
+  </g>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="60" y="138" font-size="76" font-weight="700" fill="#ffffff">Night Shift</text>
+    <text x="62" y="190" font-size="27" fill="#c9d0ff">A crew of AI agents that pays down</text>
+    <text x="62" y="226" font-size="27" fill="#c9d0ff">tech debt while you sleep.</text>
+  </g>
+</svg>

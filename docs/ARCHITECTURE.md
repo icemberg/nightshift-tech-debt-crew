@@ -642,8 +642,8 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
   - Before the fixer runs, it notes `.git/config`, `.git/info/*`, every `.gitattributes` and the ignored files.
     After it, and before any other git command, changed settings are put back: a filter in them would run a
     command on the next `git add`. The task goes to a human (`GIT_TAMPERED`). New ignored files, apart from
-    `target/`, are removed and fail the attempt (`IGNORED_FILES_ADDED`). The note is in memory, so a crash while
-    the fixer runs loses it.
+    `target/`, are removed and fail the attempt (`IGNORED_FILES_ADDED`). A copy of the note is in
+    `STATE_DIR`, so a crash while the fixer runs does not lose it (§9.2).
   - Git hooks and replacement objects are off. Only the tree that was checked can be committed
     (`TREE_CHANGED`), and only that exact commit is pushed, with a lease.
   - A remote branch holding a commit the crew did not make is never overwritten

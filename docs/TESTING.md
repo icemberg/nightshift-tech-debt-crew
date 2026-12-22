@@ -153,6 +153,9 @@ For each adapter, with fake executables or the stub server:
 - `RateLimitedHttpClient`: waits out a 429 as long as asked and sends the same request again, nothing else twice;
 - `FileTaskLedger`: a crash mid-write (simulated) leaves the previous valid file.
 
+`tests/integration/docs/readme.test.ts` checks the README against the code: links, settings and defaults, the state
+diagram, the tools and prompt version of each agent, the commands, and the results of the first night.
+
 ### 5.5 Contract
 - **Port contract suites:** one shared suite per port (for example `workspaceContract(factory)`)
   runs against both the fake and the real adapter. If the fake drifts from reality, this fails.
