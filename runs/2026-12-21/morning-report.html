@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-Dk/Dl9wsZokwIcwMdQWeYb1Tp02nvrQ6B4bh/eKEpRs='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tech Debt Night Crew, 2026-12-21</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --card: #f5f5f5; --text: #1c1c1c; --muted: #5f5f5f; --line: #dddddd;
+  --link: #1d4ed8; --ok: #1a7f37; --warn: #8a5a00; --bad: #b91c26; --info: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151515; --card: #1f1f1f; --text: #ededed; --muted: #a8a8a8; --line: #3a3a3a;
+    --link: #8ab0f7; --ok: #3fb950; --warn: #d9a32c; --bad: #ff7b72; --info: #6ea0ff;
+  }
+}
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 1000px; margin: 0 auto; padding: 32px 24px 56px; }
+h1 { margin: 0 0 12px; font-size: clamp(26px, 4.4vw, 40px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { margin: 0 0 14px; font-size: 21px; line-height: 1.25; }
+h3 { margin: 0 0 6px; font-size: 16px; }
+p { margin: 0 0 12px; }
+a { color: var(--link); text-underline-offset: 2px; }
+header { padding-bottom: 20px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+section { margin-bottom: 40px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+li:last-child { border-bottom: 0; }
+details { padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+summary { padding: 10px 0; font-weight: 600; cursor: pointer; }
+.over { margin-bottom: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--info); }
+.small { font-size: 13px; color: var(--muted); }
+.card { padding: 16px 18px; border-radius: 12px; background: var(--card); margin-bottom: 14px; }
+.badge { display: inline-block; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.numbers div { padding: 12px; border-radius: 12px; background: var(--card); }
+.numbers dt { font-size: 13px; color: var(--muted); }
+.numbers dd { margin: 0; font-size: 20px; font-weight: 700; white-space: nowrap; }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.night { padding: 0 6px; }
+svg { display: block; overflow: visible; font: 11px system-ui, sans-serif; }
+text { fill: var(--muted); }
+text.bad { fill: var(--bad); } text.warn { fill: var(--warn); }
+.grid { stroke: var(--line); }
+.mark { stroke: var(--bad); stroke-dasharray: 3 3; }
+.shade { fill: var(--muted); fill-opacity: 0.2; }
+.round { fill: var(--info); } .round.lost { fill: var(--bad); }
+.bar { fill: var(--muted); stroke: var(--muted); stroke-width: 2px; }
+.bar.ready { fill: var(--ok); stroke: var(--ok); }
+.bar.human { fill: var(--bad); stroke: var(--bad); }
+footer { padding-top: 16px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  main { padding: 20px 16px 40px; }
+  .numbers { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="over">Tech Debt Night Crew, night of 2026-12-21</p>
+<h1>5 issues need your decision, 3 pull requests a careful look</h1>
+<p class="small">22:05 to 06:00 IST, UTC+05:30</p>
+<p class="small">Built afterwards from that night&#39;s log and ledger.</p>
+</header>
+<section>
+<h2>Needs you</h2>
+<div class="card">
+<h3><span class="badge bad">Decide</span> java:S9363, 5 issues</h3>
+<p>Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.</p>
+<details>
+<summary>DayTest.java, line 398</summary>
+<p>Rule java:S9363 at DayTest.java line 398: TimeZone.getTimeZone(&quot;Europe/Frankfurt&quot;) is not a recognised zone ID and silently returns GMT. The obvious fix is to change the ID to &quot;Europe/Berlin&quot; (same CET zone), but that also changes the expected value at line 399 from 1007164800000L to 1007161200000L. The fixer reverted its attempt because changing expected values is not allowed without approval. Someone must decide whether that expected-value change is acceptable (or whether the test should be restated differently). The verifier did not run tests beyond verify_fix, which reported RETRYABLE with no file changes.</p>
+<p><a href="https://sonarcloud.io/project/issues?id=icemberg_jfreechart&amp;open=AaKPS-mxgDY9Fuzk4zB-">Open in SonarQube</a></p>
+</details>
+<details>
+<summary>MillisecondTest.java, line 368</summary>
+<p>verify_fix returned RETRYABLE, but the fixer made no change. The file is back to its original content, and line 368 still reads `Europe/Frankfurt`, which is a valid Java time zone ID. The SonarQube rule java:S9363 appears to be a false positive for this line. Changing the ID to `GMT` would alter what the test checks, so the fixer reverted it. A retry would likely repeat the same result. Please decide whether to mark this issue as a false positive or pick a different fix.</p>
+<p><a href="https://sonarcloud.io/project/issues?id=icemberg_jfreechart&amp;open=AaKPS-mtgDY9Fuzk4zB9">Open in SonarQube</a></p>
+</details>
+<details>
+<summary>MinuteTest.java, line 284</summary>
+<p>java:S9363 in src/test/java/org/jfree/data/time/MinuteTest.java line 284 uses TimeZone.getTimeZone(&quot;Europe/Frankfurt&quot;), which is not a recognized Java zone ID, so Java silently falls back to GMT. The test&#39;s expected value (955766400000L, 2000-04-15 02:40 UTC) matches Minute(40, 2, 15, 4, 2000) read as GMT, so the test passes only because of the fallback. Changing the ID to a valid zone such as &quot;Europe/Berlin&quot; would shift the result to 00:40 UTC (955759200000L) and fail the assertion. Fixing it requires a decision: either keep the GMT-based expectation and state that explicitly in the test, or update the expected value to the Berlin result. The fixer made no change and the tests were not run, so this needs a person to choose and verify.</p>
+<p><a href="https://sonarcloud.io/project/issues?id=icemberg_jfreechart&amp;open=AaKPS-mzgDY9Fuzk4zB_">Open in SonarQube</a></p>
+</details>
+<details>
+<summary>WeekTest.java, line 394</summary>
+<p>verify_fix returned RETRYABLE with no file changed. The fixer&#39;s reading is that &quot;Europe/Frankfurt&quot; at WeekTest.java line 394 is a valid IANA zone ID, so the rule&#39;s premise doesn&#39;t hold for that line. The only change it tried, to &quot;Europe/London&quot;, would alter the expected getLastMillisecond value in testGetLastMillisecondWithCalendar, so it was reverted. Someone needs to check whether the SonarQube report is stale or the flagged string is elsewhere, and decide whether any change to the test expectations is acceptable. Retrying without that decision would likely repeat the same no-op.</p>
+<p><a href="https://sonarcloud.io/project/issues?id=icemberg_jfreechart&amp;open=AaKPS-mogDY9Fuzk4zB4">Open in SonarQube</a></p>
+</details>
+<details>
+<summary>YearTest.java, line 414</summary>
+<p>verify_fix returned RETRYABLE, but the fixer made no lasting change. It reverted its edit, so YearTest.java line 414 is back to its original &quot;Europe/Frankfurt&quot;. That ID is a valid Java time zone ID, so the flagged string does not look like the invalid-ID bug the rule describes. The fixer&#39;s first attempt replaced it with &quot;GMT&quot;, which changes the test input rather than fixing an ID. A retry would likely repeat this. Someone needs to decide whether S9363 is a false positive or points at a different line or ID, and whether any change is wanted at all.</p>
+<p><a href="https://sonarcloud.io/project/issues?id=icemberg_jfreechart&amp;open=AaKPS-m7gDY9Fuzk4zCG">Open in SonarQube</a></p>
+</details>
+</div>
+<div class="card">
+<h3><span class="badge warn">Look closely</span> 3 pull requests to review carefully</h3>
+<ul>
+<li><a href="https://github.com/icemberg/jfreechart/pull/8">#8</a> fix(MinuteTest): change this invalid time zone ID [java:S9363] <span class="badge warn">changes expected values</span></li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/10">#10</a> fix(MonthTest): change this invalid time zone ID [java:S9363] <span class="badge warn">changes expected values</span></li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/13">#13</a> fix(SecondTest): change this invalid time zone ID [java:S9363] <span class="badge warn">changes expected values</span></li>
+</ul>
+</div>
+</section>
+<section>
+<h2>The night in numbers</h2>
+<dl class="numbers">
+<div><dt>Unattended</dt> <dd class="">7 h 54 min</dd></div>
+<div><dt>Issues taken</dt> <dd class="">45</dd></div>
+<div><dt>Ready for review</dt> <dd class="ok">40</dd></div>
+<div><dt>Needs a human</dt> <dd class="bad">5</dd></div>
+<div><dt>Merged</dt> <dd class="">0</dd></div>
+<div><dt>Billable cost</dt> <dd class="">$0.07</dd></div>
+<div><dt>Covered cost</dt> <dd class="">$5.09</dd></div>
+</dl>
+</section>
+<section>
+<h2>What went wrong</h2>
+<ul>
+<li><strong>1 of 16 Scout rounds was lost:</strong> 22:35 IST, the network failed (ENOTFOUND).</li>
+<li><strong>5 fix attempts failed:</strong> DayTest, MillisecondTest, MinuteTest, WeekTest, YearTest.</li>
+</ul>
+</section>
+<section>
+<h2>Timeline</h2>
+<p class="small">22:05 to 06:00 IST, UTC+05:30. Each dot is a Scout round, each bar one issue from its first step to its last. An outage is shaded.</p>
+<div class="night">
+<svg width="100%" height="874" role="img" aria-label="Timeline, 22:05 to 06:00 IST, UTC+05:30: 16 Scout rounds, 45 issues, 0 outages">
+<line class="grid" x1="11.46%" x2="11.46%" y1="36" y2="874"/>
+<text class="hour" x="11.46%" y="12" text-anchor="middle">23:00</text>
+<line class="grid" x1="24.10%" x2="24.10%" y1="36" y2="874"/>
+<text class="hour" x="24.10%" y="12" text-anchor="middle">00:00</text>
+<line class="grid" x1="36.75%" x2="36.75%" y1="36" y2="874"/>
+<text class="hour" x="36.75%" y="12" text-anchor="middle">01:00</text>
+<line class="grid" x1="49.39%" x2="49.39%" y1="36" y2="874"/>
+<text class="hour" x="49.39%" y="12" text-anchor="middle">02:00</text>
+<line class="grid" x1="62.04%" x2="62.04%" y1="36" y2="874"/>
+<text class="hour" x="62.04%" y="12" text-anchor="middle">03:00</text>
+<line class="grid" x1="74.69%" x2="74.69%" y1="36" y2="874"/>
+<text class="hour" x="74.69%" y="12" text-anchor="middle">04:00</text>
+<line class="grid" x1="87.33%" x2="87.33%" y1="36" y2="874"/>
+<text class="hour" x="87.33%" y="12" text-anchor="middle">05:00</text>
+<line class="mark" x1="6.32%" x2="6.32%" y1="36" y2="874"/>
+<circle class="round" cx="0.00%" cy="26" r="4"/>
+<circle class="round lost" cx="6.32%" cy="26" r="4"/>
+<circle class="round" cx="12.65%" cy="26" r="4"/>
+<circle class="round" cx="18.97%" cy="26" r="4"/>
+<circle class="round" cx="25.29%" cy="26" r="4"/>
+<circle class="round" cx="31.61%" cy="26" r="4"/>
+<circle class="round" cx="37.94%" cy="26" r="4"/>
+<circle class="round" cx="44.26%" cy="26" r="4"/>
+<circle class="round" cx="50.58%" cy="26" r="4"/>
+<circle class="round" cx="56.90%" cy="26" r="4"/>
+<circle class="round" cx="63.23%" cy="26" r="4"/>
+<circle class="round" cx="69.55%" cy="26" r="4"/>
+<circle class="round" cx="75.87%" cy="26" r="4"/>
+<circle class="round" cx="82.20%" cy="26" r="4"/>
+<circle class="round" cx="88.52%" cy="26" r="4"/>
+<circle class="round" cx="94.84%" cy="26" r="4"/>
+<rect class="bar ready" x="0.04%" y="44" width="0.64%" height="8"/>
+<text class="" x="0.69%" dx="6" y="52" text-anchor="start">WeekTest, ready #2</text>
+<rect class="bar ready" x="0.71%" y="62" width="1.51%" height="8"/>
+<text class="" x="2.21%" dx="6" y="70" text-anchor="start">AbstractCategoryItemLabe…, ready #3</text>
+<rect class="bar ready" x="2.23%" y="80" width="1.95%" height="8"/>
+<text class="" x="4.17%" dx="6" y="88" text-anchor="start">LogAxis, ready #4</text>
+<rect class="bar human" x="12.69%" y="98" width="0.13%" height="8"/>
+<text class="bad" x="12.82%" dx="6" y="106" text-anchor="start">DayTest, needs you</text>
+<rect class="bar ready" x="12.83%" y="116" width="0.57%" height="8"/>
+<text class="" x="13.40%" dx="6" y="124" text-anchor="start">HourTest, ready #5</text>
+<rect class="bar ready" x="13.42%" y="134" width="0.75%" height="8"/>
+<text class="" x="14.17%" dx="6" y="142" text-anchor="start">HourTest, ready #6</text>
+<rect class="bar ready" x="19.01%" y="152" width="0.79%" height="8"/>
+<text class="" x="19.80%" dx="6" y="160" text-anchor="start">MillisecondTest, ready #7</text>
+<rect class="bar human" x="19.81%" y="170" width="0.15%" height="8"/>
+<text class="bad" x="19.96%" dx="6" y="178" text-anchor="start">MillisecondTest, needs you</text>
+<rect class="bar human" x="19.97%" y="188" width="0.12%" height="8"/>
+<text class="bad" x="20.09%" dx="6" y="196" text-anchor="start">MinuteTest, needs you</text>
+<rect class="bar ready" x="25.33%" y="206" width="0.82%" height="8"/>
+<text class="warn" x="26.15%" dx="6" y="214" text-anchor="start">MinuteTest, ready #8, review carefully</text>
+<rect class="bar ready" x="26.17%" y="224" width="0.76%" height="8"/>
+<text class="" x="26.92%" dx="6" y="232" text-anchor="start">MonthTest, ready #9</text>
+<rect class="bar ready" x="26.93%" y="242" width="0.87%" height="8"/>
+<text class="warn" x="27.80%" dx="6" y="250" text-anchor="start">MonthTest, ready #10, review carefully</text>
+<rect class="bar ready" x="31.66%" y="260" width="0.81%" height="8"/>
+<text class="" x="32.47%" dx="6" y="268" text-anchor="start">QuarterTest, ready #11</text>
+<rect class="bar ready" x="32.48%" y="278" width="0.66%" height="8"/>
+<text class="" x="33.15%" dx="6" y="286" text-anchor="start">QuarterTest, ready #12</text>
+<rect class="bar ready" x="33.16%" y="296" width="0.80%" height="8"/>
+<text class="warn" x="33.95%" dx="6" y="304" text-anchor="start">SecondTest, ready #13, review carefully</text>
+<rect class="bar ready" x="37.98%" y="314" width="0.64%" height="8"/>
+<text class="" x="38.62%" dx="6" y="322" text-anchor="start">SecondTest, ready #14</text>
+<rect class="bar ready" x="38.63%" y="332" width="0.75%" height="8"/>
+<text class="" x="39.37%" dx="6" y="340" text-anchor="start">WeekTest, ready #15</text>
+<rect class="bar human" x="39.38%" y="350" width="0.14%" height="8"/>
+<text class="bad" x="39.53%" dx="6" y="358" text-anchor="start">WeekTest, needs you</text>
+<rect class="bar ready" x="44.30%" y="368" width="1.33%" height="8"/>
+<text class="" x="45.63%" dx="6" y="376" text-anchor="start">TickUnit, ready #16</text>
+<rect class="bar ready" x="45.64%" y="386" width="0.65%" height="8"/>
+<text class="" x="46.29%" dx="6" y="394" text-anchor="start">YearTest, ready #17</text>
+<rect class="bar human" x="46.30%" y="404" width="0.13%" height="8"/>
+<text class="bad" x="46.43%" dx="6" y="412" text-anchor="start">YearTest, needs you</text>
+<rect class="bar ready" x="50.62%" y="422" width="1.90%" height="8"/>
+<text class="" x="52.52%" dx="6" y="430" text-anchor="start">TickUnit, ready #18</text>
+<rect class="bar ready" x="52.54%" y="440" width="1.91%" height="8"/>
+<text class="" x="54.45%" dx="6" y="448" text-anchor="start">PieLabelRecord, ready #19</text>
+<rect class="bar ready" x="54.45%" y="458" width="1.26%" height="8"/>
+<text class="" x="55.72%" dx="6" y="466" text-anchor="start">PieLabelRecord, ready #20</text>
+<rect class="bar ready" x="56.95%" y="476" width="0.78%" height="8"/>
+<text class="" x="56.95%" dx="-6" y="484" text-anchor="end">LookupPaintScale, ready #21</text>
+<rect class="bar ready" x="57.74%" y="494" width="0.66%" height="8"/>
+<text class="" x="57.74%" dx="-6" y="502" text-anchor="end">LookupPaintScale, ready #22</text>
+<rect class="bar ready" x="58.42%" y="512" width="1.92%" height="8"/>
+<text class="" x="60.34%" dx="6" y="520" text-anchor="start">Outlier, ready #23</text>
+<rect class="bar ready" x="63.27%" y="530" width="0.70%" height="8"/>
+<text class="" x="63.27%" dx="-6" y="538" text-anchor="end">package.html, ready #24</text>
+<rect class="bar ready" x="63.98%" y="548" width="1.83%" height="8"/>
+<text class="" x="65.82%" dx="6" y="556" text-anchor="start">Outlier, ready #25</text>
+<rect class="bar ready" x="65.83%" y="566" width="1.83%" height="8"/>
+<text class="" x="65.83%" dx="-6" y="574" text-anchor="end">KeyedValueComparator, ready #26</text>
+<rect class="bar ready" x="69.59%" y="584" width="1.92%" height="8"/>
+<text class="" x="69.59%" dx="-6" y="592" text-anchor="end">KeyedValueComparator, ready #27</text>
+<rect class="bar ready" x="71.52%" y="602" width="1.27%" height="8"/>
+<text class="" x="71.52%" dx="-6" y="610" text-anchor="end">KeyedValueComparator, ready #28</text>
+<rect class="bar ready" x="72.80%" y="620" width="1.83%" height="8"/>
+<text class="" x="72.80%" dx="-6" y="628" text-anchor="end">KeyedValueComparator, ready #29</text>
+<rect class="bar ready" x="75.91%" y="638" width="0.73%" height="8"/>
+<text class="" x="75.91%" dx="-6" y="646" text-anchor="end">package.html, ready #30</text>
+<rect class="bar ready" x="76.65%" y="656" width="0.65%" height="8"/>
+<text class="" x="76.65%" dx="-6" y="664" text-anchor="end">package.html, ready #31</text>
+<rect class="bar ready" x="77.31%" y="674" width="0.64%" height="8"/>
+<text class="" x="77.31%" dx="-6" y="682" text-anchor="end">package.html, ready #32</text>
+<rect class="bar ready" x="82.23%" y="692" width="0.73%" height="8"/>
+<text class="" x="82.23%" dx="-6" y="700" text-anchor="end">package.html, ready #33</text>
+<rect class="bar ready" x="82.97%" y="710" width="0.65%" height="8"/>
+<text class="" x="82.97%" dx="-6" y="718" text-anchor="end">package.html, ready #34</text>
+<rect class="bar ready" x="83.62%" y="728" width="0.64%" height="8"/>
+<text class="" x="83.62%" dx="-6" y="736" text-anchor="end">package.html, ready #35</text>
+<rect class="bar ready" x="88.56%" y="746" width="0.72%" height="8"/>
+<text class="" x="88.56%" dx="-6" y="754" text-anchor="end">package.html, ready #36</text>
+<rect class="bar ready" x="89.29%" y="764" width="1.96%" height="8"/>
+<text class="" x="89.29%" dx="-6" y="772" text-anchor="end">SimpleHistogramBin, ready #37</text>
+<rect class="bar ready" x="91.26%" y="782" width="1.27%" height="8"/>
+<text class="" x="91.26%" dx="-6" y="790" text-anchor="end">SimpleHistogramBin, ready #38</text>
+<rect class="bar ready" x="94.89%" y="800" width="0.62%" height="8"/>
+<text class="" x="94.89%" dx="-6" y="808" text-anchor="end">package.html, ready #39</text>
+<rect class="bar ready" x="95.52%" y="818" width="1.94%" height="8"/>
+<text class="" x="95.52%" dx="-6" y="826" text-anchor="end">SimpleHistogramBin, ready #40</text>
+<rect class="bar ready" x="97.47%" y="836" width="1.91%" height="8"/>
+<text class="" x="97.47%" dx="-6" y="844" text-anchor="end">SimpleHistogramBin, ready #41</text>
+<text class="bad" x="6.32%" dx="6" y="862" text-anchor="start">Scout round lost, 22:35</text>
+</svg>
+</div>
+</section>
+<section>
+<h2>Ready for review, 40</h2>
+<ul>
+<li><a href="https://github.com/icemberg/jfreechart/pull/2">#2</a> fix(WeekTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/3">#3</a> fix(AbstractCategoryItemLabelGenerator): this hashCode() implementation is inconsistent with equals() [java:S9362]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/4">#4</a> fix(LogAxis): this hashCode() implementation is inconsistent with equals() [java:S9362]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/5">#5</a> fix(HourTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/6">#6</a> fix(HourTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/7">#7</a> fix(MillisecondTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/8">#8</a> fix(MinuteTest): change this invalid time zone ID [java:S9363] <span class="badge warn">review carefully</span></li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/9">#9</a> fix(MonthTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/10">#10</a> fix(MonthTest): change this invalid time zone ID [java:S9363] <span class="badge warn">review carefully</span></li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/11">#11</a> fix(QuarterTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/12">#12</a> fix(QuarterTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/13">#13</a> fix(SecondTest): change this invalid time zone ID [java:S9363] <span class="badge warn">review carefully</span></li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/14">#14</a> fix(SecondTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/15">#15</a> fix(WeekTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/16">#16</a> fix(TickUnit): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/17">#17</a> fix(YearTest): change this invalid time zone ID [java:S9363]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/18">#18</a> fix(TickUnit): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/19">#19</a> fix(PieLabelRecord): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/20">#20</a> fix(PieLabelRecord): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/21">#21</a> fix(LookupPaintScale): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/22">#22</a> fix(LookupPaintScale): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/23">#23</a> fix(Outlier): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/24">#24</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/25">#25</a> fix(Outlier): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/26">#26</a> fix(KeyedValueComparator): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/27">#27</a> fix(KeyedValueComparator): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/28">#28</a> fix(KeyedValueComparator): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/29">#29</a> fix(KeyedValueComparator): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/30">#30</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/31">#31</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/32">#32</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/33">#33</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/34">#34</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/35">#35</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/36">#36</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/37">#37</a> fix(SimpleHistogramBin): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/38">#38</a> fix(SimpleHistogramBin): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/39">#39</a> fix(package.html): add lang and-or xml-lang attributes to the html or body... [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/40">#40</a> fix(SimpleHistogramBin): use Double.compare or Float.compare to compare... [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/41">#41</a> fix(SimpleHistogramBin): use Double.compare or Float.compare to compare... [java:S9148]</li>
+</ul>
+</section>
+<section>
+<h2>In the Reporter&#39;s words</h2>
+<p>That night&#39;s log does not hold the Reporter&#39;s text. It is in the Markdown report beside this page.</p>
+</section>
+<footer class="small">
+<p><strong>Crew:</strong> agents: aicredits:anthropic/claude-haiku-5.5; fixes: Tirion</p>
+<p><strong>Spend:</strong> $5.16 at API prices, of which $5.09 was covered by a subscription and $0.07 is billable.</p>
+</footer>
+</main>
+</body>
+</html>

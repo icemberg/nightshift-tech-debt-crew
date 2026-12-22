@@ -62,6 +62,25 @@ describe('HtmlReportPublisher', () => {
   }
 
   describe('for the first night', () => {
+    it('is the page in runs/2026-12-21, also once its message went to Discord', async () => {
+      const golden = readText(
+        fileURLToPath(new URL(`../../../runs/2026-12-21/${FILE}`, import.meta.url)),
+      );
+      const events = await new JsonlRunLog({
+        ...{ path: NIGHT_LOG, clock: new FixedClock(), secrets: [] },
+      }).readAll();
+      const later = ['report.discord_sending', 'report.discord_sent'].map((event) => ({
+        ...{ ts: '2026-12-23T04:00:00.000Z', level: 'info' as const, event, data: {} },
+      }));
+      const log = {
+        readAll: () => Promise.resolve([...events, ...later]),
+        append: () => Promise.reject(new Error('a rebuild writes no log')),
+      };
+
+      expect(await pageOf(await firstNightReport())).toBe(golden);
+      expect(await pageOf(await (await firstNight(log)).rebuild('2026-12-21'))).toBe(golden);
+    });
+
     it('shows the parts in the order in which a person needs them', async () => {
       const page = await pageOf(await firstNightReport());
 

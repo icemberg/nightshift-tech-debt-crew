@@ -15,9 +15,10 @@ import {
 } from './describe-prs-command.ts';
 import { doctor } from './doctor.ts';
 import { createRedactor } from './options.ts';
-import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
+import { columns, printable, type CommandOutput } from './output.ts';
 import type { Platform } from './platform.ts';
 import { prefetchCommand } from './prefetch-command.ts';
+import { discordReportCommand, htmlReportCommand, reportCommand } from './report-command.ts';
 import { resumeCommand } from './resume-command.ts';
 import { shiftCommand, type Announce } from './shift-command.ts';
 import { stopCommand } from './stop-command.ts';
@@ -44,6 +45,9 @@ const USAGE = [
   '  autostart install | remove | status',
   '                       let the system run resume every 5 minutes, without a window',
   '  report [YYYY-MM-DD]  show the numbers of this night, or of the night that began on that date',
+  '  report YYYY-MM-DD --html | --discord',
+  '                       build the page of that night again from its log and ledger, or send its message to',
+  '                       Discord, once',
   '  describe-prs --night YYYY-MM-DD [--apply]',
   '                       show what the pull requests of that night would say with the text of today;',
   '                       only --apply writes it, and only while no shift runs',
@@ -77,7 +81,7 @@ const PLAIN_COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ['shift', (env, platform, announce) => shiftCommand(env, platform, announce, false)],
   ['stop', stopCommand],
   ['resume', resumeCommand],
-  ['report', report],
+  ['report', (env, platform) => reportCommand(env, platform)],
 ]);
 
 function commandFor([name = '', ...rest]: readonly string[]): Command | undefined {
@@ -88,8 +92,27 @@ function commandFor([name = '', ...rest]: readonly string[]): Command | undefine
     const parsed = describePrsArguments(rest);
     return parsed === undefined ? undefined : describePrs(parsed);
   }
+  if (name === 'report') {
+    return reportOn(rest);
+  }
   const [option = ''] = rest;
   return rest.length === 1 ? commandWith(name, option) : undefined;
+}
+
+function reportOn([night = '', option, ...more]: readonly string[]): Command | undefined {
+  if (!NIGHT.test(night) || more.length > 0) {
+    return undefined;
+  }
+  switch (option) {
+    case undefined:
+      return (env, platform) => reportCommand(env, platform, night);
+    case '--html':
+      return inCleanTarget((env, platform) => htmlReportCommand(env, platform, night));
+    case '--discord':
+      return (env, platform) => discordReportCommand(env, platform, night);
+    default:
+      return undefined;
+  }
 }
 
 function describePrs(parsed: DescribePrsArguments): Command {
@@ -109,9 +132,6 @@ function commandWith(name: string, option: string): Command | undefined {
   }
   if (name === 'shift' && option === '--dry-run') {
     return (env, platform, announce) => shiftCommand(env, platform, announce, true);
-  }
-  if (name === 'report' && NIGHT.test(option)) {
-    return (env, platform, announce) => report(env, platform, announce, option);
   }
   const action = AUTOSTART_ACTIONS.find((known) => known === option);
   return name === 'autostart' && action !== undefined
@@ -202,18 +222,4 @@ function selectionLine(list: CandidateList): string {
     `${String(overCap)} over MAX_TASKS_PER_NIGHT`,
   ];
   return `Candidates: ${String(candidates.length)}. Left out: ${leftOut.join(', ')}`;
-}
-
-async function report(
-  env: Environment,
-  platform: Platform,
-  _announce: Announce,
-  date?: string,
-): Promise<CommandOutput> {
-  const { crew, night } = crewOf(env, platform, date);
-  const summary = await crew.buildNightSummary.execute();
-  if (summary.totalTasks === 0 && (await crew.runLog.readAll()).length === 0) {
-    return { lines: [`Night ${night}: nothing was recorded`], exitCode: 1 };
-  }
-  return { lines: [`Night ${night}`, ...summaryLines(summary)], exitCode: 0 };
 }

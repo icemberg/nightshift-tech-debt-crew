@@ -554,6 +554,9 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
     `report.discord_waiting`, which is no part of the night.
   - The webhook URL is a secret: it stands in no log, error or output.
   - A dry run writes its files and sends nothing.
+- **An earlier night** (`report-command.ts`): `report <date> --html` builds its page again from its log, its ledger and
+  the commits in the clone, and changes nothing else. `report <date> --discord` sends its message, and is the only way to
+  send one afterwards. It keeps the same record in that night's log and holds the lock of the shift, so it sends once.
 - `report.published` holds the Reporter's words and the crew, which nothing else records, so `BuildReport.rebuild` can
   build the report of an earlier night again.
 
