@@ -148,7 +148,7 @@ describe('DockerMavenTestRunner', () => {
     'reads exit code %i as FAILED, with the errors first',
     async (exitCode) => {
       const stdout = '[INFO] Building\n[ERROR] AppTest.twice:12 expected 4';
-      const runner = runnerGiving({ exitCode, stdout });
+      const runner = runnerGiving({ exitCode, stdout }, { stdout: '27.0.3' });
 
       expect(await new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK)).toEqual({
         status: 'FAILED',
@@ -158,14 +158,42 @@ describe('DockerMavenTestRunner', () => {
     },
   );
 
-  it('says how to fetch what Maven misses offline', async () => {
-    const runner = runnerGiving({ exitCode: 1, stdout: MISSING });
+  it('never blames the fix for files Maven misses offline, and says how to fetch them', async () => {
+    const runner = runnerGiving({ exitCode: 1, stdout: `${MISSING}\n[INFO] BUILD FAILURE` });
 
-    const { status, output } = await new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK);
+    const error = await rejectionOf(new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK));
 
-    expect(status).toBe('FAILED');
-    expect(output).toMatch(
-      /^Maven needs files .* offline.*npm start -- prefetch\n\n\[ERROR\] Cannot/,
+    expect(error).toMatchObject({ name: 'PermanentError', code: 'MAVEN_OFFLINE_INCOMPLETE' });
+    expect((error as Error).message).toMatch(
+      /^Maven needs files .* offline.*npm start -- prefetch\. Maven said: Cannot access/,
+    );
+  });
+
+  it('does not take the words of a test for a message of Maven', async () => {
+    const said = `Running AppTest: ${MISSING}`;
+    const runner = runnerGiving({ exitCode: 1, stdout: `${said}\n[INFO] BUILD FAILURE` });
+
+    expect((await new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK)).status).toBe('FAILED');
+  });
+
+  it.each([
+    ['before Maven said anything', { exitCode: 1, stderr: 'error during connect' }],
+    ['while Maven ran', { exitCode: 1, stdout: '[INFO] Running AppTest', stderr: 'EOF' }],
+    ['with an exit code of its own', { exitCode: 125, stderr: 'unexpected EOF' }],
+  ])('reports a Docker that stopped %s as an outage', async (_when, result) => {
+    const runner = runnerGiving(result, { exitCode: 1, stderr: 'error during connect' });
+
+    const error = await rejectionOf(new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK));
+
+    expect(error).toMatchObject({ code: 'DOCKER_NOT_RUNNING' });
+    expect(runner.requests[2]?.args[0]).toBe('version');
+  });
+
+  it('reports a silent run as a failure of Docker when Docker still runs', async () => {
+    const runner = runnerGiving({ exitCode: 1 }, { stdout: '27.0.3' });
+
+    expect(await rejectionOf(new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK))).toMatchObject(
+      { code: 'DOCKER_FAILED' },
     );
   });
 
@@ -180,6 +208,12 @@ describe('DockerMavenTestRunner', () => {
     expect(runner.requests).toHaveLength(2);
   });
 
+  it('reads that limit as TIMED_OUT too when Maven had said nothing yet', async () => {
+    const runner = runnerGiving({ exitCode: 124 });
+
+    expect((await new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK)).status).toBe('TIMED_OUT');
+  });
+
   it('removes the container when Docker itself does not come back', async () => {
     const runner = runnerGiving({ status: 'TIMED_OUT', exitCode: null, stdout: 'Running' }, {});
 
@@ -192,7 +226,8 @@ describe('DockerMavenTestRunner', () => {
   it.each([125, 126, 127])(
     'never reads exit code %i, a failure of Docker, as a failed test',
     async (exitCode) => {
-      const runner = runnerGiving({ exitCode, stderr: 'docker: No such image: maven' });
+      const failed = { exitCode, stderr: 'docker: No such image: maven' };
+      const runner = runnerGiving(failed, { stdout: '27.0.3' });
 
       const error = await rejectionOf(new DockerMavenTestRunner(runner, OPTIONS).runIn(WORK));
 

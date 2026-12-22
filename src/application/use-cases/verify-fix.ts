@@ -10,13 +10,14 @@ import { mayMerge } from '../../domain/policies/merge-policy.ts';
 import type { NoGamingViolation } from '../../domain/policies/no-gaming-policy.ts';
 import { pullRequestText, type SonarProject } from '../../domain/policies/pull-request-text.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
+import { waitedMsSince } from '../../domain/policies/waiting-time.ts';
+import type { Clock } from '../../domain/ports/clock.ts';
 import type { PullRequestDraft, PullRequestHost } from '../../domain/ports/pull-request-host.ts';
 import type { QualityGate } from '../../domain/ports/quality-gate.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import type { TestResult } from '../../domain/ports/test-runner.ts';
 import type { AttemptCommit, Workspace } from '../../domain/ports/workspace.ts';
 import { announceHandOver, updateQuietly } from '../pull-request-updates.ts';
-import { retryTransient, type RetryContext } from '../retry.ts';
 import { fewerTestsThanBase, type TestCountPorts } from '../test-counts.ts';
 import { advance, loadTask, record, untrusted } from '../task-flow.ts';
 
@@ -34,7 +35,8 @@ const MERGE_REFUSALS: ReadonlySet<string> = new Set([
   'PR_CLOSED',
 ]);
 
-export interface VerifyFixPorts extends RetryContext, TestCountPorts {
+export interface VerifyFixPorts extends TestCountPorts {
+  readonly clock: Clock;
   readonly ledger: TaskLedger;
   readonly workspace: Workspace;
   readonly pullRequests: PullRequestHost;
@@ -94,7 +96,7 @@ export class VerifyFix {
 
   async #testAndOpen(task: FixTask): Promise<FixTask> {
     const { workspace, testRunner } = this.#ports;
-    await this.#retry('workspace.prepareBranch', task, () => workspace.prepareBranch(task));
+    await workspace.prepareBranch(task);
     const commit = requireCommit(task, await workspace.attemptCommit(task));
     const tests = await testRunner.run(commit.sha);
     if (tests.status !== 'PASSED') {
@@ -115,12 +117,10 @@ export class VerifyFix {
 
   async #publish(task: FixTask, commit: AttemptCommit): Promise<FixTask> {
     const { workspace, pullRequests } = this.#ports;
-    const published = await this.#retry('workspace.publish', task, () => workspace.publish(task));
+    const published = await workspace.publish(task);
     assertCommit(task, published.sha);
     const draft = this.#draft(task, commit);
-    const pr = await this.#retry('pullRequests.findOrOpen', task, () =>
-      pullRequests.findOrOpen(draft),
-    );
+    const pr = await pullRequests.findOrOpen(draft);
     const event: TaskEvent = {
       type: 'pr_opened',
       pullRequestUrl: pr.url,
@@ -170,17 +170,27 @@ export class VerifyFix {
   /** Polls the gate for the task's commit until it is not PENDING or the deadline has passed. */
   async #pollGate(task: FixTask): Promise<GateResult> {
     const query = { pr: task.pullRequest, sha: task.commitSha };
-    // The deadline counts from when the task entered AWAITING_GATE; polling never saves the task,
-    // so a restart keeps the same deadline.
-    const deadline = Date.parse(task.updatedAt) + this.#options.gateTimeoutMinutes * 60_000;
     for (;;) {
-      const result = await this.#retry('gate.status', task, () => this.#ports.gate.status(query));
-      const left = deadline - this.#ports.clock.now().getTime();
+      const result = await this.#ports.gate.status(query);
+      const left = await this.#msLeftForGate(task);
       if (result.status !== 'PENDING' || left <= 0) {
         return result;
       }
       await this.#ports.clock.wait(Math.min(GATE_POLL_INTERVAL_MS, left));
     }
+  }
+
+  /**
+   * The deadline counts from when the task entered AWAITING_GATE; polling never saves the task, so a restart
+   * keeps the same one. Time in which the shift only waited for an outage or a rate limit is left out.
+   */
+  async #msLeftForGate(task: FixTask): Promise<number> {
+    const { clock, runLog } = this.#ports;
+    const since = new Date(task.updatedAt);
+    const now = clock.now();
+    const waitedMs = waitedMsSince(await runLog.readAll(), since, now);
+    const usedMs = now.getTime() - since.getTime() - waitedMs;
+    return this.#options.gateTimeoutMinutes * 60_000 - usedMs;
   }
 
   #gateEvent(task: FixTask, gate: GateResult): TaskEvent {
@@ -204,7 +214,7 @@ export class VerifyFix {
       return task;
     }
     const query = { pr: task.pullRequest, sha: task.commitSha };
-    const gate = await this.#retry('gate.status', task, () => this.#ports.gate.status(query));
+    const gate = await this.#ports.gate.status(query);
     // READY is reached only through pr_opened, which is recorded only after the tests passed.
     const facts = { gate: gate.status, testsPassed: true, autoMerge: this.#options.autoMerge };
     if (!mayMerge(facts)) {
@@ -212,9 +222,7 @@ export class VerifyFix {
       return task;
     }
     try {
-      await this.#retry('pullRequests.merge', task, () =>
-        this.#ports.pullRequests.merge(query.pr, query.sha),
-      );
+      await this.#ports.pullRequests.merge(query.pr, query.sha);
     } catch (error) {
       return this.#mergeFailed(task, error);
     }
@@ -237,10 +245,6 @@ export class VerifyFix {
     const { defaultBranch: base, project } = this.#options;
     const description = currentAttempt?.description;
     return { branch, base, ...pullRequestText({ issue, description, diff, project }) };
-  }
-
-  #retry<T>(name: string, task: FixTask, work: () => Promise<T>): Promise<T> {
-    return retryTransient(this.#ports, { name, taskKey: task.key }, work);
   }
 
   async #log(

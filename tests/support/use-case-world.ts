@@ -28,6 +28,7 @@ import { FakeIssueSource } from './fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from './fakes/fake-pull-request-host.ts';
 import { FakeQualityGate } from './fakes/fake-quality-gate.ts';
 import { FakeReportPublisher } from './fakes/fake-report-publisher.ts';
+import { FakeServiceHealth } from './fakes/fake-service-health.ts';
 import { DEFAULT_COUNTS, FakeTestRunner } from './fakes/fake-test-runner.ts';
 import { FakeWorkspace } from './fakes/fake-workspace.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
@@ -60,6 +61,7 @@ export interface World {
   readonly pullRequests: FakePullRequestHost;
   readonly gate: FakeQualityGate;
   readonly publisher: FakeReportPublisher;
+  readonly health: FakeServiceHealth;
   readonly random: () => number;
 }
 
@@ -78,6 +80,7 @@ export function aWorld(files = DEFAULT_FILES): World {
     pullRequests: new FakePullRequestHost((branch) => workspace.remoteSha(branch)),
     gate: new FakeQualityGate(),
     publisher: new FakeReportPublisher(),
+    health: new FakeServiceHealth(clock),
     random: () => 0.5,
   };
 }

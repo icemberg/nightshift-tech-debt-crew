@@ -144,6 +144,32 @@ describe('the shift command', { timeout: 180_000 }, () => {
       expect(printed.join('\n')).not.toContain('Warning');
     });
 
+    it('waits when Docker stops in the middle of the night, and goes on with the same fix', async () => {
+      const target = await aNight({ MAX_CONSECUTIVE_FAILURES: '1' });
+      const stopped = { exitCode: 1, stderr: 'error during connect' };
+      const rules = [
+        { args: ['version'], times: 1, exitCode: 0, stdout: '27.0.3' },
+        { args: ['version'], times: 3, ...stopped },
+        { args: ['version'], exitCode: 0, stdout: '27.0.3' },
+        { args: ['image', 'inspect'], exitCode: 0 },
+        { args: ['rm'], exitCode: 0 },
+        { args: ['run'], times: 1, exitCode: 125, stderr: 'unexpected EOF' },
+        { args: ['run'], exitCode: 0 },
+      ];
+      target.fakes.setScenario('docker', { rules });
+
+      const { exitCode, text } = await target.run(['shift'], docker(target));
+
+      expect(exitCode).toBe(0);
+      expect(text).toMatch(/^ {2}READY +2$/m);
+      expect(target.fakes.calls().filter(({ bin }) => bin === 'tirion')).toHaveLength(2);
+      const events = await target.crew().runLog.readAll();
+      expect(events.find(({ event }) => event === 'shift.continued')?.data).toEqual({
+        downMs: 15_000,
+        services: ['docker'],
+      });
+    });
+
     it('does not start, or pay for anything, when Docker is stopped', async () => {
       const target = await aNight();
       const rules = [{ args: [], exitCode: 1, stderr: 'error during connect' }];

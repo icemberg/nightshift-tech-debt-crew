@@ -100,7 +100,7 @@ export function outcomeOf(
   if (run.status === 'TIMED_OUT' || STOPPED_EXIT_CODES.has(run.exitCode)) {
     return outcome('TIMED_OUT', `Tirion was stopped before it finished. ${answerOf(result)}`);
   }
-  if (run.exitCode === RETRY_EXIT_CODE) {
+  if (run.exitCode === RETRY_EXIT_CODE || result?.exit_classification === 'connection_lost') {
     throw new TransientError('TIRION_RETRY', `Tirion asks for a retry: ${detailOf(run, result)}`);
   }
   if (USAGE_EXIT_CODES.has(run.exitCode)) {

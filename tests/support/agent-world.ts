@@ -6,11 +6,13 @@ import { CrewAgents } from '../../src/agents/crew-agents.ts';
 import { ModelCalls } from '../../src/agents/model-calls.ts';
 import { AGENT_NAMES, loadPrompt } from '../../src/agents/prompts.ts';
 import { RunBudget } from '../../src/agents/run-budget.ts';
+import { rateLimitWaiter } from '../../src/application/rate-limits.ts';
 import { isAicreditsModel } from '../../src/config/models.ts';
 import { crewTools, type CrewTools } from './agent-tools.ts';
 import { NOW } from './domain.ts';
 import {
   ScriptedModelServer,
+  type ModelScript,
   type ScriptedTurn,
   type ScriptedUsage,
 } from './scripted-model-server.ts';
@@ -54,7 +56,7 @@ export interface AgentWorldOptions {
 }
 
 export async function startAgentWorld(
-  turns: readonly ScriptedTurn[],
+  turns: ModelScript,
   world: World = aWorld(),
   options: AgentWorldOptions = {},
 ): Promise<AgentWorld> {
@@ -64,8 +66,9 @@ export async function startAgentWorld(
   const trace = new InMemoryTraceSink();
   const calls = new ModelCalls();
   const endsAt = new Date(NOW.getTime() + 8 * 3_600_000);
+  const waitAsAsked = rateLimitWaiter({ ...world, endsAt, taskKey: () => calls.taskKey });
   const fetchModel = isAicreditsModel(model)
-    ? aicreditsFetch({ ...world, model, calls, endsAt, fetch: options.fetch })
+    ? aicreditsFetch({ ...world, model, calls, waitAsAsked, fetch: options.fetch })
     : undefined;
   const agents = new CrewAgents({
     agents: new Map(AGENT_NAMES.map((name) => [name, { prompt: loadPrompt(name), model }])),

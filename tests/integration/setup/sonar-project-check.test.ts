@@ -4,7 +4,7 @@ import { sonarProjectCheck } from '../../../src/infrastructure/setup/sonar-proje
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { canaryMarker } from '../../support/canary-secrets.ts';
 import { everythingShownBy } from '../../support/error-text.ts';
-import { SONAR_PROJECT, connectionTo, retryingHttp, startStubSonar } from '../../support/sonar.ts';
+import { SONAR_PROJECT, connectionTo, directHttp, startStubSonar } from '../../support/sonar.ts';
 import type { StubSonarServer } from '../../support/stub-sonar-server.ts';
 
 describe('sonarProjectCheck', () => {
@@ -19,7 +19,7 @@ describe('sonarProjectCheck', () => {
   });
 
   it('finds the project and says when it was last analysed', async () => {
-    const check = sonarProjectCheck(retryingHttp(), connectionTo(server));
+    const check = sonarProjectCheck(directHttp(), connectionTo(server));
 
     expect(await check.run()).toBe(`${SONAR_PROJECT}, last analysed 2026-01-01T20:00:00+0000`);
   });
@@ -35,7 +35,7 @@ describe('sonarProjectCheck', () => {
 
   it('names SONAR_TOKEN, never its value, when SonarQube rejects it', async () => {
     const token = canaryMarker('sonar');
-    const check = sonarProjectCheck(retryingHttp(), connectionTo(server, token));
+    const check = sonarProjectCheck(directHttp(), connectionTo(server, token));
 
     const error = await rejectionOf(check.run());
 
@@ -49,7 +49,7 @@ describe('sonarProjectCheck', () => {
   it('fails for a project SonarQube does not know', async () => {
     const connection = { ...connectionTo(server), projectKey: 'icemberg_missing' };
 
-    expect(await rejectionOf(sonarProjectCheck(retryingHttp(), connection).run())).toMatchObject({
+    expect(await rejectionOf(sonarProjectCheck(directHttp(), connection).run())).toMatchObject({
       code: 'SONAR_PROJECT_NOT_FOUND',
       message: 'SonarQube Cloud has no project icemberg_missing that SONAR_TOKEN can see',
     });
@@ -60,7 +60,7 @@ describe('sonarProjectCheck', () => {
     [400, 'HTTP_400'],
   ])('passes HTTP %i on as it is', async (status, code) => {
     server.failNext(status, 10);
-    const check = sonarProjectCheck(retryingHttp(), connectionTo(server));
+    const check = sonarProjectCheck(directHttp(), connectionTo(server));
 
     expect(await rejectionOf(check.run())).toMatchObject({ code });
   });

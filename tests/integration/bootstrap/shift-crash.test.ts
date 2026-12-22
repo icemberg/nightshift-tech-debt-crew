@@ -34,7 +34,7 @@ describe('a shift that is killed', { timeout: 240_000 }, () => {
     return fileExists(path) ? readText(path) : '';
   }
 
-  it('inside fix_issue resumes with one commit and one pull request', async () => {
+  async function aNight(): Promise<CliWorld> {
     const target = await CliWorld.create({}, honestCrew);
     world = target;
     target.fakes.setScenario('tirion', {
@@ -42,6 +42,10 @@ describe('a shift that is killed', { timeout: 240_000 }, () => {
     });
     target.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
     target.passEveryGate();
+    return target;
+  }
+
+  function processOptions(target: CliWorld) {
     const env = {
       ...target.repo.env,
       ...target.fakes.extraEnv,
@@ -49,16 +53,42 @@ describe('a shift that is killed', { timeout: 240_000 }, () => {
       NS_TEST_SONAR_URL: target.sonar.url,
       NS_TEST_MODEL_URL: target.model.url,
     };
-    const cwd = target.repo.root;
+    return { env, cwd: target.repo.root };
+  }
 
-    const first = spawn(process.execPath, SHIFT, { env, cwd, stdio: 'ignore' });
+  /** Runs a shift in a process of its own and kills it once its log holds this event. */
+  async function killAt(target: CliWorld, event: string): Promise<string> {
+    const first = spawn(process.execPath, SHIFT, { ...processOptions(target), stdio: 'ignore' });
     const exited = once(first, 'exit');
-    while (!eventsOf(target).includes('fix.started')) {
+    while (!eventsOf(target).includes(event)) {
       await delay(20);
     }
     first.kill('SIGKILL');
     await exited;
-    const cutShort = eventsOf(target);
+    return eventsOf(target);
+  }
+
+  it('while it waits for an outage goes on when it is started again', async () => {
+    const target = await aNight();
+    target.sonar.failNext(503, 10_000);
+
+    const cutShort = await killAt(target, 'shift.waiting');
+    target.sonar.recover();
+    const options = { ...processOptions(target), timeoutMs: 180_000 };
+    const second = await runProcess(process.execPath, SHIFT, options);
+
+    expect(cutShort).toContain('"down":["sonarqube"]');
+    expect(cutShort).not.toContain('shift.continued');
+    expect(second.stdout).toMatch(/^ {2}READY +1$/m);
+    expect(readGitHub(target.fakes.dir).pullRequests).toHaveLength(1);
+    expect(eventsOf(target).match(/"event":"fix\.started"/g)).toHaveLength(1);
+  });
+
+  it('inside fix_issue resumes with one commit and one pull request', async () => {
+    const target = await aNight();
+    const { env, cwd } = processOptions(target);
+
+    const cutShort = await killAt(target, 'fix.started');
     const second = await runProcess(process.execPath, SHIFT, { env, cwd, timeoutMs: 180_000 });
 
     expect(cutShort).not.toContain('fix.completed');

@@ -279,7 +279,8 @@ describe('the command line', { timeout: 60_000 }, () => {
       });
 
       it('exits 1 with the first error of Maven', async () => {
-        const stdout = '[INFO] Building\n[ERROR] Unknown host repo.maven.apache.org\n[ERROR] Help';
+        const stdout =
+          '[INFO] BUILD FAILURE\n[ERROR] Unknown host repo.maven.apache.org\n[ERROR] Help';
         const rules = [HAS_IMAGE, REMOVED, { args: ['run'], exitCode: 1, stdout }];
         world.fakes.setScenario('docker', { rules });
 

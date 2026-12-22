@@ -101,9 +101,9 @@ describe('MavenPrefetch', { timeout: 60_000 }, () => {
     ['Docker is stopped', 'DOCKER_NOT_RUNNING', [{ exitCode: 1, stderr: 'error during connect' }]],
     ['the download fails', 'IMAGE_PULL_FAILED', [NO_IMAGE, { exitCode: 1, stderr: 'no route' }]],
     ['the target cannot be cloned', 'GIT_FAILED', [{}, { exitCode: 128, stderr: 'no branch' }]],
-    ['Maven fails', 'PREFETCH_FAILED', [{}, {}, {}, { exitCode: 1, stdout: '[ERROR] no host' }]],
+    ['Maven fails', 'PREFETCH_FAILED', [{}, {}, {}, { exitCode: 1, stdout: 'BUILD FAILURE' }]],
     ['Maven takes too long', 'PREFETCH_FAILED', [{}, {}, {}, { exitCode: 124 }]],
-    ['Docker cannot run it', 'DOCKER_FAILED', [{}, {}, {}, { exitCode: 125, stderr: 'no' }]],
+    ['Docker cannot run it', 'DOCKER_FAILED', [{}, {}, {}, { exitCode: 125, stderr: 'no' }, {}]],
   ])('fails when %s', async (_what, code, results) => {
     const prefetch = new MavenPrefetch(new ScriptedRunner(...results), optionsFor(REPO));
 

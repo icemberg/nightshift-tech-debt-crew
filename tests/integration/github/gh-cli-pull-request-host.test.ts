@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { rateLimitWaiter } from '../../../src/application/rate-limits.ts';
 import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
 import { GhCliPullRequestHost } from '../../../src/infrastructure/github/gh-cli-pull-request-host.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
@@ -9,8 +10,10 @@ import { installFakeBinaries, type FakeBinaries } from '../../support/bin/fake-b
 import type { FakeCliRule } from '../../support/bin/fake-cli.ts';
 import { aPullRequest, readGitHub, writeGitHub } from '../../support/bin/fake-github.ts';
 import { runnerWith } from '../../support/fake-tools.ts';
+import { NOW } from '../../support/domain.ts';
 import { fileExists } from '../../support/harness-fs.ts';
 import { ScriptedRunner } from '../../support/scripted-runner.ts';
+import { aWorld } from '../../support/use-case-world.ts';
 
 const REPO = ['--repo', 'example/target'];
 const SHA = 'a'.repeat(40);
@@ -233,9 +236,6 @@ describe('GhCliPullRequestHost', () => {
     'Post "https://api.github.com/graphql": context deadline exceeded',
     'error connecting to api.github.com',
     'dial tcp: lookup api.github.com: no such host',
-    'HTTP 403: API rate limit exceeded for user ID 1',
-    'HTTP 403: You have exceeded a secondary rate limit',
-    'HTTP 429: Too Many Requests',
     'HTTP 502: Bad Gateway',
   ])('reports a failure that may pass as transient: %s', async (stderr) => {
     const { host } = hostWith({ exitCode: 1, stderr });
@@ -244,6 +244,84 @@ describe('GhCliPullRequestHost', () => {
 
     expect(error).toBeInstanceOf(TransientError);
     expect(error).toMatchObject({ code: 'GH_UNAVAILABLE' });
+  });
+
+  describe('at a rate limit', () => {
+    const EXCEEDED = 'HTTP 403: API rate limit exceeded for user ID 1';
+    const resetIn = (seconds: number): number => NOW.getTime() / 1_000 + seconds;
+    const limits = (resources: object) => ({ stdout: JSON.stringify({ resources }) });
+
+    /** The host in a shift that ends in two hours. */
+    function waiting(...results: ConstructorParameters<typeof ScriptedRunner>) {
+      const world = aWorld();
+      const endsAt = new Date(NOW.getTime() + 2 * 3_600_000);
+      const runner = new ScriptedRunner(...results);
+      const host = new GhCliPullRequestHost(runner, {
+        repoSlug: 'example/target',
+        waitAsAsked: rateLimitWaiter({ ...world, endsAt }),
+        now: () => world.clock.now(),
+      });
+      const waitedMs = (): number => world.clock.now().getTime() - NOW.getTime();
+      return { host, runner, world, waitedMs };
+    }
+
+    it('waits until the used-up limit resets, then runs the same command again', async () => {
+      const { host, runner, world, waitedMs } = waiting(
+        { exitCode: 1, stderr: EXCEEDED },
+        limits({
+          core: { remaining: 12, reset: resetIn(3_000) },
+          graphql: { remaining: 0, reset: resetIn(600) },
+          code_search: { remaining: 0, reset: resetIn(5_000) },
+        }),
+        { stdout: '[]' },
+      );
+
+      expect(await host.findOpen(BRANCH)).toBeUndefined();
+
+      expect(waitedMs()).toBe(601_000);
+      expect(runner.requests[1]?.args).toEqual(['api', 'rate_limit']);
+      expect(runner.requests[2]?.args).toEqual(runner.requests[0]?.args);
+      expect(await world.runLog.readAll()).toMatchObject([
+        { event: 'rate_limit.waiting', data: { service: 'github', command: 'gh pr list' } },
+      ]);
+    });
+
+    it.each([
+      ['a secondary limit', 'HTTP 403: You have exceeded a secondary rate limit', []],
+      ['a limit it finds no more', EXCEEDED, [limits({ core: { remaining: 9, reset: 0 } })]],
+      ['limits it cannot read', EXCEEDED, [{ stdout: 'Welcome to gh' }]],
+      ['limits it cannot ask for', 'HTTP 429: Too Many Requests', [{ exitCode: 1 }]],
+    ])('waits a minute for %s', async (_what, stderr, answers) => {
+      const { host, waitedMs } = waiting({ exitCode: 1, stderr }, ...answers, { stdout: '[]' });
+
+      await host.findOpen(BRANCH);
+
+      expect(waitedMs()).toBe(60_000);
+    });
+
+    it('is no answer of GitHub to a merge: the merge is tried again after the wait', async () => {
+      const { host, runner } = waiting(
+        view(),
+        { exitCode: 1, stderr: 'GraphQL: secondary rate limit' },
+        { exitCode: 0 },
+        view({ state: 'MERGED' }),
+      );
+
+      await host.merge(1, SHA);
+
+      expect(runner.requests.map(({ args }) => args[1])).toEqual([
+        'view',
+        'merge',
+        'merge',
+        'view',
+      ]);
+    });
+
+    it('is thrown at once outside a shift', async () => {
+      const { host } = hostWith({ exitCode: 1, stderr: 'secondary rate limit' });
+
+      expect(await rejectionOf(host.findOpen(BRANCH))).toMatchObject({ code: 'RATE_LIMITED' });
+    });
   });
 
   it('reports a timeout as transient', async () => {

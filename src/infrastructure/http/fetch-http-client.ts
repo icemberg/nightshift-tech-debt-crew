@@ -1,23 +1,33 @@
-import { InfrastructureError, PermanentError, TransientError } from '../../domain/errors.ts';
+import {
+  InfrastructureError,
+  PermanentError,
+  RateLimitedError,
+  TransientError,
+} from '../../domain/errors.ts';
+import { askedWaitMs, DEFAULT_WAIT_MS } from '../../domain/policies/rate-limit.ts';
 import { systemErrorCode } from '../system-error.ts';
 import type { HttpClient, HttpRequest } from './http-client.ts';
 
 export interface FetchHttpClientOptions {
   readonly timeoutMs?: number | undefined;
   readonly maxBodyBytes?: number | undefined;
+  /** The time now, to read a date in `Retry-After`. */
+  readonly now?: (() => Date) | undefined;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-/** HttpClient over Node's fetch. One try per call; RetryingHttpClient adds the retries. */
+/** HttpClient over Node's fetch. One try per call. */
 export class FetchHttpClient implements HttpClient {
   readonly #timeoutMs: number;
   readonly #maxBodyBytes: number;
+  readonly #now: () => Date;
 
   public constructor(options: FetchHttpClientOptions = {}) {
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+    this.#now = options.now ?? (() => new Date());
   }
 
   public async get(request: HttpRequest): Promise<string> {
@@ -26,7 +36,8 @@ export class FetchHttpClient implements HttpClient {
       const response = await fetch(outgoing);
       if (!response.ok) {
         await response.body?.cancel();
-        throw statusError(request.name, response.status);
+        const limit = rateLimit(request.name, response, this.#now());
+        throw limit ?? statusError(request.name, response.status);
       }
       return await this.#readBody(request.name, response);
     } catch (error) {
@@ -71,10 +82,27 @@ function buildRequest(request: HttpRequest, signal: AbortSignal): Request {
   }
 }
 
+/** The rate limit this answer sets, if it sets one. A 403 or 5xx does only when it says when to come back. */
+function rateLimit(name: string, response: Response, now: Date): RateLimitedError | undefined {
+  const { status, headers } = response;
+  const retryAfter = headers.get('retry-after') ?? undefined;
+  const reset = headers.get('x-ratelimit-reset') ?? undefined;
+  const canBeLimit = status === 403 || status >= 500;
+  const waitMs =
+    status === 429
+      ? (askedWaitMs({ retryAfter, reset }, now) ?? DEFAULT_WAIT_MS)
+      : askedWaitMs({ retryAfter: canBeLimit ? retryAfter : undefined, reset: undefined }, now);
+  // `sonar.issues` is a request to the service `sonar`.
+  const service = name.split('.')[0] ?? name;
+  return waitMs === undefined
+    ? undefined
+    : new RateLimitedError(service, waitMs, { context: { request: name, status } });
+}
+
 function statusError(name: string, status: number): InfrastructureError {
   const options = { context: { request: name, status } };
   const message = `${name}: the server answered HTTP ${String(status)}`;
-  if (status === 429 || status >= 500) {
+  if (status >= 500) {
     return new TransientError(`HTTP_${String(status)}`, message, options);
   }
   if (status === 401 || status === 403) {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { isPlainDecimal } from '../config/plain-number.ts';
 import { PermanentError, TransientError, type InfrastructureError } from '../domain/errors.ts';
+import { DEFAULT_WAIT_MS, MIN_WAIT_MS } from '../domain/policies/rate-limit.ts';
 import { truncateUntrusted } from '../domain/policies/untrusted-text.ts';
 import { MODEL_QUOTA_REACHED } from './model-calls.ts';
 
@@ -18,10 +19,6 @@ export interface Answer {
 export const RATE_LIMITED_STATUS = 429;
 
 const MAX_LOGGED_CHARS = 300;
-/** The length of the rate limit window, for an answer that does not say how long to wait. */
-const RATE_LIMIT_WINDOW_MS = 60_000;
-/** So that a wait of 0 seconds cannot turn into a busy loop. */
-const MIN_WAIT_MS = 1_000;
 
 const WHOLE_SECONDS = /^\d{1,9}$/;
 
@@ -87,7 +84,7 @@ export function rateLimitWaitMs({ headers }: Answer): number {
     .map((name) => headers.get(name)?.trim() ?? '')
     .filter((value) => WHOLE_SECONDS.test(value))
     .map((value) => Number(value) * 1_000);
-  return waits.length === 0 ? RATE_LIMIT_WINDOW_MS : Math.max(MIN_WAIT_MS, ...waits);
+  return waits.length === 0 ? DEFAULT_WAIT_MS : Math.max(MIN_WAIT_MS, ...waits);
 }
 
 /** What the answer cost in rupees, when aicredits says it in a usable way. */

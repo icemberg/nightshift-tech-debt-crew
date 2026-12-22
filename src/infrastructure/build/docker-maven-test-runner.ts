@@ -1,14 +1,16 @@
+import { PermanentError } from '../../domain/errors.ts';
 import type { TestResult } from '../../domain/ports/test-runner.ts';
+import { outputExcerpt } from '../process/output-excerpt.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 import { withTempFolder } from '../process/temp-file.ts';
 import type { FolderTestRunner } from './checkout-test-runner.ts';
 import { DockerCli } from './docker-cli.ts';
 import { LOCAL_REPOSITORY_ARG, runInSandbox, TIME_LIMIT_EXIT_CODE } from './docker-sandbox.ts';
-import { errorsFirst, MAVEN_ARGS } from './maven-output.ts';
+import { errorsFirst, firstError, MAVEN_ARGS } from './maven-output.ts';
 import { readSurefireCounts } from './surefire-reports.ts';
 
 const TIMEOUT_SECONDS = 10 * 60;
-const MISSING_OFFLINE = 'in offline mode and the artifact';
+const MISSING_OFFLINE = /^\[ERROR\].*in offline mode and the artifact/m;
 const HOW_TO_FETCH =
   'Maven needs files it does not have, and the sandbox is offline. Run: npm start -- prefetch';
 
@@ -45,12 +47,13 @@ export class DockerMavenTestRunner implements FolderTestRunner {
       });
       const status = statusOf(result);
       const output = errorsFirst(result);
-      const isIncomplete = status === 'FAILED' && output.includes(MISSING_OFFLINE);
-      return Object.freeze({
-        status,
-        output: isIncomplete ? `${HOW_TO_FETCH}\n\n${output}` : output,
-        counts: await readSurefireCounts(reportsFolder),
-      });
+      const counts = await readSurefireCounts(reportsFolder);
+      // Once tests ran, the words can be their own output, and their code comes from a model.
+      if (status === 'FAILED' && counts.tests === 0 && MISSING_OFFLINE.test(output)) {
+        const message = `${HOW_TO_FETCH}. Maven said: ${outputExcerpt(firstError(result))}`;
+        throw new PermanentError('MAVEN_OFFLINE_INCOMPLETE', message);
+      }
+      return Object.freeze({ status, output, counts });
     });
   }
 }

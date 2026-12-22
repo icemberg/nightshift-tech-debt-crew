@@ -332,13 +332,14 @@ describe('the runs of one issue', () => {
     });
   });
 
-  it('retry a transient failure inside the use case, not in the agent', async () => {
-    const target = await start([FIX, DONE, VERIFY, DONE]);
-    target.world.fixer.willRun({ error: new TransientError('TIRION_RETRY', 'busy') }, GOOD_FIX);
+  it('throw a transient failure on, and go on with the same attempt when they run again', async () => {
+    const target = await start([FIX, DONE, FIX, DONE, VERIFY, DONE]);
+    const failure = new TransientError('TIRION_RETRY', 'busy');
+    target.world.fixer.willRun({ error: failure }, GOOD_FIX);
 
+    expect(await rejectionOf(target.issueRuns.work('AX-1', always))).toBe(failure);
     await target.issueRuns.work('AX-1', always);
 
     expect(await taskOf(target)).toMatchObject({ status: 'READY', attempts: [{}] });
-    expect(target.server.requests()).toHaveLength(4);
   });
 });

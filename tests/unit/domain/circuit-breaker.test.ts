@@ -1,6 +1,37 @@
 import { describe, expect, it } from 'vitest';
 
-import { CircuitBreaker } from '../../../src/domain/policies/circuit-breaker.ts';
+import {
+  IssueRejectedError,
+  PermanentError,
+  RateLimitedError,
+  TransientError,
+} from '../../../src/domain/errors.ts';
+import { CircuitBreaker, countsForBreaker } from '../../../src/domain/policies/circuit-breaker.ts';
+
+describe('countsForBreaker', () => {
+  it.each<[string, unknown]>([
+    ['a rule of the crew', new IssueRejectedError('no')],
+    ['a rate limit', new RateLimitedError('github', 60_000)],
+    ...[
+      'TREE_CHANGED',
+      'NOTHING_TO_COMMIT',
+      'DIFF_UNREADABLE',
+      'INVALID_RESPONSE',
+      'REMOTE_BRANCH_MOVED',
+    ].map((code): [string, unknown] => [code, new PermanentError(code, 'x')]),
+  ])('does not count %s, which says nothing about the world outside', (_what, error) => {
+    expect(countsForBreaker(error)).toBe(false);
+  });
+
+  it.each<[string, unknown]>([
+    ['an outage', new TransientError('HTTP_503', 'x')],
+    ['a refused login', new PermanentError('GH_AUTH', 'x')],
+    ['a base commit whose tests fail', new PermanentError('BASELINE_FAILED', 'x')],
+    ['a bug', new TypeError('x')],
+  ])('counts %s', (_what, error) => {
+    expect(countsForBreaker(error)).toBe(true);
+  });
+});
 
 describe('CircuitBreaker', () => {
   it('opens at the given number of failures in a row', () => {

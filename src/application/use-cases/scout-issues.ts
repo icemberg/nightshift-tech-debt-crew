@@ -1,7 +1,8 @@
 import { FixTask } from '../../domain/model/fix-task.ts';
 import { SCOUT_SELECTED_EVENT } from '../../domain/policies/scout-round.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
-import { retryTransient, type RetryContext } from '../retry.ts';
+import type { Clock } from '../../domain/ports/clock.ts';
+import type { RunLog } from '../../domain/ports/run-log.ts';
 import {
   ListCandidates,
   type ListCandidatesOptions,
@@ -9,8 +10,12 @@ import {
   type SelectionCounts,
 } from './list-candidates.ts';
 
-export interface ScoutIssuesPorts
-  extends RetryContext, Pick<ListCandidatesPorts, 'issueSource' | 'workspace' | 'pullRequests'> {
+export interface ScoutIssuesPorts extends Pick<
+  ListCandidatesPorts,
+  'issueSource' | 'workspace' | 'pullRequests'
+> {
+  readonly clock: Clock;
+  readonly runLog: RunLog;
   readonly ledger: TaskLedger;
 }
 
@@ -41,10 +46,7 @@ export class ScoutIssues {
 
   public async execute(): Promise<ScoutResult> {
     const { ledger, runLog, clock } = this.#ports;
-    const step = { name: 'issues.list' };
-    const { candidates, ...counts } = await retryTransient(this.#ports, step, () =>
-      this.#candidates.execute(),
-    );
+    const { candidates, ...counts } = await this.#candidates.execute();
     const options = { maxAttempts: this.#options.maxAttemptsPerTask, now: clock.now() };
     for (const issue of candidates) {
       await ledger.save(FixTask.queue(issue, options));

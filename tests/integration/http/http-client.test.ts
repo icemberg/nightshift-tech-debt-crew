@@ -3,18 +3,18 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
-import { BASE_DELAY_MS, MAX_TRIES } from '../../../src/domain/policies/backoff.ts';
+import { rateLimitWaiter } from '../../../src/application/rate-limits.ts';
+import { PermanentError, RateLimitedError, TransientError } from '../../../src/domain/errors.ts';
 import {
   FetchHttpClient,
   type FetchHttpClientOptions,
 } from '../../../src/infrastructure/http/fetch-http-client.ts';
 import { getJson } from '../../../src/infrastructure/http/http-client.ts';
-import { RetryingHttpClient } from '../../../src/infrastructure/http/retrying-http-client.ts';
+import { RateLimitedHttpClient } from '../../../src/infrastructure/http/rate-limited-http-client.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW } from '../../support/domain.ts';
-import { FixedClock } from '../../support/fakes/fixed-clock.ts';
 import { closeServer, listenOnLoopback, type ListeningServer } from '../../support/http-stub.ts';
+import { aWorld } from '../../support/use-case-world.ts';
 
 type Answer = (response: ServerResponse, request: IncomingMessage) => void;
 
@@ -72,7 +72,28 @@ describe('HTTP clients', { timeout: 20_000 }, () => {
       expect(await get()).toBe('');
     });
 
-    it.each([429, 500, 502, 503, 504])('reports HTTP %i as transient', async (code) => {
+    it.each<[string, number, Record<string, string>, number]>([
+      ['429 with seconds', 429, { 'retry-after': '7' }, 7_000],
+      ['429 with a date', 429, { 'retry-after': 'Thu, 01 Jan 2026 22:02:00 GMT' }, 120_000],
+      ['429 with a reset', 429, { 'x-ratelimit-reset': '45' }, 45_000],
+      ['429 without a word', 429, {}, 60_000],
+      ['403 with Retry-After', 403, { 'retry-after': '90' }, 90_000],
+      ['503 with Retry-After', 503, { 'retry-after': '300' }, 300_000],
+    ])('reads HTTP %s as a rate limit', async (_what, code, headers, waitMs) => {
+      answers = [(response) => response.writeHead(code, headers).end()];
+
+      const error = await rejectionOf(get({ now: () => NOW }));
+
+      expect(error).toBeInstanceOf(RateLimitedError);
+      expect(error).toMatchObject({
+        code: 'RATE_LIMITED',
+        service: 'test',
+        waitMs,
+        context: { request: 'test.get', status: code },
+      });
+    });
+
+    it.each([500, 502, 503, 504])('reports HTTP %i as transient', async (code) => {
       answers = [status(code)];
 
       const error = await rejectionOf(get());
@@ -178,35 +199,40 @@ describe('HTTP clients', { timeout: 20_000 }, () => {
     });
   });
 
-  describe('RetryingHttpClient', () => {
-    function retrying(clock: FixedClock): Promise<string> {
-      const client = new RetryingHttpClient(new FetchHttpClient(), { clock, random: () => 0.5 });
-      return client.get({ name: 'test.get', url: listening.origin });
+  describe('RateLimitedHttpClient', () => {
+    function waiting() {
+      const world = aWorld();
+      const endsAt = new Date(NOW.getTime() + 3_600_000);
+      const direct = new FetchHttpClient({ now: () => world.clock.now() });
+      const client = new RateLimitedHttpClient(direct, rateLimitWaiter({ ...world, endsAt }));
+      const request = { name: 'sonar.issues', url: listening.origin, headers: { 'x-a': 'b' } };
+      return { world, ask: () => client.get(request) };
     }
 
-    it('retries 429 and 5xx with growing waits, then returns the body', async () => {
-      const clock = new FixedClock();
-      answers = [status(429), status(503), status(200, 'ok')];
+    it('waits exactly as long as asked, then sends the same request again', async () => {
+      const { world, ask } = waiting();
+      answers = [
+        (response) => response.writeHead(429, { 'retry-after': '7' }).end(),
+        status(200, 'ok'),
+      ];
 
-      expect(await retrying(clock)).toBe('ok');
-      expect(received).toHaveLength(3);
-      expect(clock.now().getTime() - NOW.getTime()).toBe(BASE_DELAY_MS / 2 + BASE_DELAY_MS);
+      expect(await ask()).toBe('ok');
+
+      expect(world.clock.now().getTime() - NOW.getTime()).toBe(7_000);
+      expect(received.map((headers) => headers['x-a'])).toEqual(['b', 'b']);
+      expect(await world.runLog.readAll()).toMatchObject([
+        { event: 'rate_limit.waiting', data: { service: 'sonar', waitMs: 7_000 } },
+      ]);
     });
 
-    it(`gives up after ${String(MAX_TRIES)} tries`, async () => {
-      answers = [status(503)];
-
-      expect(await rejectionOf(retrying(new FixedClock()))).toMatchObject({ code: 'HTTP_503' });
-      expect(received).toHaveLength(MAX_TRIES);
-    });
-
-    it.each([400, 401, 403, 404])('never retries HTTP %i', async (code) => {
-      const clock = new FixedClock();
+    it.each([400, 401, 403, 404, 500, 503])('sends nothing again after HTTP %i', async (code) => {
+      const { world, ask } = waiting();
       answers = [status(code), status(200, 'ok')];
 
-      expect(await rejectionOf(retrying(clock))).toBeInstanceOf(PermanentError);
+      await rejectionOf(ask());
+
       expect(received).toHaveLength(1);
-      expect(clock.now()).toEqual(NOW);
+      expect(world.clock.now()).toEqual(NOW);
     });
   });
 });

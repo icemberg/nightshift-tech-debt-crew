@@ -19,11 +19,21 @@ const ENDINGS: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
     'QUOTA_REACHED',
     'The shift stopped early: the aicredits wallet is empty, or the budget of its key is used up. Top up and start it again to go on',
   ],
-  ['RATE_LIMITED', 'The shift stopped early: aicredits asked to wait past SHIFT_END_TIME'],
+  ['RATE_LIMITED', 'The shift stopped early: a service asked to wait past SHIFT_END_TIME'],
+  [
+    'TESTS_CANNOT_RUN',
+    'The shift stopped early: Maven misses files that the offline sandbox needs. Run: npm start -- prefetch',
+  ],
   [
     'TOO_LATE',
     'Nothing was done: SHIFT_END_TIME is past and the next night begins 6 hours after it. Set a later SHIFT_END_TIME to start now',
   ],
+]);
+
+/** A person must do something before another shift can go on. */
+const FAILED_ENDINGS: ReadonlySet<ShiftEnding> = new Set<ShiftEnding>([
+  'CIRCUIT_OPEN',
+  'TESTS_CANNOT_RUN',
 ]);
 
 /**
@@ -74,7 +84,7 @@ async function runNight(
       return { lines, exitCode: 1 };
     }
     const summary = summaryLines(await open.crew.buildNightSummary.execute());
-    return { lines: [...lines, ...summary], exitCode: ending === 'CIRCUIT_OPEN' ? 1 : 0 };
+    return { lines: [...lines, ...summary], exitCode: FAILED_ENDINGS.has(ending) ? 1 : 0 };
   } finally {
     open.close();
   }

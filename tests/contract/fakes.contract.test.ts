@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { TransientError } from '../../src/domain/errors.ts';
+import type { Service } from '../../src/domain/ports/service-health.ts';
 import { compareCodeUnits } from '../support/compare-code-units.ts';
 import { FakeCodeFixer } from '../support/fakes/fake-code-fixer.ts';
 import { FakeIssueSource } from '../support/fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from '../support/fakes/fake-pull-request-host.ts';
 import { FakeQualityGate } from '../support/fakes/fake-quality-gate.ts';
 import { FakeReportPublisher } from '../support/fakes/fake-report-publisher.ts';
+import { FakeServiceHealth } from '../support/fakes/fake-service-health.ts';
 import { FakeTestRunner } from '../support/fakes/fake-test-runner.ts';
 import { FakeWorkspace } from '../support/fakes/fake-workspace.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
@@ -23,6 +25,7 @@ import { pullRequestHostContract } from './suites/pull-request-host-contract.ts'
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
+import { serviceHealthContract } from './suites/service-health-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
@@ -45,6 +48,16 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'pull-request-host': registerPullRequestHost,
   'quality-gate': registerQualityGate,
   'test-runner': registerTestRunner,
+  'service-health': () => {
+    serviceHealthContract('FakeServiceHealth', () => {
+      const port = new FakeServiceHealth(new FixedClock());
+      const breakDown = (...services: Service[]): Promise<void> => {
+        port.breakFor(60_000, ...services);
+        return done();
+      };
+      return Promise.resolve({ port, driver: { breakDown } });
+    });
+  },
   'test-baselines': () => {
     testBaselinesContract('InMemoryTestBaselines', () =>
       Promise.resolve({ port: new InMemoryTestBaselines(), driver: undefined }),

@@ -6,6 +6,7 @@ import {
   AttemptCommitMismatchError,
   PermanentError,
   TaskNotFoundError,
+  TransientError,
 } from '../../../src/domain/errors.ts';
 import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import type { QualityGate } from '../../../src/domain/ports/quality-gate.ts';
@@ -364,6 +365,30 @@ describe('VerifyFix', () => {
 
     expect(result.status).toBe('NEEDS_HUMAN');
     expect(world.clock.now().getTime() - openedAt).toBe(TEN_MINUTES);
+  });
+
+  it.each([
+    ['a rate limit', [{ event: 'rate_limit.waiting', data: { waitMs: 8 * 60_000 } }]],
+    ['an outage', [{ event: 'shift.waiting', data: {} }]],
+  ])('leaves %s out of the gate deadline', async (_what, entries) => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    const down: QualityGate = {
+      status: () => Promise.reject(new TransientError('HTTP_503', 'down')),
+    };
+    await rejectionOf(
+      new VerifyFix({ ...world, gate: down }, VERIFY_DEFAULTS).execute({ key: 'AX-1' }),
+    );
+    for (const entry of entries) {
+      await world.runLog.append({ level: 'warn', ...entry });
+    }
+    world.clock.advance(8 * 60_000);
+    await world.runLog.append({ level: 'warn', event: 'shift.continued', data: {} });
+    world.clock.advance(5 * 60_000);
+    // Analysed only after a few more polls, well past ten minutes on the clock.
+    world.gate.analyse(1, analysis(OTHER), analysis(OTHER), analysis(OTHER), analysis(sha));
+
+    expect((await verifyFix(world).execute({ key: 'AX-1' })).status).toBe('READY');
   });
 
   it('refuses when the branch does not hold the recorded commit', async () => {

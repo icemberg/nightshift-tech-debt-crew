@@ -5,7 +5,7 @@ import { rejectionOf } from '../../contract/suites/contract.ts';
 import { canaryMarker } from '../../support/canary-secrets.ts';
 import { everythingShownBy } from '../../support/error-text.ts';
 import { ScriptedModelServer } from '../../support/scripted-model-server.ts';
-import { retryingHttp } from '../../support/sonar.ts';
+import { directHttp } from '../../support/sonar.ts';
 
 describe('aicreditsBalanceCheck', () => {
   const apiKey = canaryMarker('aicredits');
@@ -20,7 +20,7 @@ describe('aicreditsBalanceCheck', () => {
   });
 
   function runCheck(): ReturnType<ReturnType<typeof aicreditsBalanceCheck>['run']> {
-    return aicreditsBalanceCheck(retryingHttp(), { baseUrl: server.url, apiKey }).run();
+    return aicreditsBalanceCheck(directHttp(), { baseUrl: server.url, apiKey }).run();
   }
 
   it('asks for the credits with the key and says the balance in rupees', async () => {

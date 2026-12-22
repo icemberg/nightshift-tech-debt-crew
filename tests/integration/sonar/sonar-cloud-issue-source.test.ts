@@ -7,7 +7,7 @@ import {
   SONAR_PROJECT,
   anApiIssue,
   connectionTo,
-  retryingHttp,
+  directHttp,
   startStubSonar,
 } from '../../support/sonar.ts';
 import type { StubSonarServer } from '../../support/stub-sonar-server.ts';
@@ -24,7 +24,7 @@ describe('SonarCloudIssueSource', { timeout: 20_000 }, () => {
   });
 
   function source(token?: string): SonarCloudIssueSource {
-    return new SonarCloudIssueSource(retryingHttp(), connectionTo(server, token));
+    return new SonarCloudIssueSource(directHttp(), connectionTo(server, token));
   }
 
   function seed(count: number): void {
@@ -83,17 +83,11 @@ describe('SonarCloudIssueSource', { timeout: 20_000 }, () => {
     expect(server.requests()).toHaveLength(20);
   });
 
-  it('recovers from a short outage', async () => {
-    seed(1);
-    server.failNext(503, 2);
-
-    expect(await source().listOpenIssues()).toHaveLength(1);
-  });
-
-  it('reports an outage that lasts as transient', async () => {
+  it('reports an outage as transient after one try, for the shift to wait it out', async () => {
     server.failNext(503, 10);
 
     expect(await rejectionOf(source().listOpenIssues())).toBeInstanceOf(TransientError);
+    expect(server.requests()).toHaveLength(1);
   });
 
   it('reports a rejected token at once', async () => {

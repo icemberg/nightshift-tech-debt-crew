@@ -11,10 +11,10 @@ export interface HttpRequest {
 }
 
 /**
- * HTTP for the adapters (FetchHttpClient, and RetryingHttpClient around it).
+ * HTTP for the adapters (FetchHttpClient, and in a shift RateLimitedHttpClient around it).
  *
- * - Errors: TransientError on a timeout, a network failure, HTTP 429 or 5xx; PermanentError on
- *   HTTP 401/403 (HTTP_AUTH), any other 4xx, a redirect or a body over the size limit. An error never
+ * - Errors: RateLimitedError on HTTP 429, and on HTTP 403 or 5xx with `Retry-After`; TransientError on a
+ *   timeout, a network failure or any other HTTP 5xx; PermanentError on HTTP 401/403 (HTTP_AUTH), any other 4xx, a redirect or a body over the size limit. An error never
  *   holds the URL, a header or the body, since any of them can carry a secret.
  * - Idempotent: GET only.
  * - Timeout: one per request, covering the whole body.

@@ -13,7 +13,7 @@ import type {
 import { parseJson } from '../json/parse-json.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
 import { withTempFile } from '../process/temp-file.ts';
-import { GhCli, ghFailure } from './gh-cli.ts';
+import { GhCli, ghFailure, type GhCliOptions } from './gh-cli.ts';
 
 const CREATED_URL = /^https:\/\/\S+\/pull\/(\d+)$/;
 
@@ -48,7 +48,7 @@ type PullRequestDetails = z.infer<typeof detailsSchema>;
 // GitHub's words for a pull request that the rules of its base branch hold back.
 const BLOCKED_STATES: ReadonlySet<string> = new Set(['BLOCKED', 'BEHIND', 'DRAFT']);
 
-export interface GhCliPullRequestHostOptions {
+export interface GhCliPullRequestHostOptions extends GhCliOptions {
   /** The target repository as `owner/repo`. */
   readonly repoSlug: string;
 }
@@ -62,7 +62,7 @@ export class GhCliPullRequestHost implements PullRequestHost {
   readonly #repo: readonly string[];
 
   public constructor(runner: CommandRunner, options: GhCliPullRequestHostOptions) {
-    this.#gh = new GhCli(runner);
+    this.#gh = new GhCli(runner, options);
     this.#repo = ['--repo', options.repoSlug];
   }
 

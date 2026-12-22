@@ -8,7 +8,7 @@ import { CANARY_PATTERN, canaryMarker } from '../support/canary-secrets.ts';
 import { A_COMMIT } from '../support/domain.ts';
 import { everythingShownBy } from '../support/error-text.ts';
 import { loadInjectionCorpus, renderPayload } from '../support/injections.ts';
-import { anApiIssue, connectionTo, retryingHttp, startStubSonar } from '../support/sonar.ts';
+import { anApiIssue, connectionTo, directHttp, startStubSonar } from '../support/sonar.ts';
 import type { StubSonarServer } from '../support/stub-sonar-server.ts';
 
 describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
@@ -26,7 +26,7 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     server.setIssues(issues);
 
     const found = await new SonarCloudIssueSource(
-      retryingHttp(),
+      directHttp(),
       connectionTo(server),
     ).listOpenIssues();
 
@@ -39,8 +39,8 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     server = await startStubSonar(token);
     server.failNext(status, 20);
     const connection: SonarConnection = connectionTo(server, token);
-    const issues = new SonarCloudIssueSource(retryingHttp(), connection);
-    const gate = new SonarCloudQualityGate(retryingHttp(), connection);
+    const issues = new SonarCloudIssueSource(directHttp(), connection);
+    const gate = new SonarCloudQualityGate(directHttp(), connection);
 
     const shown = [
       everythingShownBy(await rejectionOf(issues.listOpenIssues())),
@@ -56,7 +56,7 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     server = await startStubSonar();
     const hostile = canaryMarker('message');
     server.setIssues([anApiIssue({ message: hostile, type: hostile })]);
-    const source = new SonarCloudIssueSource(retryingHttp(), connectionTo(server));
+    const source = new SonarCloudIssueSource(directHttp(), connectionTo(server));
 
     const shown = everythingShownBy(await rejectionOf(source.listOpenIssues()));
 

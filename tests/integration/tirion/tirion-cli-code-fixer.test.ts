@@ -204,6 +204,15 @@ describe('TirionCliCodeFixer', () => {
       });
     });
 
+    it('passes a lost connection on as transient, whatever the exit code', async () => {
+      const stdout = tirionResult({ exit_classification: 'connection_lost', error: 'no route' });
+
+      expect(await rejectionOf(fixWith({ exitCode: 1, stdout }))).toMatchObject({
+        name: 'TransientError',
+        code: 'TIRION_RETRY',
+      });
+    });
+
     const notStarted = tirionResult({
       session_id: undefined,
       model_steps: 0,

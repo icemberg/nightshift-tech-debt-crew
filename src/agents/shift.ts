@@ -1,9 +1,8 @@
 import type { EscalateTask } from '../application/use-cases/escalate-task.ts';
 import type { PublishReport } from '../application/use-cases/publish-report.ts';
-import { DomainError } from '../domain/errors.ts';
 import type { FixTaskState } from '../domain/model/fix-task.ts';
 import { isBudgetReached, nightSpend, SHIFT_RESUMED_EVENT } from '../domain/policies/budget.ts';
-import { CircuitBreaker } from '../domain/policies/circuit-breaker.ts';
+import { CircuitBreaker, countsForBreaker } from '../domain/policies/circuit-breaker.ts';
 import { nextStepOf } from '../domain/policies/next-step.ts';
 import {
   SHIFT_ENDED_EVENT,
@@ -15,9 +14,10 @@ import { reporterInput } from './inputs.ts';
 import type { IssueEnding, IssueRuns } from './issue-runs.ts';
 import type { ModelStop } from './model-calls.ts';
 import { ScoutRounds, type ScoutRoundsParts } from './scout-rounds.ts';
-import { codeOf, stopsTheShift } from './shift-stop.ts';
+import { codeOf, nightEndingOf, stopsTheShift } from './shift-stop.ts';
+import { StepRecovery, type Step, type StepRecoveryParts } from './step-recovery.ts';
 
-export interface ShiftParts extends ScoutRoundsParts {
+export interface ShiftParts extends ScoutRoundsParts, StepRecoveryParts {
   readonly reporter: AgentCall;
   readonly issueRuns: Pick<IssueRuns, 'work'>;
   /** Why a model vendor takes no more calls tonight, once that has happened. */
@@ -37,25 +37,31 @@ export interface ShiftOptions {
 }
 
 /** TOO_LATE: the shift began after its end, with nothing to resume, so it did nothing. */
-export type ShiftEnding = 'SHIFT_OVER' | 'BUDGET_REACHED' | 'CIRCUIT_OPEN' | 'TOO_LATE' | ModelStop;
+export type ShiftEnding =
+  'SHIFT_OVER' | 'BUDGET_REACHED' | 'CIRCUIT_OPEN' | 'TESTS_CANNOT_RUN' | 'TOO_LATE' | ModelStop;
 
 const WHY: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
   ['SHIFT_OVER', 'SHIFT_END_TIME came'],
   ['BUDGET_REACHED', 'MAX_RUN_USD was reached'],
   ['CIRCUIT_OPEN', 'too many steps failed in a row for reasons outside the crew'],
   ['QUOTA_REACHED', 'the aicredits wallet is empty, or the budget of its key is used up'],
-  ['RATE_LIMITED', 'aicredits asked to wait past SHIFT_END_TIME'],
+  ['RATE_LIMITED', 'a service asked to wait past SHIFT_END_TIME'],
+  ['TESTS_CANNOT_RUN', 'Maven misses files that the offline sandbox needs; prefetch fetches them'],
 ]);
 
 /**
  * One night's work (ARCHITECTURE.md §8): scout when the queue is empty, take one issue at a time, and write
- * the report at the end. An error ends its task, not the night; only a stop signal or broken records do.
+ * the report at the end. An outage is waited out (StepRecovery). Any other error ends its task, not the night;
+ * only a stop signal or broken records do.
  */
 export class Shift {
   readonly #parts: ShiftParts;
   readonly #options: ShiftOptions;
   readonly #breaker: CircuitBreaker;
   readonly #rounds: ScoutRounds;
+  readonly #recovery: StepRecovery;
+  /** Set by an error that every later task would meet too. */
+  #nightEnding: ShiftEnding | undefined;
   /** The tasks this process has worked on: none is taken twice, whatever state it was left in. */
   readonly #handled = new Set<string>();
 
@@ -63,6 +69,7 @@ export class Shift {
     this.#parts = parts;
     this.#options = options;
     this.#breaker = new CircuitBreaker(options.maxConsecutiveFailures);
+    this.#recovery = new StepRecovery(parts, options.endsAt);
     this.#rounds = new ScoutRounds(parts, {
       intervalMinutes: options.scoutIntervalMinutes,
       onListed: () => {
@@ -104,9 +111,9 @@ export class Shift {
       }
       const task = await this.#nextTask();
       const isNewWork = task === undefined || task.status === 'QUEUED';
-      const modelStop = this.#parts.modelStop();
-      if (isNewWork && modelStop !== undefined) {
-        return modelStop;
+      const stop = this.#nightEnding ?? this.#parts.modelStop();
+      if (isNewWork && stop !== undefined) {
+        return stop;
       }
       if (isNewWork && this.#isOver()) {
         return 'SHIFT_OVER';
@@ -145,7 +152,7 @@ export class Shift {
       await this.#parts.clock.wait(Math.min(wait, this.#options.endsAt.getTime() - this.#now()));
       return;
     }
-    await this.#isolated(undefined, () => this.#rounds.run());
+    await this.#isolated(undefined, (isAgain) => this.#rounds.run(isAgain));
   }
 
   /** The Reporter writes the report. When it publishes none, code does, with the same numbers. */
@@ -169,27 +176,48 @@ export class Shift {
   }
 
   /** Keeps a failure inside its step: the task goes to a human, and the night goes on. */
-  async #isolated(key: string | undefined, step: () => Promise<unknown>): Promise<void> {
-    try {
-      await step();
-    } catch (error) {
-      if (stopsTheShift(error)) {
-        throw error;
-      }
-      const code = codeOf(error);
-      const event = key === undefined ? 'scout.failed' : 'task.failed';
-      await this.#log(event, { code, error }, 'error', key);
-      if (key !== undefined) {
-        const reason = `The crew failed (${code}): ${error instanceof Error ? error.message : String(error)}`;
-        await this.#parts.escalateTask.execute({ key, reason });
-      }
-      await this.#countFailure(error);
+  async #isolated(key: string | undefined, step: Step): Promise<void> {
+    const result = await this.#recovery.run(step, key);
+    if (result.kind === 'DONE') {
+      return;
+    }
+    const { error } = result;
+    if (stopsTheShift(error)) {
+      throw error;
+    }
+    const nightEnding = nightEndingOf(error);
+    this.#nightEnding ??= nightEnding;
+    if (nightEnding !== undefined || result.kind === 'OUTLASTED') {
+      await this.#park(key, error);
+    } else {
+      await this.#failed(key, error);
     }
   }
 
-  /** A refusal of the crew's own rules says nothing about the world outside, so it does not count. */
+  /** Leaves the task as it is: nothing is wrong with it, and what it has reached is in the ledger. */
+  async #park(key: string | undefined, error: unknown): Promise<void> {
+    const code = codeOf(error);
+    if (key === undefined) {
+      await this.#log('scout.failed', { code, error }, 'warn');
+      return;
+    }
+    const status = (await this.#parts.ledger.get(key))?.status;
+    await this.#log('task.parked', { status, code }, 'warn', key);
+  }
+
+  async #failed(key: string | undefined, error: unknown): Promise<void> {
+    const code = codeOf(error);
+    const event = key === undefined ? 'scout.failed' : 'task.failed';
+    await this.#log(event, { code, error }, 'error', key);
+    if (key !== undefined) {
+      const reason = `The crew failed (${code}): ${error instanceof Error ? error.message : String(error)}`;
+      await this.#parts.escalateTask.execute({ key, reason });
+    }
+    await this.#countFailure(error);
+  }
+
   async #countFailure(error: unknown): Promise<void> {
-    if (error instanceof DomainError) {
+    if (!countsForBreaker(error)) {
       return;
     }
     this.#breaker.recordFailure();

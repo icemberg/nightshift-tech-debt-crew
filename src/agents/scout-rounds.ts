@@ -1,4 +1,5 @@
 import type { ScoutIssues } from '../application/use-cases/scout-issues.ts';
+import { TransientError } from '../domain/errors.ts';
 import {
   lastScoutRound,
   SCOUT_SELECTED_EVENT,
@@ -52,13 +53,16 @@ export class ScoutRounds {
     return this.#nextAt - this.#now();
   }
 
-  /** Runs a new round, or the rest of the one a crash cut short. */
-  public async run(): Promise<void> {
+  /**
+   * Runs a new round, or the rest of one that was cut short: by a crash, or by the failure after which the
+   * shift runs this step again.
+   */
+  public async run(isAgain = false): Promise<void> {
     const intervalMs = this.#options.intervalMinutes * 60_000;
     // Holds when the round fails: then the next try is an interval away, also for a round resumed late.
     this.#nextAt = this.#now() + intervalMs;
-    const startedAt = await this.#begin();
-    await this.#scout();
+    const startedAt = await this.#begin(isAgain);
+    await this.#scout(isAgain);
     this.#nextAt = startedAt + intervalMs;
   }
 
@@ -70,9 +74,10 @@ export class ScoutRounds {
   }
 
   /** Returns when the round started. */
-  async #begin(): Promise<number> {
+  async #begin(isAgain: boolean): Promise<number> {
     const { ledger, runLog } = this.#parts;
-    const last = this.#mayResume ? lastScoutRound(await runLog.readAll()) : undefined;
+    const mayResume = this.#mayResume || isAgain;
+    const last = mayResume ? lastScoutRound(await runLog.readAll()) : undefined;
     this.#mayResume = false;
     if (last?.isFinished === false) {
       return last.startedAt;
@@ -83,8 +88,11 @@ export class ScoutRounds {
     return startedAt;
   }
 
-  /** The Scout chooses among the candidates. When it queues none of them, code queues them all. */
-  async #scout(): Promise<void> {
+  /**
+   * The Scout chooses among the candidates. When it queues none of them, code queues them all. A model that
+   * fails for a reason that may pass gets a second chance first.
+   */
+  async #scout(isAgain: boolean): Promise<void> {
     const { board, scout, ledger, scoutIssues } = this.#parts;
     const { candidates, ...counts } = await board.refresh();
     this.#options.onListed();
@@ -94,8 +102,11 @@ export class ScoutRounds {
     }
     const before = (await ledger.all()).length;
     const ending = await scout(SCOUT_INPUT);
-    if (ending.kind === 'failed' && (ending.source === 'tool' || stopsTheShift(ending.error))) {
-      throw ending.error;
+    if (ending.kind === 'failed') {
+      const mayPass = ending.error instanceof TransientError && !isAgain;
+      if (ending.source === 'tool' || mayPass || stopsTheShift(ending.error)) {
+        throw ending.error;
+      }
     }
     const queued = (await ledger.all()).slice(before).map(({ issue }) => issue.key);
     if (queued.length > 0) {

@@ -6,7 +6,7 @@ import type { HttpClient } from '../../../src/infrastructure/http/http-client.ts
 import { SonarCloudQualityGate } from '../../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { A_COMMIT } from '../../support/domain.ts';
-import { SONAR_PROJECT, connectionTo, retryingHttp, startStubSonar } from '../../support/sonar.ts';
+import { SONAR_PROJECT, connectionTo, directHttp, startStubSonar } from '../../support/sonar.ts';
 import type { StubSonarServer } from '../../support/stub-sonar-server.ts';
 
 const OTHER_COMMIT = 'beef'.padEnd(40, '0');
@@ -25,7 +25,7 @@ describe('SonarCloudQualityGate', { timeout: 20_000 }, () => {
   });
 
   function status(token?: string): Promise<GateResult> {
-    const gate = new SonarCloudQualityGate(retryingHttp(), connectionTo(server, token));
+    const gate = new SonarCloudQualityGate(directHttp(), connectionTo(server, token));
     return gate.status({ pr: 7, sha: A_COMMIT });
   }
 
@@ -59,13 +59,11 @@ describe('SonarCloudQualityGate', { timeout: 20_000 }, () => {
     expect(server.requests()).toHaveLength(1);
   });
 
-  it('recovers from a short outage and reports a long one as transient', async () => {
-    server.analyse(7, { sha: A_COMMIT, status: 'PASSED', failedConditions: [] });
-    server.failNext(503, 2);
-    expect((await status()).status).toBe('PASSED');
-
+  it('reports an outage as transient after one try, never as PENDING', async () => {
     server.failNext(503, 10);
+
     expect(await rejectionOf(status())).toBeInstanceOf(TransientError);
+    expect(server.requests()).toHaveLength(1);
   });
 
   it('reports a rejected token as permanent, never as PENDING', async () => {

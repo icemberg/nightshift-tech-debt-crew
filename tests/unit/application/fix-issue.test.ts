@@ -250,12 +250,9 @@ describe('FixIssue', () => {
     expect(world.workspace.commitsOn('nightshift/AX-1')).toEqual([]);
   });
 
-  it('remembers what a failed try of the fixer changed beside the diff', async () => {
+  it('does not forget changed git settings because the fixer then failed for another reason', async () => {
     const world = await fixedWorld();
-    world.fixer.willRun(
-      { error: transient(), gitSettings: ['.git/info/exclude'] },
-      { edits: { [APP]: APP_FIXED } },
-    );
+    world.fixer.willRun({ error: transient(), gitSettings: ['.git/info/exclude'] });
 
     const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
 
@@ -284,7 +281,7 @@ describe('FixIssue', () => {
     expect(result.reason).toMatch(/^Attempts exhausted \(1 of 1\)/);
   });
 
-  it('retries a transient fixer failure from a clean tree', async () => {
+  it('goes on with the same attempt from a clean tree after a transient failure', async () => {
     const world = await fixedWorld();
     let calls = 0;
     const flaky: CodeFixer = {
@@ -299,28 +296,17 @@ describe('FixIssue', () => {
     };
     world.fixer.willRun({ edits: { [APP]: APP_FIXED } });
 
-    const result = await new FixIssue({ ...world, fixer: flaky }, FIX_DEFAULTS).execute({
-      key: 'AX-1',
-      brief: BRIEF,
-      attempt: 1,
-    });
+    const use = new FixIssue({ ...world, fixer: flaky }, FIX_DEFAULTS);
+    const input = { key: 'AX-1', brief: BRIEF, attempt: 1 };
 
-    expect(result.status).toBe('FIXED');
-    expect((await world.ledger.get('AX-1'))?.attempts.at(-1)?.changedFiles).toEqual([APP]);
-    expect(world.runLog.names()).toContain('retry.scheduled');
-  });
-
-  it('throws after three transient failures and leaves the task FIXING', async () => {
-    const world = await fixedWorld();
-    world.fixer.willRun({ error: transient() }, { error: transient() }, { error: transient() });
-
-    const error = await rejectionOf(
-      fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 }),
-    );
+    const error = await rejectionOf(use.execute(input));
+    const statusAfterFailure = (await world.ledger.get('AX-1'))?.status;
+    const result = await use.execute(input);
 
     expect(error).toBeInstanceOf(TransientError);
-    expect(world.fixer.requests()).toHaveLength(3);
-    expect((await world.ledger.get('AX-1'))?.status).toBe('FIXING');
+    expect(statusAfterFailure).toBe('FIXING');
+    expect(result.status).toBe('FIXED');
+    expect((await world.ledger.get('AX-1'))?.attempts).toMatchObject([{ changedFiles: [APP] }]);
   });
 
   it('goes on with the same attempt after the crew was stopped in the middle of a fix', async () => {

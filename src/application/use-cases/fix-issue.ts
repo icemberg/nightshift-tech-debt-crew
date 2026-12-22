@@ -1,9 +1,11 @@
+import { TransientError } from '../../domain/errors.ts';
 import type { FixTask } from '../../domain/model/fix-task.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
 import { isBudgetReached, nightSpend } from '../../domain/policies/budget.ts';
 import type { DiffStats } from '../../domain/policies/fix-limits.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
 import { testFilePaths } from '../../domain/policies/test-weakening.ts';
+import type { Clock } from '../../domain/ports/clock.ts';
 import type { CodeFixer, FixOutcome } from '../../domain/ports/code-fixer.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import type { AttemptCommit, HiddenChanges, Workspace } from '../../domain/ports/workspace.ts';
@@ -14,10 +16,10 @@ import {
   type FixVerdict,
 } from '../fix-review.ts';
 import { announceHandOver, type PullRequestUpdatePorts } from '../pull-request-updates.ts';
-import { retryTransient, type RetryContext } from '../retry.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
-export interface FixIssuePorts extends RetryContext, PullRequestUpdatePorts {
+export interface FixIssuePorts extends PullRequestUpdatePorts {
+  readonly clock: Clock;
   readonly ledger: TaskLedger;
   readonly workspace: Workspace;
   readonly fixer: CodeFixer;
@@ -100,8 +102,7 @@ export class FixIssue {
 
   async #fix(task: FixTask, brief: string): Promise<FixIssueResult> {
     const { workspace } = this.#ports;
-    const step = { name: 'workspace.prepareBranch', taskKey: task.key };
-    await retryTransient(this.#ports, step, () => workspace.prepareBranch(task));
+    await workspace.prepareBranch(task);
     const existing = await workspace.attemptCommit(task);
     if (existing !== undefined) {
       return this.#resume(task, existing);
@@ -139,8 +140,9 @@ export class FixIssue {
   }
 
   /**
-   * Runs the fixer between watchHiddenChanges and undoHiddenChanges, on every try, so that nothing it
-   * changed beside the diff is left for the next git command; returns what all tries changed so.
+   * Runs the fixer between watchHiddenChanges and undoHiddenChanges, so that nothing it changed beside the
+   * diff is left for the next git command. A transient failure is thrown on, for the shift to run the step
+   * again, unless this run changed git's own settings: that must not be forgotten.
    */
   async #runFixer(
     task: FixTask,
@@ -151,23 +153,16 @@ export class FixIssue {
     const feedback =
       task.lastFeedback === undefined ? undefined : untrusted(task.lastFeedback, max);
     const request = { task, brief: untrusted(brief, max), feedback };
-    const found = { gitSettings: new Set<string>(), ignoredFiles: new Set<string>() };
-    const tryOnce = async (): Promise<FixOutcome> => {
-      await workspace.watchHiddenChanges(task);
-      try {
-        return await fixer.fix(request);
-      } finally {
-        const hidden = await workspace.undoHiddenChanges(task);
-        hidden.gitSettings.forEach((path) => found.gitSettings.add(path));
-        hidden.ignoredFiles.forEach((path) => found.ignoredFiles.add(path));
-      }
-    };
-    // A failed try may have left half an edit behind: start each new try from a clean tree.
-    const beforeRetry = (): Promise<void> => workspace.reset(task);
-    const step = { name: 'fixer.fix', taskKey: task.key, beforeRetry };
-    const outcome = await retryTransient(this.#ports, step, tryOnce);
-    const hidden = { gitSettings: [...found.gitSettings], ignoredFiles: [...found.ignoredFiles] };
-    return { outcome, hidden };
+    await workspace.watchHiddenChanges(task);
+    const [run] = await Promise.allSettled([fixer.fix(request)]);
+    const hidden = await workspace.undoHiddenChanges(task);
+    if (run.status === 'fulfilled') {
+      return { outcome: run.value, hidden };
+    }
+    if (run.reason instanceof TransientError && hidden.gitSettings.length > 0) {
+      return { outcome: { status: 'FAILED', summary: run.reason.message }, hidden };
+    }
+    throw run.reason;
   }
 
   async #acceptIfClean(

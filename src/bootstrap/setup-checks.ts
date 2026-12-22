@@ -1,9 +1,12 @@
 import { isAicreditsModel } from '../config/models.ts';
 import type { Config, TestSandbox } from '../config/schema.ts';
+import { DockerCli } from '../infrastructure/build/docker-cli.ts';
 import { localRepositoryArgs } from '../infrastructure/build/maven-test-runner.ts';
+import { GhCli } from '../infrastructure/github/gh-cli.ts';
 import { aicreditsBalanceCheck } from '../infrastructure/setup/aicredits-balance-check.ts';
 import { dockerChecks } from '../infrastructure/setup/docker-checks.ts';
 import { writableFolderCheck } from '../infrastructure/setup/folder-check.ts';
+import type { ServiceProbe } from '../infrastructure/setup/probed-service-health.ts';
 import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
 import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
 import { targetRepoCheck } from '../infrastructure/setup/target-repo-check.ts';
@@ -54,6 +57,26 @@ export function settingsChecks(config: Config, platform: Platform): readonly Set
       ? []
       : [writableFolderCheck('Maven repository', MAVEN_REPO_LOCAL)]),
     ...balanceChecks(config, platform),
+  ];
+}
+
+/** One cheap question to each service a shift needs, mostly the ones doctor asks. */
+export function serviceProbes(config: Config, platform: Platform): readonly ServiceProbe[] {
+  const { runner, clock } = platform;
+  const sonar = sonarProjectCheck(createHttp(clock), sonarConnection(config, platform));
+  const docker = new DockerCli(runner);
+  // Not `gh auth status`: without a network it says that the token is invalid.
+  const gh = new GhCli(runner);
+  return [
+    { service: 'github', ask: () => gh.output(['api', 'rate_limit']) },
+    { service: 'sonarqube', ask: sonar.run },
+    ...balanceChecks(config, platform).map(({ run }): ServiceProbe => ({
+      service: 'aicredits',
+      ask: run,
+    })),
+    ...(config.TEST_SANDBOX === 'docker'
+      ? [{ service: 'docker', ask: () => docker.serverVersion() } as const]
+      : []),
   ];
 }
 

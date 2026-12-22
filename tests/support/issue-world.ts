@@ -9,7 +9,7 @@ import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { TOOL_TEXT_CHARS } from './agent-tools.ts';
 import { startAgentWorld, type AgentWorld, type AgentWorldOptions } from './agent-world.ts';
 import { makeTempDir, removeTree } from './harness-fs.ts';
-import type { ScriptedTurn } from './scripted-model-server.ts';
+import type { ModelScript } from './scripted-model-server.ts';
 import { aWorld, queueTask, verifyFix, type World } from './use-case-world.ts';
 
 export interface IssueWorldOptions extends AgentWorldOptions {
@@ -41,7 +41,7 @@ export async function loadOmega(): Promise<void> {
 }
 
 export async function startIssueWorld(
-  turns: readonly ScriptedTurn[],
+  turns: ModelScript,
   options: IssueWorldOptions = {},
 ): Promise<IssueWorld> {
   const { world = aWorld(), recoverStaleAfterMs, ...agentOptions } = options;

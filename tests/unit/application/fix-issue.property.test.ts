@@ -26,7 +26,7 @@ const FIXES: Readonly<Record<Kind, ScriptedFix>> = {
   empty: { outcome: { status: 'COMPLETED', summary: 'nothing to do' } },
 };
 
-/** One attempt: up to two transient failures (so the retry clears), then a result. */
+/** One attempt: up to two transient failures, then a result. */
 const attemptScripts = fc.record({
   transients: fc.integer({ min: 0, max: 2 }),
   kind: fc.constantFrom(...KINDS),
@@ -47,6 +47,20 @@ const input = (attempt: number): { key: string; brief: string; attempt: number }
   attempt,
 });
 
+/** Runs the attempt again after each transient failure, as the shift does. */
+async function runToTheEnd(world: World, attempt: number): Promise<void> {
+  for (;;) {
+    try {
+      await fixIssue(world).execute(input(attempt));
+      return;
+    } catch (error) {
+      if (!(error instanceof TransientError)) {
+        throw error;
+      }
+    }
+  }
+}
+
 describe('FixIssue properties', () => {
   it('running it twice leaves the same ledger and side effects as running it once', async () => {
     await fc.assert(
@@ -58,9 +72,9 @@ describe('FixIssue properties', () => {
           script(world, attempt);
         }
 
-        await fixIssue(once).execute(input(1));
-        await fixIssue(twice).execute(input(1));
-        await fixIssue(twice).execute(input(1));
+        await runToTheEnd(once, 1);
+        await runToTheEnd(twice, 1);
+        await runToTheEnd(twice, 1);
 
         expect(await twice.ledger.all()).toEqual(await once.ledger.all());
         expect(twice.fixer.requests()).toHaveLength(once.fixer.requests().length);
@@ -81,7 +95,7 @@ describe('FixIssue properties', () => {
           await queueTask(world, 'AX-1', maxAttempts);
           for (const [index, attempt] of attempts.entries()) {
             script(world, attempt);
-            await fixIssue(world).execute(input(index + 1));
+            await runToTheEnd(world, index + 1);
           }
 
           const task = await world.ledger.get('AX-1');

@@ -1,9 +1,10 @@
 import type { NightSummary } from '../../domain/model/night-summary.ts';
 import type { PublishOutcome, ReportPublisher } from '../../domain/ports/report-publisher.ts';
-import { retryTransient, type RetryContext } from '../retry.ts';
+import type { RunLog } from '../../domain/ports/run-log.ts';
 import type { BuildNightSummary } from './build-night-summary.ts';
 
-export interface PublishReportPorts extends RetryContext {
+export interface PublishReportPorts {
+  readonly runLog: RunLog;
   readonly publisher: ReportPublisher;
 }
 
@@ -35,10 +36,7 @@ export class PublishReport {
   public async execute(input: PublishReportInput): Promise<PublishReportResult> {
     const summary = await this.#summary.execute();
     const report = { id: input.shiftDate, summary, narrative: input.narrative };
-    const step = { name: 'report.publish' };
-    const outcome = await retryTransient(this.#ports, step, () =>
-      this.#ports.publisher.publish(report),
-    );
+    const outcome = await this.#ports.publisher.publish(report);
     const event = outcome === 'SENT' ? 'report.published' : 'report.already_sent';
     await this.#ports.runLog.append({ level: 'info', event, data: { id: input.shiftDate } });
     return Object.freeze({ outcome, summary });

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createVendorModel, type ModelFactory } from '../agents/vendor-model.ts';
+import { rateLimitWaiter, type WaitAsAsked } from '../application/rate-limits.ts';
 import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
 import { DescribeFix } from '../application/use-cases/describe-fix.ts';
 import { DescribePullRequests } from '../application/use-cases/describe-pull-requests.ts';
@@ -19,6 +20,7 @@ import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
 import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
+import type { ServiceHealth } from '../domain/ports/service-health.ts';
 import type { TestRunner } from '../domain/ports/test-runner.ts';
 import { CheckoutTestRunner } from '../infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../infrastructure/build/docker-maven-test-runner.ts';
@@ -29,7 +31,7 @@ import { GitCliWorkspace } from '../infrastructure/git/git-cli-workspace.ts';
 import { GhCliPullRequestHost } from '../infrastructure/github/gh-cli-pull-request-host.ts';
 import { FetchHttpClient } from '../infrastructure/http/fetch-http-client.ts';
 import type { HttpClient } from '../infrastructure/http/http-client.ts';
-import { RetryingHttpClient } from '../infrastructure/http/retrying-http-client.ts';
+import { RateLimitedHttpClient } from '../infrastructure/http/rate-limited-http-client.ts';
 import { JsonlRunLog } from '../infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
@@ -38,6 +40,10 @@ import type { Environment } from '../infrastructure/process/child-environment.ts
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
+import {
+  ProbedServiceHealth,
+  type ServiceProbe,
+} from '../infrastructure/setup/probed-service-health.ts';
 import { SonarCloudIssueSource } from '../infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { SONAR_CLOUD_URL, type SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
@@ -88,6 +94,12 @@ export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
   readonly publishReport: PublishReport;
 }
 
+export interface CrewOptions {
+  readonly dryRun?: boolean;
+  /** SHIFT_END_TIME of a running shift, up to which rate limits are waited out. Other commands do not wait. */
+  readonly endsAt?: Date;
+}
+
 /**
  * The use cases for one night, which has its own ledger and its own run log. `night` names their folders:
  * `nightDate`, or another name for a dry run. A dry run never pushes and opens no pull request.
@@ -96,9 +108,9 @@ export function createCrew(
   config: Config,
   platform: Platform,
   night: string,
-  { dryRun = false }: { readonly dryRun?: boolean } = {},
+  { dryRun = false, endsAt }: CrewOptions = {},
 ): Crew {
-  const ports = createPorts(config, platform, night);
+  const ports = createPorts(config, platform, night, endsAt);
   const scouting = scoutOptions(config);
   const { MAX_UNTRUSTED_TEXT_CHARS: maxUntrustedTextChars } = config;
   const buildNightSummary = new BuildNightSummary(ports);
@@ -120,32 +132,53 @@ export function createCrew(
   });
 }
 
-function createPorts(config: Config, platform: Platform, night: string): CrewPorts {
+function createPorts(
+  config: Config,
+  platform: Platform,
+  night: string,
+  endsAt: Date | undefined,
+): CrewPorts {
   const { runner, clock } = platform;
-  const { TARGET_REPO_PATH: repoPath, TARGET_REPO_SLUG: repoSlug } = config;
   const runLog = new JsonlRunLog({
     path: join(config.RUNS_DIR, night, 'events.jsonl'),
     clock,
     secrets: secretsIn(config),
   });
-  const http = createHttp(clock);
-  const sonar = sonarConnection(config, platform);
+  const waitAsAsked = endsAt === undefined ? undefined : rateLimitWaiter({ clock, runLog, endsAt });
   return {
+    ...createRemotePorts(config, platform, waitAsAsked),
     clock,
-    random: Math.random,
     runLog,
     ledger: new FileTaskLedger(join(config.STATE_DIR, night, 'ledger.json'), clock),
-    issueSource: new SonarCloudIssueSource(http, sonar),
-    gate: new SonarCloudQualityGate(http, sonar),
     workspace: new GitCliWorkspace(runner, {
-      repoPath,
+      repoPath: config.TARGET_REPO_PATH,
       defaultBranch: config.TARGET_DEFAULT_BRANCH,
     }),
     fixer: createFixer(config, runner, runLog),
     testRunner: createTestRunner(config, runner),
     testBaselines: new FileTestBaselines(join(config.STATE_DIR, 'test-baselines'), clock),
-    pullRequests: new GhCliPullRequestHost(runner, { repoSlug }),
     publisher: createPublisher(config, clock, night),
+  };
+}
+
+/** The services that may limit how often they are asked. They wait as asked only when given a waiter. */
+function createRemotePorts(
+  config: Config,
+  platform: Platform,
+  waitAsAsked: WaitAsAsked | undefined,
+): Pick<CrewPorts, 'issueSource' | 'gate' | 'pullRequests'> {
+  const { runner, clock } = platform;
+  const direct = createHttp(clock);
+  const http = waitAsAsked === undefined ? direct : new RateLimitedHttpClient(direct, waitAsAsked);
+  const sonar = sonarConnection(config, platform);
+  return {
+    issueSource: new SonarCloudIssueSource(http, sonar),
+    gate: new SonarCloudQualityGate(http, sonar),
+    pullRequests: new GhCliPullRequestHost(runner, {
+      repoSlug: config.TARGET_REPO_SLUG,
+      waitAsAsked,
+      now: () => clock.now(),
+    }),
   };
 }
 
@@ -204,7 +237,12 @@ function createFixer(config: Config, runner: CommandRunner, runLog: RunLog): Cod
 }
 
 export function createHttp(clock: Clock): HttpClient {
-  return new RetryingHttpClient(new FetchHttpClient(), { clock, random: Math.random });
+  return new FetchHttpClient({ now: () => clock.now() });
+}
+
+/** Tells an outage from a failure of the crew's own work. */
+export function createServiceHealth(probes: readonly ServiceProbe[]): ServiceHealth {
+  return new ProbedServiceHealth(probes);
 }
 
 export function sonarConnection(config: Config, platform: Platform): SonarConnection {

@@ -23,12 +23,19 @@ import { queueTaskTool } from '../agents/tools/queue-task.ts';
 import { ToolErrors } from '../agents/tools/tool-errors.ts';
 import { verifyFixTool } from '../agents/tools/verify-fix.ts';
 import { nightTrace } from '../agents/trace.ts';
-import { retryTransient } from '../application/retry.ts';
+import { rateLimitWaiter } from '../application/rate-limits.ts';
 import { apiKeyVariableOf, isAicreditsModel } from '../config/models.ts';
 import type { Config } from '../config/schema.ts';
 import { toLogValue } from '../infrastructure/logging/log-value.ts';
-import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
+import {
+  createCrew,
+  createRedactor,
+  createServiceHealth,
+  type Crew,
+  type Platform,
+} from './container.ts';
 import { crewAgents } from './options.ts';
+import { serviceProbes } from './setup-checks.ts';
 
 /** Turns with tool calls a run may take: enough for each tool and a correction, too few to loop. */
 const MAX_TURNS = 6;
@@ -54,7 +61,7 @@ export async function openShift(
   options: NightOptions,
 ): Promise<OpenShift> {
   const { clock, recoverStaleAfterMs } = platform;
-  const crew = createCrew(config, platform, options.night, { dryRun: options.dryRun });
+  const crew = createCrew(config, platform, options.night, options);
   const { agents, runner, board, trace, calls } = createAgents(config, platform, crew, options);
   const store = await openRunStore(join(config.STATE_DIR, options.night, 'runs.sqlite'));
   const runtime = agents.runtime(MAX_TURNS);
@@ -71,7 +78,9 @@ export async function openShift(
   const scout = call('scout', config.MAX_TASKS_PER_SCOUT + MAX_TURNS);
   const reporter = call('reporter', MAX_TURNS);
   const modelStop = () => calls.stop;
-  const parts = { ...crew, clock, board, issueRuns, scout, reporter, modelStop };
+  const health = createServiceHealth(serviceProbes(config, platform));
+  const outside = { clock, health, random: Math.random };
+  const parts = { ...crew, ...outside, board, issueRuns, scout, reporter, modelStop };
   const close = (): void => {
     store.close();
   };
@@ -95,10 +104,10 @@ function createAgents(
   const { runLog, listCandidates } = crew;
   const calls = new ModelCalls();
   const errors = new ToolErrors();
-  const retries = { clock: platform.clock, random: Math.random, runLog };
-  const board = new CandidateBoard(() =>
-    retryTransient(retries, { name: 'issues.list' }, () => listCandidates.execute()),
-  );
+  const { clock } = platform;
+  const taskKey = (): string | undefined => calls.taskKey;
+  const waitAsAsked = rateLimitWaiter({ clock, runLog, endsAt, taskKey });
+  const board = new CandidateBoard(() => listCandidates.execute());
   const redactor = createRedactor(config);
   const trace = nightTrace(
     join(config.RUNS_DIR, night, 'omega-trace.json'),
@@ -107,7 +116,7 @@ function createAgents(
   const agents = new CrewAgents({
     agents: crewAgents(config),
     providers: createProviders(config, platform, (model) =>
-      isAicreditsModel(model) ? aicreditsFetch({ ...retries, model, calls, endsAt }) : undefined,
+      isAicreditsModel(model) ? aicreditsFetch({ runLog, model, calls, waitAsAsked }) : undefined,
     ),
     tools: createTools(config, crew, { board, errors, night }),
     trace,

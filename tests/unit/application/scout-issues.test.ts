@@ -127,37 +127,14 @@ describe('ScoutIssues', () => {
     });
   });
 
-  it('retries SonarQube after a transient failure', async () => {
-    const world = aWorld();
-    const source = world.issueSource;
-    const flaky = {
-      calls: 0,
-      listOpenIssues() {
-        flaky.calls += 1;
-        return flaky.calls === 1
-          ? Promise.reject(new TransientError('SONAR_UNAVAILABLE', 'HTTP 503'))
-          : source.listOpenIssues();
-      },
-    };
-    source.setIssues([aSafeIssue('AX-1')]);
-
-    const result = await new ScoutIssues(
-      { ...world, issueSource: flaky },
-      SCOUT_DEFAULTS,
-    ).execute();
-
-    expect(result.queued).toEqual(['AX-1']);
-    expect(world.runLog.names()).toContain('retry.scheduled');
-  });
-
-  it('gives up after three transient failures and queues nothing', async () => {
+  it('passes a transient failure on after one try, and queues nothing', async () => {
     const world = aWorld();
     world.issueSource.failWith(new TransientError('SONAR_UNAVAILABLE', 'HTTP 503'));
 
     const error = await rejectionOf(scoutIssues(world).execute());
 
     expect(error).toBeInstanceOf(TransientError);
-    expect(world.issueSource.calls).toBe(3);
+    expect(world.issueSource.calls).toBe(1);
     expect(await world.ledger.all()).toEqual([]);
   });
 

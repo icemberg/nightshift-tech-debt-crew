@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aicreditsFetch } from '../../src/agents/aicredits-fetch.ts';
 import { ModelCalls } from '../../src/agents/model-calls.ts';
+import { rateLimitWaiter } from '../../src/application/rate-limits.ts';
 import { PermanentError, TransientError } from '../../src/domain/errors.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { AICREDITS_MODEL } from '../support/agent-world.ts';
@@ -49,7 +50,7 @@ function aCall(answers: readonly Answer[], endsAt = new Date(NOW.getTime() + 8 *
     ...world,
     model: AICREDITS_MODEL,
     calls,
-    endsAt,
+    waitAsAsked: rateLimitWaiter({ ...world, endsAt, taskKey: () => calls.taskKey }),
     fetch: (_input, init) => {
       sent.push(init ?? {});
       return (answers.at(sent.length - 1) ?? answers.at(-1) ?? served())();
@@ -155,36 +156,23 @@ describe('the fetch for aicredits', () => {
       ['HTTP 500', refused(500), 'MODEL_HTTP_500', 0],
       ['HTTP 502', refused(502), 'MODEL_HTTP_502', 0],
       ['HTTP 504', refused(504), 'MODEL_HTTP_504', 0],
-      ['a timeout, which may be billed', timedOut, 'MODEL_TIMEOUT', 3],
-      ['a cut connection, which may be billed', network('ECONNRESET'), 'MODEL_NETWORK', 3],
+      ['a timeout, which may be billed', timedOut, 'MODEL_TIMEOUT', 1],
+      ['a cut connection, which may be billed', network('ECONNRESET'), 'MODEL_NETWORK', 1],
       ['no connection at all', network('ENOTFOUND'), 'MODEL_NETWORK', 0],
-    ])('%s is tried 3 times', async (_what, answer, code, unansweredTries) => {
-      const call = aCall([answer]);
+    ])(
+      '%s is thrown after one try, for the shift to run the step again',
+      async (_what, answer, code, unansweredTries) => {
+        const call = aCall([answer]);
 
-      const error = await rejectionOf(call.send());
+        const error = await rejectionOf(call.send());
 
-      expect(error).toBeInstanceOf(TransientError);
-      expect(error).toMatchObject({ code });
-      expect(call.sent).toHaveLength(3);
-      expect(await call.logged('model.error')).toHaveLength(3);
-      expect(await call.logged('retry.scheduled')).toMatchObject([
-        { data: { step: 'model.call', code, nextTry: 2 } },
-        { data: { step: 'model.call', code, nextTry: 3 } },
-      ]);
-      expect(call.calls.take()).toMatchObject({ error, served: false, unansweredTries });
-    });
-
-    it('is forgotten once a later try is served, but not what it may have cost', async () => {
-      const call = aCall([timedOut, served()]);
-
-      expect((await call.send()).status).toBe(200);
-      expect(call.calls.take()).toEqual({
-        error: undefined,
-        costInr: undefined,
-        served: true,
-        unansweredTries: 1,
-      });
-    });
+        expect(error).toBeInstanceOf(TransientError);
+        expect(error).toMatchObject({ code });
+        expect(call.sent).toHaveLength(1);
+        expect(await call.logged('model.error')).toHaveLength(1);
+        expect(call.calls.take()).toMatchObject({ error, served: false, unansweredTries });
+      },
+    );
   });
 
   it('does not try again when Omega itself ends the call', async () => {
@@ -216,21 +204,13 @@ describe('the fetch for aicredits', () => {
       expect(call.sent).toMatchObject([{ body: 'the same' }, { body: 'the same' }]);
     });
 
-    it('is a short wait up to 30 seconds', async () => {
-      const call = aCall([refused(429, { 'retry-after': '30' }), served()]);
-
-      await call.send();
-
-      expect(call.world.runLog.names()).toEqual(['model.error', 'retry.scheduled']);
-    });
-
-    it('pauses the shift above 30 seconds, and says for how long', async () => {
+    it('says for how long it waits', async () => {
       const call = aCall([refused(429, { 'retry-after': '31' }), served()]);
 
       await call.send();
 
-      expect(call.world.runLog.names()).toEqual(['model.error', 'shift.paused']);
-      expect(await call.logged('shift.paused')).toMatchObject([
+      expect(call.world.runLog.names()).toEqual(['model.error', 'rate_limit.waiting']);
+      expect(await call.logged('rate_limit.waiting')).toMatchObject([
         {
           level: 'warn',
           taskKey: 'AX-1',
@@ -249,13 +229,6 @@ describe('the fetch for aicredits', () => {
       expect(call.sent).toHaveLength(51);
     });
 
-    it('does not use up the tries of other errors', async () => {
-      const limited = refused(429, { 'retry-after': '1' });
-      const call = aCall([limited, refused(500), limited, refused(500), limited, served()]);
-
-      expect((await call.send()).status).toBe(200);
-    });
-
     it('may pause right up to the end of the shift', async () => {
       const endsAt = new Date(NOW.getTime() + 60_000);
       const call = aCall([refused(429, { 'retry-after': '60' }), served()], endsAt);
@@ -269,10 +242,10 @@ describe('the fetch for aicredits', () => {
 
       const error = await rejectionOf(call.send());
 
-      expect(error).toMatchObject({ code: 'MODEL_RATE_LIMITED' });
+      expect(error).toMatchObject({ code: 'RATE_LIMIT_OUTLASTS_SHIFT' });
       expect(call.calls.stop).toBe('RATE_LIMITED');
       expect(call.waitedMs()).toBe(0);
-      expect(await call.logged('shift.paused')).toEqual([]);
+      expect(await call.logged('rate_limit.waiting')).toEqual([]);
     });
 
     it('gets 3 tries with short waits once the shift is over', async () => {
@@ -280,7 +253,7 @@ describe('the fetch for aicredits', () => {
 
       const error = await rejectionOf(call.send());
 
-      expect(error).toMatchObject({ code: 'MODEL_RATE_LIMITED' });
+      expect(error).toMatchObject({ code: 'RATE_LIMIT_OUTLASTS_SHIFT' });
       expect(call.sent).toHaveLength(3);
       expect(call.waitedMs()).toBe(10_000);
     });

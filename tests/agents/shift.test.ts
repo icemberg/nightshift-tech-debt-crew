@@ -7,12 +7,7 @@ import type { ModelStop } from '../../src/agents/model-calls.ts';
 import { Shift, type ShiftOptions } from '../../src/agents/shift.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import type { ScoutIssuesOptions } from '../../src/application/use-cases/scout-issues.ts';
-import {
-  AgentGaveUpError,
-  IssueRejectedError,
-  PermanentError,
-  TransientError,
-} from '../../src/domain/errors.ts';
+import { AgentGaveUpError, IssueRejectedError, PermanentError } from '../../src/domain/errors.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { drive, NOW } from '../support/domain.ts';
 import {
@@ -318,7 +313,7 @@ describe('the shift loop', () => {
 
     it('stops new work after MAX_CONSECUTIVE_FAILURES and reports at once', async () => {
       const world = worldWith(...KEYS);
-      const down = new TransientError('HTTP_503', 'down');
+      const down = new PermanentError('GH_AUTH', 'no login');
       const { shift, worked } = shiftOn(world, { work: () => Promise.reject(down) });
 
       expect(await shift.run()).toBe('CIRCUIT_OPEN');
@@ -334,7 +329,7 @@ describe('the shift loop', () => {
 
     it('counts only failures in a row', async () => {
       const world = worldWith(...KEYS);
-      const down = new TransientError('HTTP_503', 'down');
+      const down = new PermanentError('GH_AUTH', 'no login');
       const { shift, worked, escalate } = shiftOn(world, {
         work: (key) => (key === 'AX-3' ? escalate(key) : Promise.reject(down)),
       });
@@ -393,7 +388,7 @@ describe('the shift loop', () => {
 
   describe.each<[ModelStop, string]>([
     ['QUOTA_REACHED', 'the aicredits wallet is empty, or the budget of its key is used up'],
-    ['RATE_LIMITED', 'aicredits asked to wait past SHIFT_END_TIME'],
+    ['RATE_LIMITED', 'a service asked to wait past SHIFT_END_TIME'],
   ])('when the model vendor stops it with %s', (stop, why) => {
     it('takes no new task, leaves the parked one as it is and reports at once', async () => {
       const world = worldWith('AX-1', 'AX-2');

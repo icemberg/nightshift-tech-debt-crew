@@ -124,7 +124,7 @@ describe('the runs of one issue on aicredits', () => {
     expect(target.world.fixer.requests()).toHaveLength(1);
     expect(await target.store.list()).toHaveLength(2);
     const paused = (await target.world.runLog.readAll()).find(
-      ({ event }) => event === 'shift.paused',
+      ({ event }) => event === 'rate_limit.waiting',
     );
     expect(paused).toMatchObject({ taskKey: 'AX-1', data: { waitMs: 300_000 } });
   });
@@ -135,7 +135,7 @@ describe('the runs of one issue on aicredits', () => {
     [413, 'MODEL_REQUEST_REFUSED', 1],
     [401, 'MODEL_KEY_REFUSED', 1],
     [503, 'MODEL_UNAVAILABLE', 1],
-    [500, 'MODEL_HTTP_500', 3],
+    [500, 'MODEL_HTTP_500', 1],
   ])('throw the error of HTTP %i: %s', async (httpError, code, requests) => {
     const target = await start(Array.from({ length: 3 }, () => ({ httpError })));
 
@@ -188,6 +188,10 @@ describe('the runs of one issue on aicredits', () => {
       },
     });
 
+    // The shift runs the step again.
+    expect(await rejectionOf(target.issueRuns.work('AX-1', always))).toMatchObject({
+      code: 'MODEL_TIMEOUT',
+    });
     await target.issueRuns.work('AX-1', always);
 
     const spent = await spendOf(target);

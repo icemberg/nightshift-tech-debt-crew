@@ -1,16 +1,16 @@
 import type { InfrastructureError } from '../domain/errors.ts';
+import { RATE_LIMIT_OUTLASTS_SHIFT } from '../domain/policies/rate-limit.ts';
 
 /** The vendor wants money before it answers again. */
 export const MODEL_QUOTA_REACHED = 'MODEL_QUOTA_REACHED';
-/** The vendor wants a wait that the shift cannot give. */
-export const MODEL_RATE_LIMITED = 'MODEL_RATE_LIMITED';
 
 /** Why the vendor takes no more calls tonight. The shift then takes no new work. */
 export type ModelStop = 'QUOTA_REACHED' | 'RATE_LIMITED';
 
 const STOPS: ReadonlyMap<string, ModelStop> = new Map<string, ModelStop>([
   [MODEL_QUOTA_REACHED, 'QUOTA_REACHED'],
-  [MODEL_RATE_LIMITED, 'RATE_LIMITED'],
+  // The vendor wants a wait that the shift cannot give.
+  [RATE_LIMIT_OUTLASTS_SHIFT, 'RATE_LIMITED'],
 ]);
 
 export function stopOf(error: InfrastructureError): ModelStop | undefined {

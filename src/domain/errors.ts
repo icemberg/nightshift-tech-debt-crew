@@ -129,6 +129,26 @@ export class TransientError extends InfrastructureError {
   }
 }
 
+/**
+ * A service answers, but asks to wait (HTTP 429, `Retry-After`, a rate limit of gh). Not a failure: it is
+ * waited out as asked (rateLimitWaiter), without a retry and without counting for the circuit breaker.
+ */
+export class RateLimitedError extends TransientError {
+  public readonly service: string;
+  public readonly waitMs: number;
+
+  public constructor(service: string, waitMs: number, options: NightShiftErrorOptions = {}) {
+    const seconds = String(Math.ceil(waitMs / 1_000));
+    super(
+      'RATE_LIMITED',
+      `${service} limits the calls, and asks to wait ${seconds} seconds`,
+      options,
+    );
+    this.service = service;
+    this.waitMs = waitMs;
+  }
+}
+
 /** An outside failure that retrying cannot fix (auth, missing binary, invalid config). */
 export class PermanentError extends InfrastructureError {
   public constructor(code: string, message: string, options?: NightShiftErrorOptions) {

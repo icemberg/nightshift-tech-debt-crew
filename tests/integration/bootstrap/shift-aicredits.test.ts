@@ -131,7 +131,7 @@ describe('a night on aicredits', { timeout: 180_000 }, () => {
     expect(await statuses(target)).toEqual(['READY', 'READY']);
     expect(tirionRuns(target)).toBe(2);
     const paused = (await target.crew().runLog.readAll()).filter(
-      ({ event }) => event === 'shift.paused',
+      ({ event }) => event === 'rate_limit.waiting',
     );
     expect(paused).toHaveLength(5);
     expect(paused[0]).toMatchObject({
@@ -148,7 +148,7 @@ describe('a night on aicredits', { timeout: 180_000 }, () => {
     const { exitCode, text } = await target.run(['shift']);
 
     expect(exitCode).toBe(0);
-    expect(text).toContain('aicredits asked to wait past SHIFT_END_TIME');
+    expect(text).toContain('a service asked to wait past SHIFT_END_TIME');
     expect(await statuses(target)).toEqual(['QUEUED', 'QUEUED']);
     expect(fileExists(reportPath(target))).toBe(true);
   });

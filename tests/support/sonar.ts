@@ -1,9 +1,7 @@
 import type { SonarIssue } from '../../src/domain/model/sonar-issue.ts';
 import { FetchHttpClient } from '../../src/infrastructure/http/fetch-http-client.ts';
 import type { HttpClient } from '../../src/infrastructure/http/http-client.ts';
-import { RetryingHttpClient } from '../../src/infrastructure/http/retrying-http-client.ts';
 import type { SonarConnection } from '../../src/infrastructure/sonar/sonar-connection.ts';
-import { FixedClock } from './fakes/fixed-clock.ts';
 import { StubSonarServer, type SonarApiIssue } from './stub-sonar-server.ts';
 
 // What the tests of both SonarQube Cloud adapters share.
@@ -24,12 +22,9 @@ export function connectionTo(server: StubSonarServer, token = STUB_TOKEN): Sonar
   };
 }
 
-/** The HTTP client production uses, with retries that wait on a fixed clock. */
-export function retryingHttp(): HttpClient {
-  return new RetryingHttpClient(new FetchHttpClient(), {
-    clock: new FixedClock(),
-    random: () => 0.5,
-  });
+/** The HTTP client production uses, outside a shift: one try, and no wait for a rate limit. */
+export function directHttp(): HttpClient {
+  return new FetchHttpClient();
 }
 
 /** An issue as SonarQube returns it, on App.java of the stub's project. */

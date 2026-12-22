@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { TransientError } from '../../src/domain/errors.ts';
+import type { Service } from '../../src/domain/ports/service-health.ts';
 import {
   CheckoutTestRunner,
   type FolderTestRunner,
@@ -17,6 +19,10 @@ import type { CommandRunner } from '../../src/infrastructure/process/process-run
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
+import {
+  ProbedServiceHealth,
+  type ServiceProbe,
+} from '../../src/infrastructure/setup/probed-service-health.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { installFakeBinaries } from '../support/bin/fake-binaries.ts';
@@ -38,7 +44,7 @@ import {
   readSourcesUnder,
   removeTree,
 } from '../support/harness-fs.ts';
-import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
+import { connectionTo, directHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
 import { clockContract } from './suites/clock-contract.ts';
@@ -48,6 +54,7 @@ import { pullRequestHostContract } from './suites/pull-request-host-contract.ts'
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
+import { serviceHealthContract } from './suites/service-health-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
 import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
@@ -65,6 +72,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'pull-request-host': registerPullRequestHost,
   'test-runner': registerTestRunners,
   'test-baselines': registerTestBaselines,
+  'service-health': registerServiceHealth,
   'code-fixer': registerCodeFixer,
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
@@ -130,6 +138,25 @@ function registerReportPublisher(): void {
       },
       cleanup,
     });
+  });
+}
+
+function registerServiceHealth(): void {
+  serviceHealthContract('ProbedServiceHealth', () => {
+    const down = new Set<Service>();
+    const probe = (service: ServiceProbe['service']): ServiceProbe => ({
+      service,
+      ask: () =>
+        down.has(service)
+          ? Promise.reject(new TransientError('HTTP_503', 'down'))
+          : Promise.resolve('fine'),
+    });
+    const port = new ProbedServiceHealth([probe('github'), probe('sonarqube'), probe('docker')]);
+    const breakDown = (...services: Service[]): Promise<void> => {
+      services.forEach((service) => down.add(service));
+      return Promise.resolve();
+    };
+    return Promise.resolve({ port, driver: { breakDown } });
   });
 }
 
@@ -265,7 +292,8 @@ function registerTestRunner(
         driver: {
           willReport: ({ status, output }) => {
             const exitCode = status === 'PASSED' ? 0 : 1;
-            fakes.setScenario(bin, { rules: [{ args: [], exitCode, stdout: output }] });
+            const running = { args: ['version'], exitCode: 0, stdout: '27.0.3' };
+            fakes.setScenario(bin, { rules: [running, { args: [], exitCode, stdout: output }] });
             return Promise.resolve();
           },
           commit: async () => (await repo.git(['rev-parse', 'HEAD'])).trim(),
@@ -329,7 +357,7 @@ function registerIssueSource(): void {
   issueSourceContract('SonarCloudIssueSource', async () => {
     const server = await startStubSonar();
     return {
-      port: new SonarCloudIssueSource(retryingHttp(), connectionTo(server)),
+      port: new SonarCloudIssueSource(directHttp(), connectionTo(server)),
       driver: {
         seed: (issues) => {
           server.setIssues(issues.map(toApiIssue));
@@ -355,7 +383,7 @@ function registerQualityGate(): void {
   qualityGateContract('SonarCloudQualityGate', async () => {
     const server = await startStubSonar();
     return {
-      port: new SonarCloudQualityGate(retryingHttp(), connectionTo(server)),
+      port: new SonarCloudQualityGate(directHttp(), connectionTo(server)),
       driver: {
         analyse: (pr, ...analyses) => {
           server.analyse(pr, ...analyses);

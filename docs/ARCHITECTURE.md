@@ -86,7 +86,7 @@ src/
                     PublishReport: one class per file, with its input and output types
   infrastructure/
     process/        ProcessRunner (spawn wrapper: args array, timeout, cwd, captured output)
-    http/           HttpClient (FetchHttpClient, one timeout per request) + RetryingHttpClient decorator
+    http/           HttpClient (FetchHttpClient, one timeout per request) + RateLimitedHttpClient decorator
     json/           parseJson: zod-checked JSON whose errors never quote the text
     sonar/          SonarCloudIssueSource, SonarCloudQualityGate
     tirion/         TirionCliCodeFixer
@@ -214,6 +214,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `TestBaselines` | the test counts of base commits, kept across nights | `FileTestBaselines` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
+| `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
 | `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
@@ -285,10 +286,15 @@ next one, so code links the runs:
    lists the candidates, at most `MAX_TASKS_PER_SCOUT` of them, and Scout chooses among them. With no
    candidates no model is called. When Scout queues none of them, code queues them all, in SonarQube's order.
    So the night's work comes in several rounds, not all at once.
-4. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, when the circuit breaker opens, or
+4. **An outage costs waiting time, not work** (`agents/step-recovery.ts`). When a step fails for an outside reason, code
+   asks every service (`ServiceHealth`). If one is down, it logs `shift.waiting`, looks again after 5, 10, 20 and 40 s and
+   then every minute, logs `shift.continued`, and runs the same step again from the ledger. That uses no attempt and
+   does not count for the circuit breaker. A Scout round goes on with the room it had left. When the outage lasts past
+   `SHIFT_END_TIME`, the task is parked as it is.
+5. Stop taking new work at `SHIFT_END_TIME`, once `MAX_RUN_USD` is spent, when the circuit breaker opens, or
    when a model vendor takes no more calls tonight (§20). The current issue is finished, but gets no new
    attempt. Started again before `SHIFT_END_TIME`, the shift goes on with what is left.
-5. Run Reporter, at once after an early stop. When it publishes nothing, code publishes the same
+6. Run Reporter, at once after an early stop. When it publishes nothing, code publishes the same
    numbers with a standard text. Then log `shift.ended`.
 
 **The text of a pull request** (`pullRequestText`, one domain function):
@@ -501,12 +507,12 @@ Only where they remove a real problem:
 | Repository | `TaskLedger` | hide how tasks are stored |
 | Specification | `IssueSpecification` | readable, testable, configurable safety rules |
 | State machine (transition table) | `TaskStateMachine` | no illegal status jumps, clear lifecycle |
-| Decorator | `RetryingHttpClient` | retries/backoff without touching every adapter |
+| Decorator | `RateLimitedHttpClient` | rate limits waited out without touching every adapter |
 | Adapter | each CLI wrapper | uniform interface over Tirion, git, gh, mvn |
 | Command (use case objects) | `application/use-cases` | one job per class, easy to wrap as an agent tool |
 | Composition Root / Dependency Injection | `bootstrap/container.ts` | the only place that knows concrete classes |
 | Anti-Corruption Layer | Sonar, Tirion and gh adapters | outside data models are translated into domain types at the edge, so API changes stay in one adapter |
-| Retry with exponential backoff + jitter | `RetryingHttpClient`, transient step retries | outages and rate limits are normal overnight |
+| Retry with exponential backoff + jitter | `StepRecovery`, the one place that repeats a step | short failures are normal overnight; more layers would multiply the tries |
 | Circuit Breaker | shift loop (`MAX_CONSECUTIVE_FAILURES`) | stop spending money and time while a dependency is down |
 | Bulkhead | one task at a time, per-call timeouts, child processes | one hung or failing task cannot take down the night |
 | Scheduler Agent Supervisor | `shift.ts` (scheduler), durable worker (agent), stale-run recovery (supervisor) | long-running work that must recover from crashes |
@@ -732,16 +738,25 @@ NightShiftError (code, message, cause, context)
 │   ├── FixLimitsExceededError
 │   └── IssueRejectedError
 └── InfrastructureError    something outside failed
-    ├── TransientError     timeouts, HTTP 429/5xx, Tirion exit 75: retried with backoff
+    ├── TransientError     timeouts, HTTP 5xx, Tirion exit 75 or connection_lost: the step runs again
+    │   └── RateLimitedError   HTTP 429, Retry-After, a rate limit of gh: waited out, no failure
     └── PermanentError     auth failures, missing binaries, invalid config: not retried
 ```
 
-- **Retries** happen in one place per mechanism: `RetryingHttpClient` for HTTP, and the use case
-  for whole steps (bounded by `MAX_ATTEMPTS_PER_TASK`). Exponential backoff with jitter, a maximum
-  number of attempts, and only for `TransientError`. Both use one rule (`withBackoff` in
-  `domain/policies/backoff.ts`): 3 tries in all, each wait a random time up to 2 s × 2^(n−1),
-  capped at 30 s (full jitter), waited through the `Clock`; after the last try the error is thrown
-  on, and in a use case the task keeps its status.
+- **Retries** happen in one place: the shift loop (`StepRecovery`, §8). Adapters and use cases make one try, so no layer
+  multiplies the tries of another, and every retry is logged (`retry.scheduled`). While every service answers, a step
+  that failed with a `TransientError` runs again at most 3 times, after about 10, 20 and 40 s (`backoff.ts`, with
+  jitter); then the task goes to a human. While a service is down, the shift waits for it, however long.
+  A step that runs again pays its agent's model again, but every use case is idempotent, so no work is done twice.
+- **Rate limits are no failures.** `rateLimitWaiter` (`application/rate-limits.ts`) is the one place that waits for them, for
+  SonarQube, gh and aicredits: exactly as long as asked, then the same request again, however often, with a
+  `rate_limit.waiting` in the log. It counts neither as a retry nor for the circuit breaker.
+  - **HTTP:** a 429, or a 403 or 5xx with `Retry-After`. The wait is `Retry-After` (seconds or a date), else
+    `X-RateLimit-Reset`, else 60 s.
+  - **gh:** until the reset that `gh api rate_limit` gives for the used-up limit. A secondary limit tells none: 60 s.
+  - A wait over 30 s that would go past `SHIFT_END_TIME`, or a third limit after it, ends the shift (`RATE_LIMITED`), with
+    the task parked. Commands other than `shift` do not wait.
+- **The gate deadline** leaves out the time the shift only waited (`waitedMsSince`).
 - **aicredits** (`aicreditsFetch`):
 
   | Answer | Error | Effect |
@@ -750,22 +765,23 @@ NightShiftError (code, message, cause, context)
   | 401 | permanent `MODEL_KEY_REFUSED` | stops the shift; the task keeps its status |
   | 402 | permanent `MODEL_QUOTA_REACHED` | no new work, the task is parked, the report is written |
   | 429 | none | waits for the longer of `Retry-After` and `X-RateLimit-Reset`, or 60 s without them |
-  | 500, 502, 504, a timeout or a network failure | transient `MODEL_HTTP_<status>`, `MODEL_TIMEOUT`, `MODEL_NETWORK` | 3 tries, then the task goes to a human |
+  | 500, 502, 504, a timeout or a network failure | transient `MODEL_HTTP_<status>`, `MODEL_TIMEOUT`, `MODEL_NETWORK` | one try per call; the shift runs the step again as for any transient error |
   | 503 | permanent `MODEL_UNAVAILABLE` | the task goes to a human |
 
-  A wait of over 30 s logs `shift.paused`. It happens inside the model call, so the same run and task go on, and
-  no wait counts towards the circuit breaker. A pause that would go past `SHIFT_END_TIME`, or a third 429 after
-  it, is `MODEL_RATE_LIMITED`, which ends the shift like a 402. When the Reporter is the one that fails, code
+  The wait happens inside the model call, so the same run and task go on. A wait the shift has no time for ends it
+  like a 402. When the Reporter is the one that fails, code
   writes the report. The server's own words go to the log only, never into an error, since its message can reach
   the report and a prompt.
 - **Git:** a timeout or a failed remote call is transient. A rejected login or push, a missing remote
   and any local failure are permanent. Credentials in URLs are removed from the messages.
-- **gh:** a timeout, a network failure, a rate limit or an HTTP 5xx is transient. A rejected login
+- **gh:** a timeout, a network failure or an HTTP 5xx is transient. A rejected login
   (`GH_AUTH`), an unknown pull request (`PR_NOT_FOUND`) and anything else (`GH_FAILED`) is permanent.
   A merge GitHub refuses (`HEAD_MOVED`, `MERGE_CONFLICT`, `MERGE_BLOCKED`, `PR_CLOSED`) goes to a human.
 - **Maven:** failing tests are a result, not an error: exit 0 is `PASSED`, any other exit is `FAILED`,
   and a build over 10 minutes is stopped as `TIMED_OUT`. Its `[ERROR]` lines are put first, since only
-  the start of a long output is kept as feedback.
+  the start of a long output is kept as feedback. What the environment does wrong never blames the fix: files Maven
+  misses offline are `MAVEN_OFFLINE_INCOMPLETE`, which ends the night, and a run that ends without Maven's verdict asks
+  whether Docker still runs (`DOCKER_NOT_RUNNING`, an outage).
 - **Ctrl+C or SIGTERM:** child processes run in groups of their own, so `ProcessRunner.stopAll` ends
   them and starts no more. On Linux each group gets the signal, and SIGKILL after 10 seconds. Windows
   has no such signal, so each process tree is killed at once. A command stopped this way is
@@ -780,8 +796,9 @@ NightShiftError (code, message, cause, context)
   records. The task then keeps its status, and no report is written.
 - **Circuit breaker for the night:** after `MAX_CONSECUTIVE_FAILURES` (default 3) steps in a row fail for
   infrastructure reasons (listing the issues counts as a step), the shift stops taking new work and writes
-  the report. This avoids burning the budget while a provider or SonarQube is down. A `DomainError` does
-  not count: it says nothing about the world outside.
+  the report. This avoids burning the budget while a provider or SonarQube is down. A `DomainError`,
+  a rate limit, `TREE_CHANGED`, `NOTHING_TO_COMMIT`, `DIFF_UNREADABLE`, `INVALID_RESPONSE` and `REMOTE_BRANCH_MOVED` do
+  not count: they say nothing about the world outside.
 - **Start-up checks (`doctor`)** turn missing tools, tokens and config into one clear line each before
   the shift starts. One failed check never hides the others:
   - `tirion`, `git` and `mvn` tell their version; Maven also gets the real `-Dmaven.repo.local`.
@@ -801,14 +818,15 @@ NightShiftError (code, message, cause, context)
 | Failure | Detection | Response |
 |---|---|---|
 | Process killed mid-task | stale heartbeat on restart | resume from last saved step; idempotent use cases prevent duplicates |
-| Model provider down or rate-limited | `TransientError` from Omega/Tirion | backoff; circuit breaker after repeated failures |
+| Network, GitHub, SonarQube, aicredits or Docker down | `ServiceHealth` after a failed step | wait until it is back, then go on with the same step |
+| Model provider or Tirion's provider down | `TransientError` while every service answers | 3 more tries with backoff, then `NEEDS_HUMAN`; circuit breaker after repeated failures |
 | Tirion produces a bad fix | tests, `FixLimits`, gate | retry once with feedback, then `NEEDS_HUMAN` |
 | Tirion hangs | `--timeout`, process timeout | kill, mark attempt failed |
 | SonarQube gate never reports | `GATE_TIMEOUT_MINUTES` | `NEEDS_HUMAN` with the PR link |
 | Flaky target tests | same test fails then passes | Verifier notes it; the report flags it; no auto-merge |
 | Budget reached | spend counter | stop new work, finish current task, report |
 | aicredits wallet empty | HTTP 402 | stop new work, park the current task, report; the next shift goes on |
-| aicredits rate limit | HTTP 429 | wait, or pause the shift; end it when the wait outlasts the night |
+| Rate limit of SonarQube, GitHub or aicredits | HTTP 429, `Retry-After`, gh's words | wait as long as asked; end the shift when the wait outlasts it |
 | aicredits answers with another model | `X-Redirected-From` | refuse the answer, `NEEDS_HUMAN` |
 | Disk full | write errors from ledger or log | stop the shift cleanly; the report says why |
 | Injected instructions in code or issues | n/a (assumed) | capabilities limit the damage (§17) |

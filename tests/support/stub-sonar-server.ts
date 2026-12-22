@@ -101,6 +101,11 @@ export class StubSonarServer {
     this.failures.push({ status, remaining: times });
   }
 
+  /** Ends every scripted failure. */
+  public recover(): void {
+    this.failures.length = 0;
+  }
+
   public requests(): readonly StubSonarRequest[] {
     return [...this.log];
   }

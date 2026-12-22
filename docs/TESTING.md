@@ -148,7 +148,7 @@ For each adapter, with fake executables or the stub server:
   (`TransientError` vs `PermanentError`);
 - handles timeouts by killing the child process;
 - rejects malformed JSON output via zod;
-- `RetryingHttpClient`: retries 429/5xx with backoff and jitter, never retries 4xx;
+- `RateLimitedHttpClient`: waits out a 429 as long as asked and sends the same request again, nothing else twice;
 - `FileTaskLedger`: a crash mid-write (simulated) leaves the previous valid file.
 
 ### 5.5 Contract
@@ -173,6 +173,10 @@ For each adapter, with fake executables or the stub server:
   effect on the task and the shift, and that a second shift goes on with a parked task.
 - A real process killed inside `fix_issue` and started again: one commit and one pull request.
 - Prompts: the fixed prefix contains no timestamps or ids (checked by rendering it twice).
+
+`tests/agents/outage.test.ts` takes the network down in every phase of an issue, from the Scout's list to the gate, with
+the real runs on a scripted model: the same work goes on afterwards, with no second fix, commit, push or pull request.
+`shift-crash.test.ts` also kills a real process while it waits.
 
 ### 5.7 E2E (hermetic)
 Runs the real `main.ts shift` process against `fixtures/sample-java`, `TempGitRepo`, fake binaries,

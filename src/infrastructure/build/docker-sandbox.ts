@@ -59,7 +59,8 @@ export interface SandboxRun {
  * Runs a command in a throwaway container (ARCHITECTURE.md §14). The time limit is inside the container, so
  * it also holds when the crew is gone. A container an earlier run left behind is removed first.
  *
- * @throws PermanentError DOCKER_FAILED when the command never ran, which says nothing about the code.
+ * @throws PermanentError DOCKER_NOT_RUNNING when Docker has stopped, and DOCKER_FAILED when the command never
+ *   ran or said nothing. Neither says anything about the code.
  */
 export async function runInSandbox(docker: DockerCli, run: SandboxRun): Promise<ProcessResult> {
   const name = containerName(run);
@@ -70,12 +71,25 @@ export async function runInSandbox(docker: DockerCli, run: SandboxRun): Promise<
     // Only the docker command was killed; the container may still run.
     await docker.remove(name);
   }
-  if (NOT_STARTED_EXIT_CODES.includes(result.exitCode)) {
+  const didNotStart = NOT_STARTED_EXIT_CODES.includes(result.exitCode);
+  const isCut = wasCut(result);
+  const isSilent = isCut && result.stdout.trim() === '';
+  if (didNotStart || isCut) {
+    // A Docker that stopped is an outage, which passes: DOCKER_NOT_RUNNING.
+    await docker.serverVersion();
+  }
+  if (didNotStart || isSilent) {
     const said = outputExcerpt(result.stderr === '' ? result.stdout : result.stderr);
     const message = `Docker could not run the sandbox (exit ${String(result.exitCode)}); run: npm start -- doctor. It said: ${said}`;
     throw new PermanentError('DOCKER_FAILED', message);
   }
   return result;
+}
+
+/** Maven always ends with its verdict. Without it, the container may have died under it. */
+function wasCut({ status, exitCode, stdout }: ProcessResult): boolean {
+  const isVerdict = exitCode === 0 || exitCode === TIME_LIMIT_EXIT_CODE;
+  return status === 'EXITED' && !isVerdict && !/\bBUILD (?:FAILURE|SUCCESS)\b/.test(stdout);
 }
 
 /** The user in the container: never root. On Linux it is the user of the crew, who owns the repository. */

@@ -43,7 +43,7 @@ export interface Label {
 /**
  * Pull requests on the code host (adapter: GhCliPullRequestHost).
  *
- * - Errors: TransientError on a timeout, HTTP 429 or 5xx; PermanentError on rejected auth, an
+ * - Errors: TransientError on a timeout or HTTP 5xx, RateLimitedError when no shift waits for the limit; PermanentError on rejected auth, an
  *   unknown pull request, a merge conflict (code MERGE_CONFLICT), a merge the rules of the base
  *   branch block (MERGE_BLOCKED), a branch that moved on from the commit to merge (HEAD_MOVED),
  *   merging a closed pull request (PR_CLOSED) or closing a merged one (PR_MERGED).

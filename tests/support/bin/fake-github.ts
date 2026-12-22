@@ -66,6 +66,9 @@ export function aPullRequest(overrides: Partial<GitHubPullRequest> = {}): GitHub
 export function answerAsGitHub(argv: readonly string[], dir: string): FakeAnswer {
   const state = readGitHub(dir);
   const [topic, action = '', number = ''] = argv;
+  if (topic === 'api') {
+    return json({ resources: { core: { remaining: 5_000, reset: 0 } } });
+  }
   if (topic === 'label') {
     return answerAboutLabels(argv, dir, state);
   }

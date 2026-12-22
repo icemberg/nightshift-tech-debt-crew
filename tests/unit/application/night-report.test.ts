@@ -7,6 +7,7 @@ import { FixTask } from '../../../src/domain/model/fix-task.ts';
 import { TASK_STATUSES, type TaskStatus } from '../../../src/domain/model/task-status.ts';
 import { SHIFT_RESUMED_EVENT } from '../../../src/domain/policies/budget.ts';
 import type { ReportPublisher } from '../../../src/domain/ports/report-publisher.ts';
+import { rejectionOf } from '../../contract/suites/contract.ts';
 import { stateOf, taskIn } from '../../support/domain.ts';
 import {
   aWorld,
@@ -112,22 +113,15 @@ describe('PublishReport', () => {
     expect(report?.narrative).toBe('We fixed 99 issues and nothing needs a human.');
   });
 
-  it('retries a transient delivery failure', async () => {
+  it('passes a failed delivery on, and does not log it as published', async () => {
     const world = aWorld();
-    let calls = 0;
-    const flaky: ReportPublisher = {
-      publish: (report) => {
-        calls += 1;
-        return calls === 1
-          ? Promise.reject(new TransientError('DISCORD_503', 'HTTP 503'))
-          : world.publisher.publish(report);
-      },
-    };
-    const use = new PublishReport({ ...world, publisher: flaky }, buildNightSummary(world));
+    const failure = new TransientError('DISCORD_503', 'HTTP 503');
+    const broken: ReportPublisher = { publish: () => Promise.reject(failure) };
+    const use = new PublishReport({ ...world, publisher: broken }, buildNightSummary(world));
 
-    const result = await use.execute({ shiftDate: '2026-01-01', narrative: 'ok' });
+    const error = await rejectionOf(use.execute({ shiftDate: '2026-01-01', narrative: 'ok' }));
 
-    expect(result.outcome).toBe('SENT');
-    expect(world.publisher.reports()).toHaveLength(1);
+    expect(error).toBe(failure);
+    expect(world.runLog.names()).toEqual([]);
   });
 });

@@ -1,7 +1,10 @@
-import { retryTransient } from '../application/retry.ts';
-import { InfrastructureError, PermanentError, TransientError } from '../domain/errors.ts';
-import { MAX_DELAY_MS, MAX_TRIES } from '../domain/policies/backoff.ts';
-import type { Clock } from '../domain/ports/clock.ts';
+import type { WaitAsAsked } from '../application/rate-limits.ts';
+import {
+  InfrastructureError,
+  PermanentError,
+  RateLimitedError,
+  TransientError,
+} from '../domain/errors.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import {
   costInrOf,
@@ -14,7 +17,7 @@ import {
   refusalError,
   type Answer,
 } from './aicredits-answer.ts';
-import { MODEL_RATE_LIMITED, type ModelCalls } from './model-calls.ts';
+import type { ModelCalls } from './model-calls.ts';
 
 /** Longest time of one try, its whole answer included. aicredits waits as long for the vendor behind it. */
 const TIMEOUT_MS = 120_000;
@@ -32,26 +35,23 @@ const NEVER_SENT: ReadonlySet<unknown> = new Set([
 export interface AicreditsFetchOptions {
   /** The vendor:model id, as the settings name it. */
   readonly model: string;
-  readonly clock: Clock;
-  readonly random: () => number;
   readonly runLog: RunLog;
   readonly calls: ModelCalls;
-  /** SHIFT_END_TIME: no pause goes past it. */
-  readonly endsAt: Date;
+  readonly waitAsAsked: WaitAsAsked;
   /** Replaces the global fetch in tests. */
   readonly fetch?: typeof fetch | undefined;
 }
 
 /**
  * The fetch under Omega's client for aicredits. Omega keeps only the status and the text of a failed call, so
- * the headers are read here, and with them every rule for its errors (ARCHITECTURE.md §20). A pause happens
- * inside the call: the agent's run stays open, so the same task goes on and no other shift takes it over.
+ * the headers are read here, and with them every rule for its errors (ARCHITECTURE.md §20). It makes one try;
+ * only a rate limit is waited out here, inside the call: the agent's run stays open, so the same task goes on and no other shift takes it over.
  */
 export function aicreditsFetch(options: AicreditsFetchOptions): typeof fetch {
   return (input, init) => new AicreditsCall(options, input, init ?? {}).send();
 }
 
-/** One model call with all its tries. */
+/** One model call, with every wait a rate limit asks for. */
 class AicreditsCall {
   readonly #options: AicreditsFetchOptions;
   readonly #input: Parameters<typeof fetch>[0];
@@ -71,10 +71,8 @@ class AicreditsCall {
   }
 
   public async send(): Promise<Response> {
-    const { calls } = this.#options;
-    const step = { name: 'model.call', taskKey: calls.taskKey };
     try {
-      const { status, body } = await retryTransient(this.#options, step, () => this.#answer());
+      const { status, body } = await this.#options.waitAsAsked(() => this.#answer());
       this.#report(undefined);
       return new Response(body, { status, headers: { 'content-type': 'application/json' } });
     } catch (error) {
@@ -94,22 +92,20 @@ class AicreditsCall {
     });
   }
 
-  /** A usable answer, after every wait a rate limit asks for. Those waits are not failed tries. */
+  /** A usable answer, or the error of any other one. */
   async #answer(): Promise<Answer> {
-    let triesAfterEnd = 0;
-    for (;;) {
-      const answer = await this.#try();
-      if (isServed(answer)) {
-        return this.#checked(answer);
-      }
-      const requestId = headerOf(answer, 'x-request-id');
-      await this.#log('error', 'model.error', { ...refusalDetails(answer), requestId });
-      if (answer.status !== RATE_LIMITED_STATUS) {
-        throw refusalError(answer.status, this.#options.model);
-      }
-      triesAfterEnd += this.#msLeft() <= 0 ? 1 : 0;
-      await this.#waitForLimit(rateLimitWaitMs(answer), requestId, triesAfterEnd);
+    const { model } = this.#options;
+    const answer = await this.#try();
+    if (isServed(answer)) {
+      return this.#checked(answer);
     }
+    const requestId = headerOf(answer, 'x-request-id');
+    await this.#log('error', 'model.error', { ...refusalDetails(answer), requestId });
+    throw answer.status === RATE_LIMITED_STATUS
+      ? new RateLimitedError('aicredits', rateLimitWaitMs(answer), {
+          context: { model, requestId },
+        })
+      : refusalError(answer.status, model);
   }
 
   async #try(): Promise<Answer> {
@@ -141,26 +137,6 @@ class AicreditsCall {
     return new TransientError(code, message, { context: { model, reason } });
   }
 
-  async #waitForLimit(
-    waitMs: number,
-    requestId: string | undefined,
-    triesAfterEnd: number,
-  ): Promise<void> {
-    const { clock, model } = this.#options;
-    const isPause = waitMs > MAX_DELAY_MS;
-    if ((isPause && waitMs > this.#msLeft()) || triesAfterEnd >= MAX_TRIES) {
-      const message = `aicredits limits the calls, and asks to wait ${String(waitMs / 1_000)} seconds`;
-      throw new PermanentError(MODEL_RATE_LIMITED, message, { context: { model, waitMs } });
-    }
-    if (isPause) {
-      await this.#log('warn', 'shift.paused', { waitMs, requestId });
-    } else {
-      const data = { step: 'model.call', code: MODEL_RATE_LIMITED, delayMs: waitMs };
-      await this.#log('warn', 'retry.scheduled', data);
-    }
-    await clock.wait(waitMs);
-  }
-
   /** Refuses the answer of another model, and logs what else aicredits changed on its own. */
   async #checked(answer: Answer): Promise<Answer> {
     const { model } = this.#options;
@@ -184,11 +160,6 @@ class AicreditsCall {
       throw new PermanentError(code, message, { context: { model } });
     }
     return answer;
-  }
-
-  #msLeft(): number {
-    const { clock, endsAt } = this.#options;
-    return endsAt.getTime() - clock.now().getTime();
   }
 
   async #log(
