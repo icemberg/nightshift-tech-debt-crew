@@ -20,6 +20,8 @@ export interface SonarIssue {
   readonly hasSecurityImpact: boolean;
   /** What the code lacks in SonarQube's clean-code terms, e.g. `CLEAR`. For briefs, not for policy. */
   readonly cleanCodeAttribute?: string | undefined;
+  /** When SonarQube last changed the issue, as an ISO date; undefined when it does not say. */
+  readonly updatedAt?: string | undefined;
 }
 
 /** Position of a severity in SEVERITIES: a higher rank is more severe. */

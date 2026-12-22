@@ -5,6 +5,7 @@ import { ListCandidates } from '../../../src/application/use-cases/list-candidat
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import {
   SCOUT_DEFAULTS,
+  escalateTask,
   aSafeIssue,
   aWorld,
   listCandidates,
@@ -35,9 +36,12 @@ describe('ListCandidates', () => {
       alreadyKnown: 1,
       rejected: 1,
       alreadyPublished: 0,
+      handedOver: 0,
+      ruleLeftOut: 0,
       overRoundCap: 0,
       overCap: 1,
       budgetReached: false,
+      records: [],
     });
   });
 
@@ -128,6 +132,58 @@ describe('ListCandidates', () => {
       await new ListCandidates({ ...world, pullRequests }, options).execute();
 
       expect(asked).toEqual(['nightshift/AX-2']);
+    });
+  });
+
+  describe('with an issue that a night handed to a human', () => {
+    const HANDED_AT = '2026-01-01T20:00:00.000Z';
+
+    it.each([
+      ['SonarQube has not updated it since', '2026-01-01T19:59:59.000Z', false],
+      ['it was updated at that very moment', HANDED_AT, false],
+      ['SonarQube does not say when it was updated', undefined, false],
+      ['SonarQube has updated it since', '2026-01-01T20:00:01.000Z', true],
+    ])('when %s', async (_what, updatedAt, isOffered) => {
+      const world = aWorld();
+      await world.handedOver.add('AX-1', HANDED_AT);
+      const issue = aSafeIssue('AX-1', { updatedAt });
+      world.issueSource.setIssues([issue]);
+
+      const result = await listCandidates(world).execute();
+
+      expect(result).toMatchObject({
+        candidates: isOffered ? [issue] : [],
+        handedOver: isOffered ? 0 : 1,
+      });
+    });
+
+    it('does not use up the caps', async () => {
+      const world = aWorld();
+      await world.handedOver.add('AX-1', HANDED_AT);
+      const next = aSafeIssue('AX-2');
+      world.issueSource.setIssues([aSafeIssue('AX-1'), next]);
+
+      const result = await listCandidates(world, { maxTasksPerNight: 1 }).execute();
+
+      expect(result).toMatchObject({ candidates: [next], overCap: 0 });
+    });
+  });
+
+  it('leaves out a rule whose fixes failed twice in a row tonight, and no other', async () => {
+    const world = aWorld();
+    const other = aSafeIssue('AX-4', { rule: 'java:S1481' });
+    world.issueSource.setIssues([aSafeIssue('AX-3'), other]);
+    for (const key of ['AX-1', 'AX-2']) {
+      await queueTask(world, key);
+      await escalateTask(world).execute({ key, reason: 'No luck.' });
+    }
+
+    const result = await listCandidates(world).execute();
+
+    expect(result).toMatchObject({
+      candidates: [other],
+      ruleLeftOut: 1,
+      records: [{ rule: 'java:S1118', needsHuman: 2 }],
     });
   });
 

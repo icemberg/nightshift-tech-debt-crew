@@ -319,7 +319,7 @@ describe('the command line', { timeout: 60_000 }, () => {
           `Night ${CLI_NIGHT}, dry run: nothing is queued or changed`,
           'AX-1   java:S1118  MAJOR  5 min   src/main/java/App.java:10',
           'AX-22  java:S1118  INFO   10 min  src/main/java/App.java',
-          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 already on GitHub, 0 over MAX_TASKS_PER_SCOUT, 0 over MAX_TASKS_PER_NIGHT',
+          'Candidates: 2. Left out: 2 refused by the policy, 0 already in the ledger, 0 already on GitHub, 0 waiting for a human, 0 of a rule left out tonight, 0 over MAX_TASKS_PER_SCOUT, 0 over MAX_TASKS_PER_NIGHT',
         ].join('\n'),
       });
     });
@@ -399,7 +399,7 @@ describe('the command line', { timeout: 60_000 }, () => {
       await world.crew().runLog.append({ level: 'info', event: SPEND_EVENT, data });
       const spent = await world.run(['scout', '--dry-run']);
 
-      expect(empty.text).toContain('No open issues.');
+      expect(empty.text).toContain('No open issues of the rules in ALLOWED_RULES.');
       expect(empty.text).toContain('run doctor');
       expect(spent.text).toContain('already spent MAX_RUN_USD');
     });

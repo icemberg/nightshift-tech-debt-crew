@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { NightShiftError } from '../../domain/errors.ts';
 import { ATTEMPT_OUTCOMES } from '../../domain/model/attempt.ts';
 import { FixTask, type FixTaskState } from '../../domain/model/fix-task.ts';
+import { HAND_OVER_CAUSES } from '../../domain/model/hand-over-cause.ts';
 import { ISSUE_TYPES, SEVERITIES } from '../../domain/model/sonar-issue.ts';
 import { TASK_STATUSES } from '../../domain/model/task-status.ts';
 import { parseJson, type JsonParse } from '../json/parse-json.ts';
@@ -21,6 +22,7 @@ const issueSchema = z.strictObject({
   effortMinutes: z.number().nonnegative(),
   hasSecurityImpact: z.boolean(),
   cleanCodeAttribute: z.string().min(1).optional(),
+  updatedAt: z.iso.datetime().optional(),
 });
 
 const descriptionSchema = z.strictObject({
@@ -49,6 +51,7 @@ const taskSchema = z.strictObject({
   pullRequestUrl: z.string().min(1).optional(),
   pullRequestNumber: z.int().positive().optional(),
   lastFeedback: z.string().optional(),
+  handOverCause: z.enum(HAND_OVER_CAUSES).optional(),
   updatedAt: z.iso.datetime(),
   maxAttempts: z.int().positive(),
 });

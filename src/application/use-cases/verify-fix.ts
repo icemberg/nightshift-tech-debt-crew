@@ -236,7 +236,9 @@ export class VerifyFix {
       throw error;
     }
     const reason = `The merge was refused (${error.code}): ${task.pullRequestUrl ?? ''}`;
-    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
+    // The fix itself passed every check.
+    const event = { type: 'escalate', reason, cause: 'crew' } as const;
+    const next = task.transition(event, this.#ports.clock.now());
     await record(this.#ports, next, { event: 'verify.merge_failed', level: 'warn' });
     return next;
   }

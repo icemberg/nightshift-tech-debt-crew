@@ -38,6 +38,7 @@ describe('recorded SonarQube Cloud responses', () => {
       effortMinutes: 5,
       hasSecurityImpact: false,
       cleanCodeAttribute: 'CLEAR',
+      updatedAt: '2026-12-18T16:36:53.000Z',
     });
     expect(issues.map((issue) => [issue?.type, issue?.severity, issue?.line])).toEqual([
       ['CODE_SMELL', 'MAJOR', 53],

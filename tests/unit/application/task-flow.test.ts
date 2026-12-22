@@ -7,11 +7,16 @@ import { TRUNCATION_MARKER } from '../../../src/domain/policies/untrusted-text.t
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { NOW, drive, taskIn } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
+import { InMemoryHandedOverIssues } from '../../support/fakes/in-memory-handed-over-issues.ts';
 import { InMemoryRunLog } from '../../support/fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from '../../support/fakes/in-memory-task-ledger.ts';
 
-function store(): { ledger: InMemoryTaskLedger; runLog: InMemoryRunLog } {
-  return { ledger: new InMemoryTaskLedger(), runLog: new InMemoryRunLog(new FixedClock()) };
+function store() {
+  return {
+    ledger: new InMemoryTaskLedger(),
+    runLog: new InMemoryRunLog(new FixedClock()),
+    handedOver: new InMemoryHandedOverIssues(),
+  };
 }
 
 describe('loadTask', () => {
@@ -53,9 +58,12 @@ describe('advance', () => {
 
 describe('record', () => {
   it('saves the task, then logs the event with its status', async () => {
-    const { ledger, runLog } = store();
+    const { ledger, runLog, handedOver } = store();
 
-    await record({ ledger, runLog }, taskIn('FIXING'), { event: 'fix.started', data: { n: 1 } });
+    await record({ ledger, runLog, handedOver }, taskIn('FIXING'), {
+      event: 'fix.started',
+      data: { n: 1 },
+    });
 
     expect((await ledger.get('AX-1'))?.status).toBe('FIXING');
     expect(await runLog.readAll()).toEqual([
@@ -69,18 +77,18 @@ describe('record', () => {
   });
 
   it('adds task.ready for a READY task, with the pull request', async () => {
-    const { ledger, runLog } = store();
+    const { ledger, runLog, handedOver } = store();
 
-    await record({ ledger, runLog }, taskIn('READY'), { event: 'verify.gate' });
+    await record({ ledger, runLog, handedOver }, taskIn('READY'), { event: 'verify.gate' });
 
     expect(runLog.names()).toEqual(['verify.gate', 'task.ready']);
   });
 
   it('adds task.needs_human for a NEEDS_HUMAN task, with the reason', async () => {
-    const { ledger, runLog } = store();
+    const { ledger, runLog, handedOver } = store();
     const task = taskIn('FIXING').transition({ type: 'escalate', reason: 'gaming' }, NOW);
 
-    await record({ ledger, runLog }, task, { event: 'fix.rejected', level: 'warn' });
+    await record({ ledger, runLog, handedOver }, task, { event: 'fix.rejected', level: 'warn' });
 
     const events = await runLog.readAll();
     expect(events.map((event) => [event.event, event.level])).toEqual([
@@ -88,6 +96,21 @@ describe('record', () => {
       ['task.needs_human', 'warn'],
     ]);
     expect(events.at(-1)?.data).toEqual({ reason: 'gaming', pullRequestUrl: undefined });
+  });
+});
+
+describe('record, for the nights to come', () => {
+  it.each([
+    ['fix', ['AX-1']],
+    ['crew', []],
+    ['outage', []],
+  ] as const)('remembers a hand-over for the cause %s: %j', async (cause, keys) => {
+    const target = store();
+    const event = { type: 'escalate', reason: 'x', cause } as const;
+
+    await record(target, taskIn('FIXING').transition(event, NOW), { event: 'task.escalated' });
+
+    expect([...(await target.handedOver.all()).keys()]).toEqual(keys);
   });
 });
 

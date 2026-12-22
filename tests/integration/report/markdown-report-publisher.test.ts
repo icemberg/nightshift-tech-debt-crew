@@ -4,13 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BuildNightSummary } from '../../../src/application/use-cases/build-night-summary.ts';
+import { FixTask } from '../../../src/domain/model/fix-task.ts';
 import { summarizeNight } from '../../../src/domain/model/night-summary.ts';
 import type { Report } from '../../../src/domain/ports/report-publisher.ts';
 import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../../src/infrastructure/logging/secret-redactor.ts';
 import { MarkdownReportPublisher } from '../../../src/infrastructure/report/markdown-report-publisher.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
-import { NOW, taskIn } from '../../support/domain.ts';
+import { anIssue, NOW, taskIn } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
 import { InMemoryTaskLedger } from '../../support/fakes/in-memory-task-ledger.ts';
 import { readText, writeText } from '../../support/harness-fs.ts';
@@ -96,6 +97,27 @@ describe('MarkdownReportPublisher', () => {
       '## What happened',
       '## Crew',
     ]);
+  });
+
+  it('says which rules were left out, and why', async () => {
+    const folder = folders.create('report');
+    const failed = ['AX-1', 'AX-2'].map((key) =>
+      FixTask.queue(anIssue({ key }), { maxAttempts: 2, now: NOW }).transition(
+        { type: 'escalate', reason: 'x' },
+        NOW,
+      ),
+    );
+    const summary = summarizeNight(failed, { recoveredCrashes: 0, spend: SPEND });
+
+    await publisherIn(folder).publish({ id: '2026-01-01', summary, narrative: 'Quiet.' });
+
+    expect(readText(join(folder, FILE))).toContain(
+      [
+        '## Rules left out',
+        '',
+        '- **java:S1118**: 2 fixes in a row failed (AX-1, AX-2), so later rounds took no more of its issues.',
+      ].join('\n'),
+    );
   });
 
   it('names the runs of unknown cost', async () => {

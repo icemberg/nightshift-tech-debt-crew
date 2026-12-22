@@ -77,6 +77,22 @@ describe('the agent tools', () => {
     expect(candidates[0]?.issue.match(/<\/issue>/g)).toHaveLength(1);
   });
 
+  it('show the Scout how each rule went tonight', async () => {
+    const world = aWorld();
+    await queueTask(world, 'AX-1');
+    const input = { reason: 'Needs a design.', disputesSonarQube: false };
+    await crewTools(world).run('mark_needs_human', input);
+    world.issueSource.setIssues([aSafeIssue('AX-2')]);
+    const tools = crewTools(world);
+    await tools.board.refresh();
+
+    const { content } = await tools.run('list_candidates');
+
+    expect((content as { tonight: unknown }).tonight).toEqual([
+      { rule: 'java:S1118', ready: 0, failedAttempts: 0, needsHuman: 1 },
+    ]);
+  });
+
   it('queue only what code listed for this run', async () => {
     const world = aWorld();
     world.issueSource.setIssues([aSafeIssue('AX-1')]);

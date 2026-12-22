@@ -39,6 +39,7 @@ import type { HttpClient } from '../infrastructure/http/http-client.ts';
 import { RateLimitedHttpClient } from '../infrastructure/http/rate-limited-http-client.ts';
 import { FileShiftLock } from '../infrastructure/lock/file-shift-lock.ts';
 import { JsonlRunLog } from '../infrastructure/logging/jsonl-run-log.ts';
+import { FileHandedOverIssues } from '../infrastructure/persistence/file-handed-over-issues.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../infrastructure/persistence/file-test-baselines.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
@@ -58,9 +59,11 @@ import {
   createRedactor,
   crewLines,
   fixOptions,
+  handedOverOptions,
   scoutOptions,
   secretsIn,
   sonarConnection,
+  tirionOptions,
   verifyOptions,
 } from './options.ts';
 import { thisProgram, type Platform } from './platform.ts';
@@ -150,7 +153,7 @@ function createPorts(
   config: Config,
   platform: Platform,
   night: string,
-  { endsAt, fixerRuns }: CrewOptions,
+  { dryRun = false, endsAt, fixerRuns }: CrewOptions,
 ): CrewPorts {
   const { runner, clock } = platform;
   const runLog = createRunLog(config, platform, night);
@@ -167,6 +170,7 @@ function createPorts(
     }),
     fixer: createFixer(config, runner, runLog, fixerRuns),
     testRunner: createTestRunner(config, runner),
+    handedOver: new FileHandedOverIssues(handedOverOptions(config, night, dryRun), clock),
     testBaselines: new FileTestBaselines(join(config.STATE_DIR, 'test-baselines'), clock),
     publisher: createPublisher(config, clock, night),
   };
@@ -206,7 +210,7 @@ function createRemotePorts(
   const http = waitAsAsked === undefined ? direct : new RateLimitedHttpClient(direct, waitAsAsked);
   const sonar = sonarConnection(config, platform.sonarUrl);
   return {
-    issueSource: new SonarCloudIssueSource(http, sonar),
+    issueSource: new SonarCloudIssueSource(http, sonar, config.ALLOWED_RULES),
     gate: new SonarCloudQualityGate(http, sonar),
     pullRequests: new GhCliPullRequestHost(runner, {
       repoSlug: config.TARGET_REPO_SLUG,
@@ -263,16 +267,9 @@ function createFixer(
 ): CodeFixer {
   return new TirionCliCodeFixer(runner, runLog, {
     fixerRuns,
-    repoPath: config.TARGET_REPO_PATH,
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed path inside this repo
     instructions: readFileSync(FIX_INSTRUCTIONS, 'utf8'),
-    timeoutSeconds: config.TIRION_TIMEOUT_SECONDS,
-    maxModelRequests: config.TIRION_MAX_MODEL_REQUESTS,
-    maxUsdPerRequest: config.TIRION_MAX_USD_PER_REQUEST,
-    maxRunUsd: config.MAX_RUN_USD,
-    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
-    providerProfile: config.FIXER_TIRION_PROFILE,
-    model: config.FIXER_TIRION_MODEL,
+    ...tirionOptions(config),
   });
 }
 

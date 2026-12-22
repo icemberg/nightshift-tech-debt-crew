@@ -15,6 +15,8 @@ export interface SonarApiIssue {
   readonly effort?: string | undefined;
   readonly type?: string | undefined;
   readonly status: string;
+  /** As SonarQube writes it: `2026-12-18T16:36:53+0000`. */
+  readonly updateDate?: string | undefined;
   readonly impacts?: readonly { readonly softwareQuality: string; readonly severity: string }[];
   readonly cleanCodeAttribute?: string | undefined;
 }
@@ -171,10 +173,12 @@ export class StubSonarServer {
     const page = positiveInt(params.get('p'), 1);
     const size = Math.min(positiveInt(params.get('ps'), 100), MAX_PAGE_SIZE);
     const statuses = params.get('issueStatuses')?.split(',');
+    const rules = params.get('rules')?.split(',');
     const matching = this.issues.filter(
       (issue) =>
         (issue.component === project || issue.component.startsWith(`${project}:`)) &&
-        (statuses?.includes(issue.status) ?? true),
+        (statuses?.includes(issue.status) ?? true) &&
+        (rules?.includes(issue.rule) ?? true),
     );
     const total = matching.length;
     return [

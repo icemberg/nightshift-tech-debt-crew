@@ -17,14 +17,17 @@ export const issuePageSchema = z.object({
   issues: z.array(apiIssueSchema),
 });
 
-/** The open issues of one SonarQube Cloud project, on its main branch. */
+/** The open issues of some rules in one SonarQube Cloud project, on its main branch. */
 export class SonarCloudIssueSource implements IssueSource {
   readonly #http: HttpClient;
   readonly #connection: SonarConnection;
+  readonly #rules: readonly string[];
 
-  public constructor(http: HttpClient, connection: SonarConnection) {
+  /** `rules` are the ones the policy allows: the issues of any other would only be thrown away. */
+  public constructor(http: HttpClient, connection: SonarConnection, rules: readonly string[]) {
     this.#http = http;
     this.#connection = connection;
+    this.#rules = rules;
   }
 
   public async listOpenIssues(): Promise<readonly SonarIssue[]> {
@@ -51,6 +54,7 @@ export class SonarCloudIssueSource implements IssueSource {
       componentKeys: this.#connection.projectKey,
       organization: this.#connection.organization,
       issueStatuses: 'OPEN,CONFIRMED',
+      rules: this.#rules.join(','),
       ps: String(PAGE_SIZE),
       p: String(page),
     });

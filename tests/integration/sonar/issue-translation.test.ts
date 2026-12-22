@@ -20,6 +20,17 @@ function impact(softwareQuality: string, severity = 'LOW'): NonNullable<SonarApi
   return [{ softwareQuality, severity }];
 }
 
+describe('the time of the last update', () => {
+  it.each([
+    ['2026-12-18T16:36:53+0000', '2026-12-18T16:36:53.000Z'],
+    ['2026-12-18T16:36:53+0530', '2026-12-18T11:06:53.000Z'],
+    ['yesterday', undefined],
+    [undefined, undefined],
+  ])('reads %j as %j', (updateDate, expected) => {
+    expect(translate({ updateDate })?.updatedAt).toBe(expected);
+  });
+});
+
 describe('severity', () => {
   it.each([
     ['INFO', 'INFO'],

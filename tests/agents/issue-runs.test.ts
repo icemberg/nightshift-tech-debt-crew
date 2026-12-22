@@ -196,7 +196,7 @@ describe('the runs of one issue', () => {
       await target.issueRuns.work('AX-1', always);
 
       const task = await taskOf(target);
-      expect(task).toMatchObject({ status: 'NEEDS_HUMAN', attempts: [] });
+      expect(task).toMatchObject({ status: 'NEEDS_HUMAN', attempts: [], handOverCause: 'crew' });
       expect(task?.lastFeedback).toContain('The Fixer ended without a fix attempt');
       expect(task?.lastFeedback).toContain(answer);
       expect(target.server.requests()).toHaveLength(1);

@@ -46,6 +46,7 @@ export const apiIssueSchema = z
     severity: z.enum(SEVERITIES).optional(),
     impacts: z.array(impactSchema).default([]),
     cleanCodeAttribute: z.string().min(1).optional(),
+    updateDate: z.string().optional(),
   })
   // A missing severity is allowed: highestSeverity then gives the one the policy rejects.
   .refine((issue) => issue.impacts.length > 0 || issue.type !== undefined, {
@@ -91,7 +92,14 @@ export function toSonarIssue(issue: ApiIssue, projectKey: string): SonarIssue | 
     effortMinutes: effortMinutes(issue.effort),
     hasSecurityImpact: hasImpactOn('SECURITY', issue),
     cleanCodeAttribute: issue.cleanCodeAttribute,
+    updatedAt: isoDate(issue.updateDate),
   });
+}
+
+/** SonarQube writes the time zone without a colon, as in `2026-12-18T16:36:53+0000`. */
+function isoDate(date = ''): string | undefined {
+  const time = Date.parse(date.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
 function hasImpactOn(quality: SoftwareQuality, issue: ApiIssue): boolean {

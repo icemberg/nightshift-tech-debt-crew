@@ -7,7 +7,12 @@ import type { ModelStop } from '../../src/agents/model-calls.ts';
 import { Shift, type ShiftOptions } from '../../src/agents/shift.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import type { ScoutIssuesOptions } from '../../src/application/use-cases/scout-issues.ts';
-import { AgentGaveUpError, IssueRejectedError, PermanentError } from '../../src/domain/errors.ts';
+import {
+  AgentGaveUpError,
+  IssueRejectedError,
+  PermanentError,
+  TransientError,
+} from '../../src/domain/errors.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { drive, NOW } from '../support/domain.ts';
 import {
@@ -43,7 +48,8 @@ function shiftOn(world: World, script: Script = {}) {
   const abandoned: string[] = [];
   const escalateTask = new EscalateTask(world, { maxUntrustedTextChars: 200 });
   const escalate = async (key: string): Promise<IssueEnding> => {
-    await escalateTask.execute({ key, reason: 'done here' });
+    // For no fault of the fix: these tests are not about rules that are left out.
+    await escalateTask.execute({ key, reason: 'done here', cause: 'crew' });
     return 'DONE';
   };
   const shift = new Shift(
@@ -565,6 +571,38 @@ describe('the shift loop', () => {
         ending: 'cut_short',
       });
     });
+  });
+
+  it.each([
+    ['outage', new TransientError('HTTP_503', 'down')],
+    ['outage', new PermanentError('MODEL_FAILED', 'the provider is down')],
+    ['crew', new PermanentError('GH_AUTH', 'no login')],
+    ['crew', new TypeError('a bug')],
+  ])('hands a task over for the cause %s after %s', async (cause, error) => {
+    const world = worldWith('AX-1');
+
+    await shiftOn(world, { work: () => Promise.reject(error) }).shift.run();
+
+    expect((await world.ledger.get('AX-1'))?.handOverCause).toBe(cause);
+    expect((await world.handedOver.all()).size).toBe(0);
+  });
+
+  it('takes no more issues of a rule after two failed fixes in a row, and goes on with others', async () => {
+    const world = worldWith('AX-1', 'AX-2', 'AX-3');
+    const other = aSafeIssue('AX-4', { rule: 'java:S1481' });
+    world.issueSource.setIssues([...['AX-1', 'AX-2', 'AX-3'].map((key) => aSafeIssue(key)), other]);
+    const work = async (key: string): Promise<IssueEnding> => {
+      await new EscalateTask(world, { maxUntrustedTextChars: 200 }).execute({ key, reason: 'No.' });
+      return 'DONE';
+    };
+    const { shift, worked } = shiftOn(world, { work, caps: { maxTasksPerScout: 2 } });
+
+    await shift.run();
+
+    expect(worked).toEqual(['AX-1', 'AX-2', 'AX-4']);
+    expect(world.publisher.reports()[0]?.summary.leftOutRules).toEqual([
+      { rule: 'java:S1118', keys: ['AX-1', 'AX-2'] },
+    ]);
   });
 
   it('goes on after a stop without counting a crash, after SHIFT_END_TIME too', async () => {

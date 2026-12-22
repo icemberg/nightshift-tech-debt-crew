@@ -216,6 +216,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `TestRunner` | run the target's tests on one commit and count them | `CheckoutTestRunner` (a clean checkout) with `DockerMavenTestRunner` (sandbox, §14), or `MavenTestRunner` with `TEST_SANDBOX=local` |
 | `TestBaselines` | the test counts of base commits, kept across nights | `FileTestBaselines` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
+| `HandedOverIssues` | the issues that went to a human, kept across nights | `FileHandedOverIssues` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
 | `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash leaves running | `FileShiftLock` |
@@ -287,6 +288,18 @@ next one, so code links the runs:
   check as unverified.
 - `mark_needs_human` must say whether the reason disputes SonarQube. When it does, or when the reason holds one of a
   fixed list of phrases (`DISPUTE_PHRASES`), code puts "Unverified: disputes SonarQube's finding." before it.
+
+**Learning from the results.** Every hand-over records its cause: `fix`, `crew` (an agent did not do its step, no money or
+time was left, the crew crashed) or `outage`. Only `fix` says something about the issue, so only that counts below.
+- **A rule that keeps failing** is left out for the rest of the night (`leftOutRules`): after two of its issues in a row,
+  in the order in which they ended, went to a human or over the limits. Issues that are queued already are still tried.
+  The report names the rule and those issues.
+- **An issue that went to a human** stays out of every later night until SonarQube's `updateDate` is newer than the
+  hand-over (`HandedOverIssues`, `STATE_DIR/handed-over.json`). Until that file exists, the ledgers of earlier nights fill
+  it. A dry run keeps a record of its own.
+- **The Scout** sees per rule how many issues became ready, how many attempts failed and how many need a human, and puts
+  the rules that work first.
+- **SonarQube** is asked only for the rules in `ALLOWED_RULES`.
 
 **Shift loop (`agents/shift.ts`):**
 1. Log `shift.started`, or `shift.resumed` when the night's last shift never ended. A shift that begins
@@ -421,7 +434,8 @@ so the same fix is never paid for twice:
 - These issues do not use up `MAX_TASKS_PER_NIGHT`. A run makes one git call, and at most one `gh` call
   per issue it looks at until the cap is full.
 - When the remote or GitHub cannot be asked, nothing is queued and the error is reported.
-- A fix that was never pushed, for example because its tests failed, can be tried again another night.
+- A fix that was never pushed because the crew or something outside failed can be tried again another night. One that
+  went to a human because of the fix waits until SonarQube updates the issue (§8).
 
 Only a ledger file that does not exist counts as a new night. An empty, cut-off or otherwise invalid
 file stops the shift with `LEDGER_CORRUPT` and is never overwritten, since starting from empty would
@@ -506,6 +520,7 @@ In `RUNS_DIR/<night>/` (`runs/<night>/` unless it is set, see §9):
   redact a trace, so the crew redacts every event first.
 - `morning-report.md`: what a person must do comes first. Code writes all of it from the ledger and the run log:
   - **Needs a human**, grouped by rule and message, with file, line, pull request and reason.
+  - **Rules left out**, with the issues that were the reason.
   - **Ready for review**, one line per task with the title and link of its pull request.
   - **The night** (start, end, Scout rounds run and lost, waits, crashes) and **Spend**. A row that would be 0 is left out.
   - The Reporter adds at most 600 characters. `publish_report` refuses digits, slashes and file names, so its words can

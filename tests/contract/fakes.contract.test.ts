@@ -15,12 +15,14 @@ import { FakeShiftLock, type FakeLockState } from '../support/fakes/fake-shift-l
 import { FakeTestRunner } from '../support/fakes/fake-test-runner.ts';
 import { FakeWorkspace } from '../support/fakes/fake-workspace.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
+import { InMemoryHandedOverIssues } from '../support/fakes/in-memory-handed-over-issues.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from '../support/fakes/in-memory-task-ledger.ts';
 import { InMemoryTestBaselines } from '../support/fakes/in-memory-test-baselines.ts';
 import { listFileNames } from '../support/harness-fs.ts';
 import { clockContract } from './suites/clock-contract.ts';
 import { codeFixerContract } from './suites/code-fixer-contract.ts';
+import { handedOverIssuesContract } from './suites/handed-over-issues-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
@@ -59,6 +61,11 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
       };
       return Promise.resolve({ port, driver: { breakDown } });
     });
+  },
+  'handed-over-issues': () => {
+    handedOverIssuesContract('InMemoryHandedOverIssues', () =>
+      Promise.resolve({ port: new InMemoryHandedOverIssues(), driver: undefined }),
+    );
   },
   'shift-lock': () => {
     shiftLockContract('FakeShiftLock', () => {

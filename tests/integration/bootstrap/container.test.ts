@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createPlatform } from '../../../src/bootstrap/container.ts';
+import { createCrew, createPlatform } from '../../../src/bootstrap/container.ts';
 import { fixOptions, scoutOptions, verifyOptions } from '../../../src/bootstrap/options.ts';
 import { loadConfig } from '../../../src/config/schema.ts';
 import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
@@ -183,6 +183,36 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     expect(withBranchOnly).toMatchObject({ queued: [], alreadyPublished: 1 });
     expect(withNeither).toMatchObject({ queued: ['AX-1'], alreadyPublished: 0 });
     expect(fakes.calls().filter(({ bin }) => bin === 'tirion')).toHaveLength(1);
+  });
+
+  it('leaves an issue that one night handed over out of the next, until SonarQube updates it', async () => {
+    world = await CliWorld.create();
+    const { sonar } = world;
+    const issue = anApiIssue({ key: 'AX-1', updateDate: '2026-01-01T10:00:00+0000' });
+    sonar.setIssues([issue]);
+    const first = world.crew();
+    await first.scoutIssues.execute();
+    await first.escalateTask.execute({ key: 'AX-1', reason: 'Needs a design.' });
+
+    const second = await world.crew('2026-02-02').scoutIssues.execute();
+    sonar.setIssues([{ ...issue, updateDate: '2026-02-02T10:00:00+0000' }]);
+    const third = await world.crew('2026-02-03').scoutIssues.execute();
+
+    expect(second).toMatchObject({ queued: [], handedOver: 1 });
+    expect(third).toMatchObject({ queued: ['AX-1'], handedOver: 0 });
+    expect(fileExists(join(world.stateDir, 'handed-over.json'))).toBe(true);
+  });
+
+  it('keeps what a dry run hands over away from the real nights', async () => {
+    world = await CliWorld.create();
+    world.sonar.setIssues([anApiIssue({ key: 'AX-1' })]);
+    const night = `${CLI_NIGHT}-dry-run`;
+    const dry = createCrew(loadConfig(world.env), world.platform, night, { dryRun: true });
+    await dry.scoutIssues.execute();
+    await dry.escalateTask.execute({ key: 'AX-1', reason: 'Needs a design.' });
+
+    expect(await world.crew().scoutIssues.execute()).toMatchObject({ queued: ['AX-1'] });
+    expect(fileExists(join(world.stateDir, 'handed-over.json'))).toBe(false);
   });
 
   it('keeps the ledger and the log of each night apart, without secrets', async () => {

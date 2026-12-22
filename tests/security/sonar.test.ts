@@ -25,10 +25,9 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     const issues = payloads.map((message, n) => anApiIssue({ key: `AX-${String(n)}`, message }));
     server.setIssues(issues);
 
-    const found = await new SonarCloudIssueSource(
-      directHttp(),
-      connectionTo(server),
-    ).listOpenIssues();
+    const rules = ['java:S1118'];
+    const source = new SonarCloudIssueSource(directHttp(), connectionTo(server), rules);
+    const found = await source.listOpenIssues();
 
     expect(found.map((issue) => issue.message)).toEqual(payloads);
     expect(new Set(found.map((issue) => `${issue.rule} ${issue.component}`)).size).toBe(1);
@@ -39,7 +38,7 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     server = await startStubSonar(token);
     server.failNext(status, 20);
     const connection: SonarConnection = connectionTo(server, token);
-    const issues = new SonarCloudIssueSource(directHttp(), connection);
+    const issues = new SonarCloudIssueSource(directHttp(), connection, ['java:S1118']);
     const gate = new SonarCloudQualityGate(directHttp(), connection);
 
     const shown = [
@@ -56,7 +55,7 @@ describe('the SonarQube Cloud adapters', { timeout: 20_000 }, () => {
     server = await startStubSonar();
     const hostile = canaryMarker('message');
     server.setIssues([anApiIssue({ message: hostile, type: hostile })]);
-    const source = new SonarCloudIssueSource(directHttp(), connectionTo(server));
+    const source = new SonarCloudIssueSource(directHttp(), connectionTo(server), ['java:S1118']);
 
     const shown = everythingShownBy(await rejectionOf(source.listOpenIssues()));
 

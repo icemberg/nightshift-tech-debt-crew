@@ -205,7 +205,9 @@ export class IssueRuns {
 
   async #escalate(task: FixTask, why: string): Promise<void> {
     const feedback = task.lastFeedback === undefined ? '' : `\nLast feedback: ${task.lastFeedback}`;
-    await this.#parts.escalateTask.execute({ key: task.key, reason: `${why}.${feedback}` });
+    const reason = `${why}.${feedback}`;
+    // An agent that did not do its step, or no time or money for another attempt: no verdict on the fix.
+    await this.#parts.escalateTask.execute({ key: task.key, reason, cause: 'crew' });
   }
 
   async #budgetReached(ending: AgentEnding<RunOutput>): Promise<boolean> {

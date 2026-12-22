@@ -1,5 +1,6 @@
 import { IllegalTransitionError } from '../errors.ts';
 import type { FixDescription } from '../model/fix-description.ts';
+import type { HandOverCause } from '../model/hand-over-cause.ts';
 import type { TaskStatus } from '../model/task-status.ts';
 
 /** Everything that can happen to a task. Each payload carries what the task records. */
@@ -26,7 +27,12 @@ export type TaskEvent =
   | { readonly type: 'gate_timed_out'; readonly reason: string }
   | { readonly type: 'merged' }
   | { readonly type: 'retry' }
-  | { readonly type: 'escalate'; readonly reason: string };
+  /** `cause` is `fix` unless it says otherwise. */
+  | {
+      readonly type: 'escalate';
+      readonly reason: string;
+      readonly cause?: HandOverCause | undefined;
+    };
 
 export type TaskEventType = TaskEvent['type'];
 

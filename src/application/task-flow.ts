@@ -2,6 +2,7 @@ import { TaskNotFoundError } from '../domain/errors.ts';
 import { FixTask } from '../domain/model/fix-task.ts';
 import type { TaskEvent } from '../domain/policies/task-state-machine.ts';
 import { truncateUntrusted } from '../domain/policies/untrusted-text.ts';
+import type { HandedOverIssues } from '../domain/ports/handed-over-issues.ts';
 import type { RunLevel, RunLog } from '../domain/ports/run-log.ts';
 import type { TaskLedger } from '../domain/ports/task-ledger.ts';
 
@@ -10,6 +11,7 @@ import type { TaskLedger } from '../domain/ports/task-ledger.ts';
 export interface TaskStore {
   readonly ledger: TaskLedger;
   readonly runLog: RunLog;
+  readonly handedOver: HandedOverIssues;
 }
 
 export interface LogEntry {
@@ -44,9 +46,14 @@ export function advance(task: FixTask, event: TaskEvent, now: Date): FixTask {
 
 /**
  * Saves the task, then logs the entry, so the log only ever describes saved state. A task that has
- * just become READY or NEEDS_HUMAN also gets its `task.ready` or `task.needs_human` event.
+ * just become READY or NEEDS_HUMAN also gets its `task.ready` or `task.needs_human` event. An issue whose fix a
+ * person must decide about is remembered for later nights.
  */
 export async function record(store: TaskStore, task: FixTask, entry: LogEntry): Promise<void> {
+  if (task.status === 'NEEDS_HUMAN' && task.handOverCause === 'fix') {
+    // Before the ledger: once that says the task is done, a crash would leave nobody to add it.
+    await store.handedOver.add(task.key, task.updatedAt);
+  }
   await store.ledger.save(task);
   const taskKey = task.key;
   const data = { status: task.status, ...entry.data };

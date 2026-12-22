@@ -270,6 +270,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
     expect(night.report.match(/^#{1,2} .*$/gm)).toEqual([
       `# Night Shift report, ${CLI_NIGHT}`,
       '## Needs a human',
+      '## Rules left out',
       '## The night',
       '## Spend',
       '## What happened',

@@ -13,7 +13,8 @@ export function listCandidatesTool(
 ): ToolDefinition {
   return tool({
     name: 'list_candidates',
-    description: 'Lists the issues that may be queued now. Each has a key and an issue block.',
+    description:
+      'Lists the issues that may be queued now, each with a key and an issue block, and how each rule went tonight.',
     schema: z.strictObject({}),
     execute: () =>
       errors.guard(() =>
@@ -23,6 +24,7 @@ export function listCandidatesTool(
             effortMinutes: issue.effortMinutes,
             issue: untrustedBlock('issue', issueFacts(issue), maxChars),
           })),
+          tonight: board.records.map((record) => ({ ...record })),
         }),
       ),
   });

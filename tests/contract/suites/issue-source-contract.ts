@@ -11,7 +11,7 @@ export interface IssueSourceDriver {
 }
 
 const ISSUES: readonly SonarIssue[] = [
-  anIssue({ key: 'AX-1' }),
+  anIssue({ key: 'AX-1', updatedAt: '2026-01-01T10:00:00.000Z' }),
   anIssue({
     key: 'AX-2',
     rule: 'java:S1481',

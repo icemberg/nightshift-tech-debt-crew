@@ -17,6 +17,7 @@ import { FileShiftLock } from '../../src/infrastructure/lock/file-shift-lock.ts'
 import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../src/infrastructure/logging/secret-redactor.ts';
 import type { CommandRunner } from '../../src/infrastructure/process/process-runner.ts';
+import { FileHandedOverIssues } from '../../src/infrastructure/persistence/file-handed-over-issues.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
 import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
@@ -52,6 +53,7 @@ import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
 import { clockContract } from './suites/clock-contract.ts';
 import { codeFixerContract } from './suites/code-fixer-contract.ts';
+import { handedOverIssuesContract } from './suites/handed-over-issues-contract.ts';
 import { issueSourceContract } from './suites/issue-source-contract.ts';
 import { pullRequestHostContract } from './suites/pull-request-host-contract.ts';
 import { qualityGateContract } from './suites/quality-gate-contract.ts';
@@ -78,6 +80,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'test-baselines': registerTestBaselines,
   'service-health': registerServiceHealth,
   'shift-lock': registerShiftLock,
+  'handed-over-issues': registerHandedOverIssues,
   'code-fixer': registerCodeFixer,
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
@@ -162,6 +165,15 @@ function registerServiceHealth(): void {
       return Promise.resolve();
     };
     return Promise.resolve({ port, driver: { breakDown } });
+  });
+}
+
+function registerHandedOverIssues(): void {
+  handedOverIssuesContract('FileHandedOverIssues', () => {
+    const { path, cleanup } = tempFolder();
+    const options = { path: join(path, 'handed-over.json'), ledgersFolder: path };
+    const port = new FileHandedOverIssues(options, new FixedClock());
+    return Promise.resolve({ port, driver: undefined, cleanup });
   });
 }
 
@@ -383,7 +395,9 @@ function registerIssueSource(): void {
   issueSourceContract('SonarCloudIssueSource', async () => {
     const server = await startStubSonar();
     return {
-      port: new SonarCloudIssueSource(directHttp(), connectionTo(server)),
+      port: new SonarCloudIssueSource(directHttp(), connectionTo(server), [
+        ...['java:S1118', 'java:S1481'],
+      ]),
       driver: {
         seed: (issues) => {
           server.setIssues(issues.map(toApiIssue));

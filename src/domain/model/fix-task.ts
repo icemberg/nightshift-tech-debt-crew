@@ -2,6 +2,7 @@ import { IssueRejectedError, TaskRecordError } from '../errors.ts';
 import { branchFor, isSafeIssueKey } from '../policies/branch-policy.ts';
 import { nextStatus, type TaskEvent, type TaskEventType } from '../policies/task-state-machine.ts';
 import { startAttempt, type Attempt, type AttemptOutcome } from './attempt.ts';
+import type { HandOverCause } from './hand-over-cause.ts';
 import type { SonarIssue } from './sonar-issue.ts';
 import type { TaskStatus } from './task-status.ts';
 
@@ -30,6 +31,8 @@ export interface FixTaskState {
   readonly pullRequestNumber?: number | undefined;
   /** The latest feedback or reason any event gave, for the report and the next attempt. */
   readonly lastFeedback?: string | undefined;
+  /** Why the task went to a human. Missing in ledgers from before it was recorded. */
+  readonly handOverCause?: HandOverCause | undefined;
   readonly updatedAt: string;
   readonly maxAttempts: number;
 }
@@ -53,6 +56,7 @@ export class FixTask implements FixTaskState {
   public readonly pullRequestUrl: string | undefined;
   public readonly pullRequestNumber: number | undefined;
   public readonly lastFeedback: string | undefined;
+  public readonly handOverCause: HandOverCause | undefined;
   public readonly updatedAt: string;
   public readonly maxAttempts: number;
 
@@ -65,6 +69,7 @@ export class FixTask implements FixTaskState {
     this.pullRequestUrl = state.pullRequestUrl;
     this.pullRequestNumber = state.pullRequestNumber;
     this.lastFeedback = state.lastFeedback;
+    this.handOverCause = state.handOverCause;
     this.updatedAt = state.updatedAt;
     this.maxAttempts = state.maxAttempts;
     Object.freeze(this);
@@ -173,6 +178,7 @@ export class FixTask implements FixTaskState {
       pullRequestNumber:
         event.type === 'pr_opened' ? event.pullRequestNumber : this.pullRequestNumber,
       lastFeedback: feedbackOf(event) ?? this.lastFeedback,
+      handOverCause: causeOf(event) ?? this.handOverCause,
       updatedAt: now.toISOString(),
       maxAttempts: this.maxAttempts,
     });
@@ -184,6 +190,14 @@ function feedbackOf(event: TaskEvent): string | undefined {
     return event.feedback;
   }
   return 'reason' in event ? event.reason : undefined;
+}
+
+function causeOf(event: TaskEvent): HandOverCause | undefined {
+  if (event.type === 'escalate') {
+    return event.cause ?? 'fix';
+  }
+  // SonarQube did not finish in time, which is no verdict on the fix.
+  return event.type === 'gate_timed_out' ? 'outage' : undefined;
 }
 
 function updatedAttempts(

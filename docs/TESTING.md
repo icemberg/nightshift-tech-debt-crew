@@ -98,6 +98,7 @@ No test talks to a real model, GitHub or SonarQube except the live smoke test an
   `NEEDS_HUMAN`; existing PR is reused.
 - Attempts beyond `MAX_ATTEMPTS_PER_TASK` → `NEEDS_HUMAN`.
 - `BuildNightSummary`: counts always equal the ledger.
+- `leftOutRules`: failures of the crew and outages never count, and a success in between starts the count again.
 - The morning report of the first night, from its real log and ledger, against a golden file.
 
 ### 5.2 Property-based

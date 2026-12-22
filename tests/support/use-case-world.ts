@@ -16,6 +16,7 @@ import {
   ListCandidates,
   type ListCandidatesOptions,
 } from '../../src/application/use-cases/list-candidates.ts';
+import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { PublishReport } from '../../src/application/use-cases/publish-report.ts';
 import { QueueTask, type QueueTaskOptions } from '../../src/application/use-cases/queue-task.ts';
 import {
@@ -32,6 +33,7 @@ import { FakeServiceHealth } from './fakes/fake-service-health.ts';
 import { DEFAULT_COUNTS, FakeTestRunner } from './fakes/fake-test-runner.ts';
 import { FakeWorkspace } from './fakes/fake-workspace.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
+import { InMemoryHandedOverIssues } from './fakes/in-memory-handed-over-issues.ts';
 import { InMemoryRunLog } from './fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from './fakes/in-memory-task-ledger.ts';
 import { InMemoryTestBaselines } from './fakes/in-memory-test-baselines.ts';
@@ -61,6 +63,8 @@ export interface World {
   readonly pullRequests: FakePullRequestHost;
   readonly gate: FakeQualityGate;
   readonly publisher: FakeReportPublisher;
+  /** What every night of this world has handed over. */
+  readonly handedOver: InMemoryHandedOverIssues;
   readonly health: FakeServiceHealth;
   readonly random: () => number;
 }
@@ -80,6 +84,7 @@ export function aWorld(files = DEFAULT_FILES): World {
     pullRequests: new FakePullRequestHost((branch) => workspace.remoteSha(branch)),
     gate: new FakeQualityGate(),
     publisher: new FakeReportPublisher(),
+    handedOver: new InMemoryHandedOverIssues(),
     health: new FakeServiceHealth(clock),
     random: () => 0.5,
   };
@@ -148,6 +153,10 @@ export const VERIFY_DEFAULTS: VerifyFixOptions = {
 
 export function verifyFix(world: World, options: Partial<VerifyFixOptions> = {}): VerifyFix {
   return new VerifyFix(world, { ...VERIFY_DEFAULTS, ...options });
+}
+
+export function escalateTask(world: World): EscalateTask {
+  return new EscalateTask(world, { maxUntrustedTextChars: 200 });
 }
 
 export function buildNightSummary(world: World): BuildNightSummary {

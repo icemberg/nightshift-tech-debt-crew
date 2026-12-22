@@ -1,5 +1,6 @@
 import type { NightSummary } from '../../domain/model/night-summary.ts';
 import type { NightTimes } from '../../domain/policies/night-times.ts';
+import type { LeftOutRule } from '../../domain/policies/rule-record.ts';
 
 // The numbers of a night as labelled rows, for the report and the terminal. A row that would say 0 is left out.
 
@@ -53,6 +54,11 @@ export function spendRows({ spend }: NightSummary): readonly Row[] {
           ] as const,
         ]),
   ];
+}
+
+/** Why the crew took no more issues of a rule. */
+export function leftOutReason({ keys }: LeftOutRule): string {
+  return `${String(keys.length)} fixes in a row failed (${keys.join(', ')}), so later rounds took no more of its issues.`;
 }
 
 /** `java:S1118, 2 issues`. */

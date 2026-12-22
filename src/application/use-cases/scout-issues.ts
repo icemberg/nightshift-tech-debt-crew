@@ -5,6 +5,7 @@ import type { Clock } from '../../domain/ports/clock.ts';
 import type { RunLog } from '../../domain/ports/run-log.ts';
 import {
   ListCandidates,
+  type CandidateList,
   type ListCandidatesOptions,
   type ListCandidatesPorts,
   type SelectionCounts,
@@ -12,7 +13,7 @@ import {
 
 export interface ScoutIssuesPorts extends Pick<
   ListCandidatesPorts,
-  'issueSource' | 'workspace' | 'pullRequests'
+  'issueSource' | 'workspace' | 'pullRequests' | 'handedOver'
 > {
   readonly clock: Clock;
   readonly runLog: RunLog;
@@ -23,7 +24,7 @@ export interface ScoutIssuesOptions extends ListCandidatesOptions {
   readonly maxAttemptsPerTask: number;
 }
 
-export interface ScoutResult extends SelectionCounts {
+export interface ScoutResult extends SelectionCounts, Pick<CandidateList, 'records'> {
   /** Keys queued by this run, in SonarQube's order. */
   readonly queued: readonly string[];
 }

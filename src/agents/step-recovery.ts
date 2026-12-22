@@ -131,7 +131,8 @@ async function failureOf(
   }
 }
 
-function mayPass(error: unknown): boolean {
+/** True for a failure that something outside the crew causes, so that it may pass by itself. */
+export function mayPass(error: unknown): boolean {
   return (
     error instanceof TransientError ||
     (error instanceof NightShiftError && OUTAGE_CODES.has(error.code))

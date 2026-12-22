@@ -29,9 +29,12 @@ describe('ScoutIssues', () => {
       alreadyKnown: 0,
       rejected: 0,
       alreadyPublished: 0,
+      handedOver: 0,
+      ruleLeftOut: 0,
       overRoundCap: 0,
       overCap: 0,
       budgetReached: false,
+      records: [],
     });
     const tasks = await world.ledger.all();
     expect(tasks.map((task) => [task.issue.key, task.status, task.maxAttempts])).toEqual([

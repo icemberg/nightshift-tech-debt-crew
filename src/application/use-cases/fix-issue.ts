@@ -7,7 +7,6 @@ import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
 import { testFilePaths } from '../../domain/policies/test-weakening.ts';
 import type { Clock } from '../../domain/ports/clock.ts';
 import type { CodeFixer, FixOutcome } from '../../domain/ports/code-fixer.ts';
-import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import type { AttemptCommit, HiddenChanges, Workspace } from '../../domain/ports/workspace.ts';
 import {
   reviewFix,
@@ -16,11 +15,10 @@ import {
   type FixVerdict,
 } from '../fix-review.ts';
 import { announceHandOver, type PullRequestUpdatePorts } from '../pull-request-updates.ts';
-import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
+import { advance, fixTitle, loadTask, record, untrusted, type TaskStore } from '../task-flow.ts';
 
-export interface FixIssuePorts extends PullRequestUpdatePorts {
+export interface FixIssuePorts extends TaskStore, PullRequestUpdatePorts {
   readonly clock: Clock;
-  readonly ledger: TaskLedger;
   readonly workspace: Workspace;
   readonly fixer: CodeFixer;
 }

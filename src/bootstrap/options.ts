@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import type { CrewAgent } from '../agents/crew-agents.ts';
 import { AGENT_NAMES, loadPrompt, type AgentName } from '../agents/prompts.ts';
 import type { FixIssueOptions } from '../application/use-cases/fix-issue.ts';
@@ -8,7 +10,9 @@ import { FixLimits } from '../domain/policies/fix-limits.ts';
 import { safeIssuePolicy } from '../domain/policies/issue-specification.ts';
 import { NoGamingPolicy } from '../domain/policies/no-gaming-policy.ts';
 import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
+import type { FileHandedOverIssuesOptions } from '../infrastructure/persistence/file-handed-over-issues.ts';
 import type { SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
+import type { TirionCliCodeFixerOptions } from '../infrastructure/tirion/tirion-cli-code-fixer.ts';
 
 // Turns the settings into the options of the use cases and the agents. container.ts builds them.
 
@@ -50,6 +54,29 @@ export function verifyOptions(config: Config, sonarUrl: string, dryRun: boolean)
     dryRun,
     maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
   };
+}
+
+export function tirionOptions(config: Config): Omit<TirionCliCodeFixerOptions, 'instructions'> {
+  return {
+    repoPath: config.TARGET_REPO_PATH,
+    timeoutSeconds: config.TIRION_TIMEOUT_SECONDS,
+    maxModelRequests: config.TIRION_MAX_MODEL_REQUESTS,
+    maxUsdPerRequest: config.TIRION_MAX_USD_PER_REQUEST,
+    maxRunUsd: config.MAX_RUN_USD,
+    maxUntrustedTextChars: config.MAX_UNTRUSTED_TEXT_CHARS,
+    providerProfile: config.FIXER_TIRION_PROFILE,
+    model: config.FIXER_TIRION_MODEL,
+  };
+}
+
+/** One record for all nights. A dry run keeps its own, so that nothing it hands over binds a real night. */
+export function handedOverOptions(
+  { STATE_DIR: ledgersFolder }: Config,
+  night: string,
+  dryRun: boolean,
+): FileHandedOverIssuesOptions {
+  const folder = dryRun ? join(ledgersFolder, night) : ledgersFolder;
+  return { path: join(folder, 'handed-over.json'), ledgersFolder };
 }
 
 export function sonarConnection(config: Config, baseUrl: string): SonarConnection {

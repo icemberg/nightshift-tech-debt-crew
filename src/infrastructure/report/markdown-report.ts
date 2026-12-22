@@ -5,8 +5,16 @@ import {
   type NightSummary,
   type ReadyEntry,
 } from '../../domain/model/night-summary.ts';
+import type { LeftOutRule } from '../../domain/policies/rule-record.ts';
 import type { Report } from '../../domain/ports/report-publisher.ts';
-import { groupTitle, spendRows, statusRows, timeRows, type Row } from './night-rows.ts';
+import {
+  groupTitle,
+  leftOutReason,
+  spendRows,
+  statusRows,
+  timeRows,
+  type Row,
+} from './night-rows.ts';
 
 // Text a model or an outside tool wrote must not become a heading, a link, an image or HTML.
 const MARKDOWN_SYNTAX = /[\\`[\]<>!#|]/g;
@@ -24,6 +32,9 @@ export function markdownReport(
   const sections = [
     `# Night Shift report, ${id}`,
     section('Needs a human', needsHumanText(summary)),
+    ...(summary.leftOutRules.length === 0
+      ? []
+      : [section('Rules left out', summary.leftOutRules.map(leftOutLine).join('\n'))]),
     ...(summary.ready.length === 0
       ? []
       : [section('Ready for review', summary.ready.map(readyLine).join('\n'))]),
@@ -68,6 +79,10 @@ function handOverLine({ key, component, line, reason, pullRequestUrl }: NeedsHum
   const place = `${escaped(file)}${line === undefined ? '' : `, line ${String(line)}`}`;
   const facts = [escaped(key), ...linkTo(pullRequestUrl)].join(', ');
   return `- **${place}** (${facts}): ${escaped(oneLine(reason ?? 'no reason recorded'))}`;
+}
+
+function leftOutLine(leftOut: LeftOutRule): string {
+  return `- **${escaped(oneLine(leftOut.rule))}**: ${escaped(leftOutReason(leftOut))}`;
 }
 
 function readyLine({ key, title, pullRequestUrl }: ReadyEntry): string {

@@ -201,6 +201,13 @@ describe('FixTask.transition', () => {
 
   it('marks the attempt ESCALATED when a fix in progress is escalated', () => {
     const task = taskIn('FIXING').transition({ type: 'escalate', reason: 'model refused' }, NOW);
+    const outside = { type: 'escalate', reason: 'x', cause: 'outage' } as const;
+    const late = taskIn('AWAITING_GATE').transition({ type: 'gate_timed_out', reason: 'x' }, NOW);
+
+    expect(task.handOverCause).toBe('fix');
+    expect(taskIn('FIXING').transition(outside, NOW).handOverCause).toBe('outage');
+    expect(late.handOverCause).toBe('outage');
+    expect(taskIn('READY').handOverCause).toBeUndefined();
 
     expect(task.attempts.at(-1)).toMatchObject({ outcome: 'ESCALATED', feedback: 'model refused' });
   });

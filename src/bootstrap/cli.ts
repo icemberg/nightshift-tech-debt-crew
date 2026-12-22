@@ -171,18 +171,22 @@ function candidateRow(issue: SonarIssue): readonly string[] {
 }
 
 function selectionLine(list: CandidateList): string {
-  const { candidates, rejected, alreadyKnown, alreadyPublished, overRoundCap, overCap } = list;
+  const { candidates, rejected, alreadyKnown, alreadyPublished, handedOver, ruleLeftOut } = list;
+  const { overRoundCap, overCap } = list;
   if (list.budgetReached) {
     return 'No candidates: this night has already spent MAX_RUN_USD';
   }
-  const leftOutCount = rejected + alreadyKnown + alreadyPublished + overRoundCap + overCap;
+  const beforeCaps = rejected + alreadyKnown + alreadyPublished + handedOver + ruleLeftOut;
+  const leftOutCount = beforeCaps + overRoundCap + overCap;
   if (candidates.length + leftOutCount === 0) {
-    return 'No open issues. SonarQube also says this for a project it does not know: run doctor';
+    return 'No open issues of the rules in ALLOWED_RULES. SonarQube also says this for a project it does not know: run doctor';
   }
   const leftOut = [
     `${String(rejected)} refused by the policy`,
     `${String(alreadyKnown)} already in the ledger`,
     `${String(alreadyPublished)} already on GitHub`,
+    `${String(handedOver)} waiting for a human`,
+    `${String(ruleLeftOut)} of a rule left out tonight`,
     `${String(overRoundCap)} over MAX_TASKS_PER_SCOUT`,
     `${String(overCap)} over MAX_TASKS_PER_NIGHT`,
   ];

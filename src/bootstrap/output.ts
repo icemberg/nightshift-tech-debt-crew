@@ -2,6 +2,7 @@ import { handOverGroups, type NightSummary } from '../domain/model/night-summary
 import type { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import {
   groupTitle,
+  leftOutReason,
   spendRows,
   statusRows,
   timeRows,
@@ -35,6 +36,7 @@ export function summaryLines(summary: NightSummary): readonly string[] {
     `  ${groupTitle(rule, entries.length)}: ${message}`,
     ...columns(entries.map(({ key, reason }) => [`    ${key}`, reason ?? 'no reason recorded'])),
   ]);
+  const leftOut = summary.leftOutRules.map((rule) => `  ${rule.rule}: ${leftOutReason(rule)}`);
   return [
     ...columns([
       ['Tasks', String(summary.totalTasks)],
@@ -42,6 +44,7 @@ export function summaryLines(summary: NightSummary): readonly string[] {
       ...timeRows(summary),
       ...spendRows(summary),
     ]),
+    ...(leftOut.length === 0 ? [] : ['Rules left out', ...leftOut]),
     ...(needsHuman.length === 0 ? [] : ['Needs a human', ...needsHuman]),
   ];
 }

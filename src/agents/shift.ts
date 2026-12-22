@@ -20,7 +20,7 @@ import type { IssueEnding, IssueRuns } from './issue-runs.ts';
 import type { ModelStop } from './model-calls.ts';
 import { ScoutRounds, type ScoutRoundsParts } from './scout-rounds.ts';
 import { codeOf, nightEndingOf, stopsTheShift } from './shift-stop.ts';
-import { StepRecovery, type Step, type StepRecoveryParts } from './step-recovery.ts';
+import { mayPass, StepRecovery, type Step, type StepRecoveryParts } from './step-recovery.ts';
 
 export interface ShiftParts extends ScoutRoundsParts, StepRecoveryParts {
   readonly reporter: AgentCall;
@@ -165,7 +165,7 @@ export class Shift {
   async #giveUp(key: string, crashes: number): Promise<void> {
     await this.#parts.issueRuns.abandon(key);
     const reason = `The crew broke off ${String(crashes)} times while it worked on this issue, so it does not try it again`;
-    await this.#parts.escalateTask.execute({ key, reason });
+    await this.#parts.escalateTask.execute({ key, reason, cause: 'crew' });
   }
 
   async #scoutWhenDue(): Promise<void> {
@@ -233,7 +233,8 @@ export class Shift {
     await this.#log(event, { code, error }, 'error', key);
     if (key !== undefined) {
       const reason = `The crew failed (${code}): ${error instanceof Error ? error.message : String(error)}`;
-      await this.#parts.escalateTask.execute({ key, reason });
+      const cause = mayPass(error) ? 'outage' : 'crew';
+      await this.#parts.escalateTask.execute({ key, reason, cause });
     }
     await this.#countFailure(error);
   }

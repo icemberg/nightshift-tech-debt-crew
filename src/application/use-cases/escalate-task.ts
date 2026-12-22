@@ -1,3 +1,4 @@
+import type { HandOverCause } from '../../domain/model/hand-over-cause.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
 import { markDispute } from '../../domain/policies/disputed-finding.ts';
 import { nextStepOf } from '../../domain/policies/next-step.ts';
@@ -15,6 +16,8 @@ export interface EscalateTaskInput {
   readonly reason: string;
   /** Its author says that SonarQube is wrong. Code also finds that out from the words of the reason. */
   readonly disputesSonarQube?: boolean | undefined;
+  /** `fix` unless the caller knows that it was the crew, or something outside. */
+  readonly cause?: HandOverCause | undefined;
 }
 
 export interface EscalateTaskResult {
@@ -39,7 +42,7 @@ export class EscalateTask {
   }
 
   public async execute(input: EscalateTaskInput): Promise<EscalateTaskResult> {
-    const { key, disputesSonarQube = false } = input;
+    const { key, cause, disputesSonarQube = false } = input;
     const task = await loadTask(this.#ports.ledger, key);
     if (nextStepOf(task.status) === undefined) {
       await announceHandOver(this.#ports, task);
@@ -48,7 +51,7 @@ export class EscalateTask {
     // Marked before it is cut, so that the mark stays.
     const marked = markDispute(input.reason, disputesSonarQube);
     const reason = untrusted(marked, this.#maxUntrustedTextChars);
-    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
+    const next = task.transition({ type: 'escalate', reason, cause }, this.#ports.clock.now());
     await record(this.#ports, next, { event: 'task.escalated', level: 'warn' });
     await announceHandOver(this.#ports, next);
     return Object.freeze({ key, status: next.status });

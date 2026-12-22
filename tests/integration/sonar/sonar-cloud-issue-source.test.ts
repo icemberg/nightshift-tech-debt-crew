@@ -24,7 +24,8 @@ describe('SonarCloudIssueSource', { timeout: 20_000 }, () => {
   });
 
   function source(token?: string): SonarCloudIssueSource {
-    return new SonarCloudIssueSource(directHttp(), connectionTo(server, token));
+    const rules = ['java:S1118', 'java:S1481'];
+    return new SonarCloudIssueSource(directHttp(), connectionTo(server, token), rules);
   }
 
   function seed(count: number): void {
@@ -33,7 +34,7 @@ describe('SonarCloudIssueSource', { timeout: 20_000 }, () => {
     );
   }
 
-  it('asks for the open issues of the project, signed in', async () => {
+  it('asks for the open issues of the allowed rules in the project, signed in', async () => {
     await source().listOpenIssues();
 
     expect(server.requests()).toEqual([
@@ -44,6 +45,7 @@ describe('SonarCloudIssueSource', { timeout: 20_000 }, () => {
           componentKeys: SONAR_PROJECT,
           organization: 'icemberg',
           issueStatuses: 'OPEN,CONFIRMED',
+          rules: 'java:S1118,java:S1481',
           ps: '500',
           p: '1',
         },

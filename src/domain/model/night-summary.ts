@@ -1,6 +1,7 @@
 import type { NightSpend } from '../policies/budget.ts';
 import type { NightTimes } from '../policies/night-times.ts';
 import { pullRequestTitle } from '../policies/pull-request-text.ts';
+import { leftOutRules, type LeftOutRule } from '../policies/rule-record.ts';
 import type { FixTaskState } from './fix-task.ts';
 import { TASK_STATUSES, type TaskStatus } from './task-status.ts';
 
@@ -34,6 +35,7 @@ export interface NightSummary {
   readonly totalTasks: number;
   readonly needsHuman: readonly NeedsHumanEntry[];
   readonly ready: readonly ReadyEntry[];
+  readonly leftOutRules: readonly LeftOutRule[];
   readonly recoveredCrashes: number;
   readonly spend: NightSpend;
   /** Undefined when no shift ran. */
@@ -54,6 +56,7 @@ export function summarizeNight(tasks: readonly FixTaskState[], extras: NightExtr
       tasks.filter(({ status }) => status === 'NEEDS_HUMAN').map(needsHumanEntry),
     ),
     ready: Object.freeze(tasks.filter(({ status }) => status === 'READY').map(readyEntry)),
+    leftOutRules: leftOutRules(tasks),
     recoveredCrashes: extras.recoveredCrashes,
     spend: extras.spend,
     times: extras.times,
