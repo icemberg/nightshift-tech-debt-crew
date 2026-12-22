@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { createShiftLock } from '../../../src/bootstrap/container.ts';
+import { loadConfig } from '../../../src/config/schema.ts';
 import { readGitHub, writeGitHub } from '../../support/bin/fake-github.ts';
 import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
 import { honestCrew } from '../../support/honest-crew.ts';
@@ -57,6 +59,21 @@ describe('describe-prs', { timeout: 60_000 }, () => {
       'Nothing was changed. Run it again with --apply to write this.',
     ]);
     expect(readGitHub(world.fakes.dir)).toEqual(before);
+    expect(writesSince(calls)).toEqual([]);
+  });
+
+  it('writes nothing with --apply while a shift runs, but still shows the changes', async () => {
+    const lock = createShiftLock(loadConfig(world.env), world.platform);
+    await lock.acquire(CLI_NIGHT, () => undefined);
+    const calls = world.fakes.calls().length;
+
+    const applied = await world.run([...COMMAND, '--apply']);
+    const shown = await world.run(COMMAND);
+    await lock.release();
+
+    expect(applied.exitCode).toBe(1);
+    expect(applied.text).toMatch(/^Nothing was changed: a shift runs \(night /);
+    expect(shown.text).toContain('1 of 1 pull request would change');
     expect(writesSince(calls)).toEqual([]);
   });
 

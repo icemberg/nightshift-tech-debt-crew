@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
 import type { StopSignal } from '../infrastructure/process/process-runner.ts';
 
 /** Who asked for a stop. */
@@ -65,6 +67,8 @@ export class ShutDown {
       await Promise.allSettled([work.stopped(cause)]);
     }
     await this.#stopAll(signal);
+    // The work hears of it at the same moment. It notes which runs have ended before the lock is released.
+    await nextTurn();
     await Promise.allSettled([work?.release()]);
     this.#exit(EXIT_CODES.get(cause) ?? 1);
   }

@@ -163,7 +163,7 @@ flowchart LR
   read a secret. A [test night](tests/security/crew.test.ts) runs the whole crew with a model that obeys every injected order.
 - **Tirion** works without shell, web, browser and MCP tools. A request for more permission ends the run.
 - **The sandbox** has no network, no capabilities, a read-only root and a user that is not root. It sees the checkout and
-  the Maven files, and nothing else of your machine.
+  the Maven files, and can also write the test reports to a temporary folder. Nothing else of your machine is there.
 - **Secrets** come from the environment only. They are never in a prompt or a child process, and are removed from every log.
 - **GitHub** is reached with the sign-in that `gh` already has. The crew never sees that token.
 
@@ -252,13 +252,13 @@ Run each one as `npm start -- <command>`.
 | `resume` | Goes on with a shift that a crash or a restart cut short, never with one you stopped |
 | `autostart install` | Lets Windows run `resume` every 5 minutes, without a window. Also `remove` and `status`. On Linux it prints a cron line |
 | `report [YYYY-MM-DD]` | Shows the numbers of a night |
-| `describe-prs --night YYYY-MM-DD` | Shows how today's text would describe that night's pull requests. Only `--apply` writes it |
+| `describe-prs --night YYYY-MM-DD` | Shows how today's text would describe that night's pull requests. Only `--apply` writes it, and only while no shift runs |
 
 <details>
 <summary>Stopping, resuming and trying an issue again</summary>
 
 - **Stopped by you** (Ctrl+C or `stop`): start `shift` again, and it goes on where it stopped.
-- **Cut short** (crash, kill, restart): `shift` goes on, and so does `resume`, but only on mains power with the internet and Docker up.
+- **Cut short** (crash, kill, restart): `shift` goes on, and so does `resume`, but only on mains power with the internet and Docker up. It gives up after 6 resumes in one night.
 - **Try a published issue again:** close its pull request and delete its `nightshift/<issue key>` branch.
 - **An issue that went to a human** stays out until SonarQube updates it.
 - **A rule whose fixes fail twice in a row** is left out for the rest of the night, and the report says so.

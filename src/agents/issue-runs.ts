@@ -175,7 +175,10 @@ export class IssueRuns {
     const { agents, runner, runs, runLog } = this.#parts;
     const spec = agents.spec(step.agent, { mayHandBack: mayHandBackNow });
     const work = (): Promise<RunOutput> => runs.run(spec, input, step);
-    const ending = await runner.run(step.agent, work, step.taskKey);
+    // Asked each time, since an outage repeats a step: a network that comes and goes must not keep paying.
+    const ending: AgentEnding<RunOutput> = (await this.#budgetReached())
+      ? { kind: 'budget_reached' }
+      : await runner.run(step.agent, work, step.taskKey);
     const { agent, attempt, taskKey } = step;
     const data = { agent, attempt, ending: ending.kind };
     await runLog.append({ level: 'info', event: 'agent.ended', taskKey, data });
@@ -210,8 +213,8 @@ export class IssueRuns {
     await this.#parts.escalateTask.execute({ key: task.key, reason, cause: 'crew' });
   }
 
-  async #budgetReached(ending: AgentEnding<RunOutput>): Promise<boolean> {
-    if (ending.kind === 'budget_reached') {
+  async #budgetReached(ending?: AgentEnding<RunOutput>): Promise<boolean> {
+    if (ending?.kind === 'budget_reached') {
       return true;
     }
     const spend = nightSpend(await this.#parts.runLog.readAll());

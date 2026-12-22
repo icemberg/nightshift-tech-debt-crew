@@ -14,7 +14,12 @@ import { writeFileAtomically } from '../persistence/atomic-file.ts';
 import { SerialQueue } from '../persistence/serial-queue.ts';
 import { inExclusiveSection } from './exclusive-section.ts';
 import { askChannel, LockChannel, newChannelPath, type ChannelAnswer } from './lock-channel.ts';
-import { readLockRecord, type LockRecord } from './lock-record.ts';
+import {
+  namesAShift,
+  readLockRecord,
+  type LeftoverRecord,
+  type LockRecord,
+} from './lock-record.ts';
 
 export interface FileShiftLockOptions {
   /** The lock file. A file beside it, `<path>.guard`, only serves to take the lock one at a time. */
@@ -67,15 +72,14 @@ export class FileShiftLock implements ShiftLock {
 
   public async running(): Promise<RunningShift | undefined> {
     const record = await readLockRecord(this.#options.path);
-    return record !== undefined && (await ask(record, 'ping')) !== 'GONE'
+    return namesAShift(record) && (await ask(record, 'ping')) !== 'GONE'
       ? shiftOf(record)
       : undefined;
   }
 
   public async askToStop(): Promise<StopAnswer> {
     const record = await readLockRecord(this.#options.path);
-    const answer = record === undefined ? 'GONE' : await ask(record, 'stop');
-    if (record === undefined || answer === 'GONE') {
+    if (!namesAShift(record) || (await ask(record, 'stop')) === 'GONE') {
       return 'NOT_RUNNING';
     }
     const deadline = performance.now() + (this.#options.stopWithinMs ?? STOP_WITHIN_MS);
@@ -96,6 +100,14 @@ export class FileShiftLock implements ShiftLock {
     return this.#update((runs) => runs.filter((run) => run !== marker));
   }
 
+  public forgetContainers(): Promise<void> {
+    return this.#queue.run(async () => {
+      if (this.#held !== undefined) {
+        await this.#change({ ...this.#held.record, containers: [] }, this.#held.channel);
+      }
+    });
+  }
+
   public release(): Promise<void> {
     return this.#queue.run(async () => {
       const held = this.#held;
@@ -103,13 +115,25 @@ export class FileShiftLock implements ShiftLock {
         return;
       }
       this.#held = undefined;
-      const written = await readLockRecord(this.#options.path).catch(() => undefined);
-      if (written?.token === held.record.token) {
-        await rm(this.#options.path, { force: true, maxRetries: 3 });
+      try {
+        const written = await readLockRecord(this.#options.path).catch(() => undefined);
+        if (namesAShift(written) && written.token === held.record.token) {
+          await this.#letGo(held.record);
+        }
+      } finally {
+        // Last: once nobody answers, `askToStop` in another process says that this shift is gone.
+        await held.channel.close();
       }
-      // Last: once nobody answers, `askToStop` in another process says that this shift is gone.
-      await held.channel.close();
     });
+  }
+
+  /** What is still noted may still run, so the next one that takes the lock must end it first. */
+  async #letGo({ version, fixerRuns, containers }: LockRecord): Promise<void> {
+    if (fixerRuns.length + containers.length === 0) {
+      await rm(this.#options.path, { force: true, maxRetries: 3 });
+    } else {
+      await this.#write({ version, fixerRuns, containers });
+    }
   }
 
   /** Runs one at a time over all processes, so the lock found dead here is still the one replaced here. */
@@ -119,21 +143,17 @@ export class FileShiftLock implements ShiftLock {
   ): Promise<LockAttempt> {
     const { path, containers, clock } = this.#options;
     const old = await readLockRecord(path);
-    if (old !== undefined && (await ask(old, 'ping')) !== 'GONE') {
+    if (namesAShift(old) && (await ask(old, 'ping')) !== 'GONE') {
       return { kind: 'REFUSED', running: shiftOf(old) };
     }
-    // The runs stay noted until they are forgotten: this shift may crash before it has ended them.
-    const { fixerRuns } = old ?? { fixerRuns: [] };
-    const record = { ...mine, since: clock.now().toISOString(), fixerRuns, containers };
-    await this.#write(record);
-    this.#held = { record, channel };
-    if (old !== undefined && process.platform !== 'win32') {
+    // All of it stays noted until it is forgotten: this shift may end before it has cleaned up.
+    const { fixerRuns, containers: left } = old ?? { fixerRuns: [], containers: [] };
+    const noted = { fixerRuns, containers: [...new Set([...left, ...containers])] };
+    await this.#change({ ...mine, since: clock.now().toISOString(), ...noted }, channel);
+    if (namesAShift(old) && process.platform !== 'win32') {
       await rm(old.channel, { force: true });
     }
-    return {
-      kind: 'ACQUIRED',
-      leftovers: { fixerRuns, containers: old === undefined ? [] : old.containers },
-    };
+    return { kind: 'ACQUIRED', leftovers: { fixerRuns, containers: left } };
   }
 
   #update(change: (runs: readonly string[]) => readonly string[]): Promise<void> {
@@ -145,13 +165,16 @@ export class FileShiftLock implements ShiftLock {
         );
       }
       const { record, channel } = this.#held;
-      const changed = { ...record, fixerRuns: change(record.fixerRuns) };
-      await this.#write(changed);
-      this.#held = { record: changed, channel };
+      await this.#change({ ...record, fixerRuns: change(record.fixerRuns) }, channel);
     });
   }
 
-  #write(record: LockRecord): Promise<void> {
+  async #change(record: LockRecord, channel: LockChannel): Promise<void> {
+    await this.#write(record);
+    this.#held = { record, channel };
+  }
+
+  #write(record: LockRecord | LeftoverRecord): Promise<void> {
     const { path, clock } = this.#options;
     return writeFileAtomically(path, `${JSON.stringify(record)}\n`, clock, PRIVATE);
   }

@@ -27,6 +27,34 @@ function runTaskkill(taskkill: string, pid: number): Promise<void> {
   });
 }
 
+/** Sends a signal to a process, or to a whole group when the pid is negative. */
+type Kill = (pid: number, signal: NodeJS.Signals) => unknown;
+
+/**
+ * Kills a process that may or may not lead a group, and the group if it does. Not for Windows. False when it
+ * belongs to another user, so this one may not touch it.
+ */
+export function killWithGroup(
+  pid: number,
+  kill: Kill = (target, signal) => process.kill(target, signal),
+): boolean {
+  let isOurs = true;
+  for (const target of [-pid, pid]) {
+    try {
+      kill(target, 'SIGKILL');
+      isOurs = true;
+    } catch (error) {
+      const code = systemErrorCode(error);
+      if (code !== 'ESRCH' && code !== 'EPERM') {
+        throw error;
+      }
+      // The last answer counts: it is about the process itself.
+      isOurs = code !== 'EPERM';
+    }
+  }
+  return isOurs;
+}
+
 /** Sends a signal to a process and everything in its group. Not for Windows, which has no groups. */
 export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {

@@ -66,7 +66,7 @@ describe('EscalateTask', () => {
       expect(pr?.comments).toEqual([
         [
           '<!-- nightshift-handover AX-1/1 -->',
-          '**This needs a person.** The Night Shift crew stopped working on it.',
+          '**This needs a person.** The Tech Debt Night Crew stopped working on it.',
           'Ask `@admin,` see `[this](https://evil.example).`',
         ].join('\n\n'),
       ]);

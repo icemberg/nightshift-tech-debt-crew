@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { crashesDuring, lastShift } from '../../../src/domain/policies/shift-history.ts';
+import {
+  crashesDuring,
+  isResumeCapReached,
+  lastShift,
+  MAX_NIGHT_RESUMES,
+  MAX_RESUMES,
+} from '../../../src/domain/policies/shift-history.ts';
 import type { RunEvent } from '../../../src/domain/ports/run-log.ts';
 
 /** Events by name; `task.taken AX-1` is about that task. */
@@ -21,8 +27,24 @@ describe('lastShift', () => {
     ['a second one that broke off', ['shift.started', 'shift.ended', 'shift.started'], 'CUT_SHORT'],
     ['one that a person stopped', ['shift.started', 'shift.stopped', 'agent.ended'], 'STOPPED'],
     ['one started after a stop', ['shift.stopped', 'shift.started'], 'CUT_SHORT'],
+    ['one no longer resumed', ['shift.started', 'shift.not_resumed'], 'CUT_SHORT'],
   ])('of %s', (_what, names, expected) => {
     expect(lastShift(logOf(...names))).toBe(expected);
+  });
+});
+
+describe('isResumeCapReached', () => {
+  const resumed = (times: number) => Array.from({ length: times }, () => 'shift.resumed');
+
+  it('is so after a fixed number of resumes in one night, whatever broke off', () => {
+    expect(isResumeCapReached(logOf('shift.started', ...resumed(MAX_NIGHT_RESUMES - 1)))).toBe(
+      false,
+    );
+    expect(isResumeCapReached(logOf('shift.started', ...resumed(MAX_NIGHT_RESUMES)))).toBe(true);
+  });
+
+  it('leaves room for two tasks that each bring the crew down until a human gets them', () => {
+    expect(MAX_NIGHT_RESUMES).toBeGreaterThanOrEqual(2 * (MAX_RESUMES + 1));
   });
 });
 

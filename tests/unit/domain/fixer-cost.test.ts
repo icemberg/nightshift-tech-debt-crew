@@ -15,11 +15,19 @@ function spent(data: Record<string, unknown>): RunEvent {
 const COVERED = spent({ id: 'a', usd: 0.1, coveredUsd: 0.1, source: FIXER_SPEND_SOURCE });
 const PARTLY = spent({ id: 'b', usd: 0.1, coveredUsd: 0.05, source: FIXER_SPEND_SOURCE });
 
+/** Charged as covered itself, since the run before it was. */
+const UNKNOWN: RunEvent = {
+  ...spent({ id: 'u', usd: 0.25, coveredUsd: 0.25 }),
+  event: 'spend.unknown',
+};
+
 describe('isFixerCovered', () => {
   it.each([
     ['no run has a price yet', [], false],
     ['the last run was fully covered', [PARTLY, COVERED], true],
     ['the last run was partly covered', [COVERED, PARTLY], false],
+    ['the last run did not say what it cost', [COVERED, UNKNOWN], false],
+    ['a covered run came after one that did not say', [COVERED, UNKNOWN, COVERED], true],
     [
       'a model call of an agent came after it',
       [COVERED, spent({ id: 'c', usd: 0.1, coveredUsd: 0 })],

@@ -7,7 +7,7 @@ import { PermanentError } from '../../domain/errors.ts';
 import { parseJson } from '../json/parse-json.ts';
 import { outputExcerpt } from './output-excerpt.ts';
 import type { CommandRunner } from './process-runner.ts';
-import { killProcessTree } from './process-tree.ts';
+import { killProcessTree, killWithGroup } from './process-tree.ts';
 import { runPowerShell, windowsTool } from './windows-tools.ts';
 
 /** The name of a temp folder of one run: nothing else on this machine has it on its command line. */
@@ -31,7 +31,7 @@ interface RunningProcess {
 /**
  * Ends every process with this marker in a path on its command line, and everything it started: a run that
  * went on after the crew crashed. A pid is not enough, since the system may have given it to another program.
- * True when there was one.
+ * True when there was one. A process of another user is none of ours: the crew never starts one.
  *
  * @throws PermanentError PROCESS_LIST_FAILED when the processes cannot be listed, and LEFTOVER_STILL_RUNS when
  *   one does not end: it could still change the target, so no shift may start.
@@ -41,18 +41,37 @@ export async function endLeftoverRun(runner: CommandRunner, marker: string): Pro
     const message = `Not the marker of a run: ${JSON.stringify(marker)}`;
     throw new PermanentError('UNSAFE_MARKER', message);
   }
+  const foreign = new Set<number>();
+  let wasThere = false;
   for (let look = 1; look <= MAX_LOOKS; look += 1) {
-    const found = (await listProcesses(runner)).filter(({ commandLine }) =>
-      [`${marker}/`, `${marker}\\`].some((folder) => commandLine.includes(folder)),
+    const found = (await listProcesses(runner)).filter(
+      ({ pid, commandLine }) =>
+        !foreign.has(pid) &&
+        [`${marker}/`, `${marker}\\`].some((folder) => commandLine.includes(folder)),
     );
     if (found.length === 0) {
-      return look > 1;
+      return wasThere;
     }
-    await Promise.all(found.map(({ pid }) => killProcessTree(pid, windowsTool('taskkill.exe'))));
+    for (const { pid } of found) {
+      if (await killOurs(pid)) {
+        wasThere = true;
+      } else {
+        foreign.add(pid);
+      }
+    }
     await delay(LOOK_AGAIN_MS);
   }
   const message = `A run of a shift that crashed (${marker}) does not end; end it yourself`;
   throw new PermanentError('LEFTOVER_STILL_RUNS', message, { context: { marker } });
+}
+
+/** False when the process belongs to another user. On Windows one that cannot be ended stays in the list. */
+async function killOurs(pid: number): Promise<boolean> {
+  if (process.platform !== 'win32') {
+    return killWithGroup(pid);
+  }
+  await killProcessTree(pid, windowsTool('taskkill.exe'));
+  return true;
 }
 
 function listProcesses(runner: CommandRunner): Promise<readonly RunningProcess[]> {

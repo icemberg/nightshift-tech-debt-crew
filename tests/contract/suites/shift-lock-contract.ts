@@ -41,6 +41,8 @@ export function shiftLockContract(
       const { port, driver } = subject();
       await port.acquire(NIGHT, ignoreStop);
       await port.noteFixerRun('nightshift-abc123');
+      await port.forgetFixerRun('nightshift-abc123');
+      await port.forgetContainers();
       await port.release();
       await port.release();
 
@@ -49,6 +51,22 @@ export function shiftLockContract(
       expect(await next.acquire(NIGHT, ignoreStop)).toEqual({
         kind: 'ACQUIRED',
         leftovers: NOTHING,
+      });
+      await next.release();
+    });
+
+    it('is free after a release that leaves something running, and tells the next one', async () => {
+      const { port, driver } = subject();
+      await port.acquire(NIGHT, ignoreStop);
+      await port.noteFixerRun('nightshift-abc123');
+      await port.release();
+      const next = driver.another();
+
+      expect(await next.running()).toBeUndefined();
+      expect(await next.askToStop()).toBe('NOT_RUNNING');
+      expect(await next.acquire(NIGHT, ignoreStop)).toEqual({
+        kind: 'ACQUIRED',
+        leftovers: { fixerRuns: ['nightshift-abc123'], containers: ['nightshift-tests-x'] },
       });
       await next.release();
     });

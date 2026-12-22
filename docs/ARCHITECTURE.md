@@ -1,4 +1,4 @@
-# Architecture: Night Shift Tech Debt Crew
+# Architecture: Tech Debt Night Crew
 
 ## 1. What the system does
 
@@ -219,7 +219,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `HandedOverIssues` | the issues that went to a human, kept across nights | `FileHandedOverIssues` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ServiceHealth` | which outside services do not answer now, to tell an outage from a failure of the crew's own work | `ProbedServiceHealth` |
-| `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash leaves running | `FileShiftLock` |
+| `ShiftLock` | one shift at a time on a `STATE_DIR`; ask the running one to stop; remember what a crash or a failed stop leaves running | `FileShiftLock` |
 | `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
 | `Clock` | current time | `SystemClock` (tests use `FixedClock`) |
 
@@ -246,7 +246,7 @@ result and no duplicate side effects.
 | `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check both caps and the budget again (`ROUND_FULL`, `CAP_REACHED`, `BUDGET_REACHED`) | skip keys already in the ledger |
 | `EscalateTask` | hand a task to a human with a reason; on its open pull request, comment the reason and add the label `needs-human` | a task the crew is done with keeps its status; the comment holds a marker per task and attempt, so it is written once |
 | `DescribeFix` | keep what the Fixer says about its commit, for the pull request | the same text again changes nothing; only a `FIXED` task can be described |
-| `DescribePullRequests` | give the pull requests of a past night the text of today (`describe-prs`); without `--apply` it only shows the changes | writes only what differs; leaves alone a pull request that is closed, from a fork or at a commit the ledger does not know |
+| `DescribePullRequests` | give the pull requests of a past night the text of today (`describe-prs`); without `--apply` it only shows the changes, and with it the command refuses while a shift holds the lock | writes only what differs; leaves alone a pull request that is closed, from a fork or at a commit the ledger does not know |
 | `FixIssue` | create/reset branch, call `CodeFixer`, undo hidden changes, check `FixLimits`, `NoGamingPolicy` and `IssueLocality` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with the same policies and return it |
 | `VerifyFix` | run the tests of the recorded commit, compare their number with the base commit, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
@@ -275,7 +275,8 @@ next one, so code links the runs:
   task to a human.
 - The Verifier is offered Omega's handoff tool only while a handoff is left and the shift still takes new
   work. Every attempt after the first came from a handoff, so the attempts in the ledger count them.
-- Once `MAX_RUN_USD` is spent, code verifies a paid fix without a model, and starts no other attempt.
+- Once `MAX_RUN_USD` is spent, code verifies a paid fix without a model, and starts no other attempt. The budget is
+  asked before each agent run, also when an outage repeats a step.
 - When the vendor of a model takes no more calls tonight (an empty aicredits wallet, or a rate limit that
   outlasts the shift), code verifies a paid fix in the same way. Any other task is parked: it keeps its
   status, logs `task.parked`, and is the next shift's to go on with.
@@ -394,11 +395,12 @@ most the estimate, and 0 when Tirion does not say). `MAX_RUN_USD` caps the billa
 subscription covers in full are limited only by the task, attempt, time and request limits.
 - **Unknown cost.** A run that does not say what it cost, such as one that had to be killed, logs `spend.unknown` and is
   charged its worst case: `TIRION_MAX_MODEL_REQUESTS` times `TIRION_MAX_USD_PER_REQUEST`. When a part is known, only the
-  rest up to that is added. The charge counts as covered when tonight's last priced run before it was covered in full,
-  else as billable. A run that a crash of the crew cut off logs nothing, so `MAX_RUN_USD` cannot see that one.
-- **Cost cap.** The same evidence decides whether a run gets `TIRION_SESSION_COST_CAP_USD`: with a covered run before it,
-  no cap, else what is left of `MAX_RUN_USD`. A run that the cap stops is a failed attempt and logs `spend.cap_reached`.
-  From then on the budget counts as reached, until a person raises it, since every later run would stop as well.
+  rest up to that is added. The charge counts as covered when tonight's last run before it was covered in full, else as
+  billable. A run of unknown cost is no such evidence itself, so once a quota runs out only one run is charged wrongly.
+  A run that a crash of the crew cut off logs nothing, so `MAX_RUN_USD` cannot see that one.
+- **Cost cap.** Every run gets `TIRION_SESSION_COST_CAP_USD`, and the same evidence decides how much: with a covered run
+  before it the worst case of one run, else what is left of `MAX_RUN_USD`. A run that the cap stops is a failed attempt.
+  When it was the rest of the budget, the log says `spend.cap_reached`. From then on the budget counts as reached, until a person raises it, since every later run would stop as well.
 
 **SonarQube in the loop.** Vortex (Tirion's built-in SonarQube check) needs a paid Sonar
 subscription; our organization is on the Free plan, so the design does not depend on it:
@@ -464,13 +466,15 @@ A second `shift` exits 1 and names the first.
 - **Taking it over:** a lock nobody answers for is replaced by an atomic rename. That happens inside an exclusive
   section (an SQLite lock on `shift.lock.guard`, which the system ends with the process), because two processes that
   find the same dead lock could both replace it.
+- **Letting go:** the file is deleted, unless a run or container is still noted in it, since Tirion could not be ended or
+  the clean-up failed. Then only those notes stay, without a token: the lock is free, and the next holder ends them first.
 - **A file that cannot be read** stops the shift with `SHIFT_LOCK_CORRUPT`: a shift may still be running.
 
 ### 9.2 What a crash leaves behind
 
 The holder of the lock clears it away before anything runs git in the target (`crash-cleanup.ts`), in this order:
 1. **Tirion** outlives a crew that is killed. Before each run its marker, the random name of the prompt's folder, goes
-   into the lock. Only processes with that marker in a path on their command line are ended.
+   into the lock. Only processes with that marker in a path on their command line are ended, never one of another user.
 2. **The test container** is removed by its name.
 3. **Git's settings** as they were before the fixer ran are in `STATE_DIR/git-settings-<id>.json`. They are put back
    without a git command, since git runs what its settings name.
@@ -489,6 +493,8 @@ When anything was found, the log says `shift.cleaned_up`.
   tool, release the lock, end. It waits up to 2 minutes and exits 1 without an answer.
 - **`resume`** goes on only when no shift runs, the last one was cut short, the machine is on mains power, and the
   internet and Docker answer. Else it says why, exits 0 and writes nothing, so it can run every few minutes.
+- **At most six resumes** in one night (`MAX_NIGHT_RESUMES`), since a crash in the report, say, would repeat until
+  morning. Then `resume` logs `shift.not_resumed` once, and `autostart status` says so. A person can still start `shift`.
 - **`autostart install`** lets Windows run `resume` every 5 minutes with the same node arguments and settings file, for
   the signed-in user: no stored password and no administrator rights. `conhost.exe --headless` keeps it without a
   window; Microsoft does not document that use, so `status` warns when the task starts in another way. On Linux it
@@ -836,7 +842,7 @@ NightShiftError (code, message, cause, context)
   - **gh:** until the reset that `gh api rate_limit` gives for the used-up limit. A secondary limit tells none: 60 s.
   - A wait over 30 s that would go past `SHIFT_END_TIME`, or a third limit after it, ends the shift (`RATE_LIMITED`), with
     the task parked. Commands other than `shift` do not wait.
-- **The gate deadline** leaves out the time the shift only waited (`waitedMsSince`).
+- **The gate deadline** leaves out the time the shift only waited (`waitedMsSince`). A crash or a stop ends a wait.
 - **aicredits** (`aicreditsFetch`):
 
   | Answer | Error | Effect |

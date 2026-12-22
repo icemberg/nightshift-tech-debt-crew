@@ -32,10 +32,11 @@ export interface FixerRuns {
  * Lets one shift run at a time on one STATE_DIR, and lets another process ask it to stop (adapter:
  * FileShiftLock).
  *
- * - A crash frees the lock by itself; what that shift had noted goes to the next one that takes it.
+ * - A crash frees the lock by itself. What is still noted then, or at a release, goes to the next one that
+ *   takes it.
  * - Errors: PermanentError SHIFT_LOCK_CORRUPT when nobody can tell whether a shift runs, and
  *   SHIFT_LOCK_NOT_HELD when a run is noted without the lock.
- * - Idempotent: `release` may be called again, and does nothing without the lock.
+ * - Idempotent: `release` and `forgetContainers` may be called again, and do nothing without the lock.
  * - Timeout: `askToStop` waits 2 minutes for the shift to let go.
  */
 export interface ShiftLock extends FixerRuns {
@@ -44,5 +45,7 @@ export interface ShiftLock extends FixerRuns {
   /** The shift that runs now. Reads only. */
   running(): Promise<RunningShift | undefined>;
   askToStop(): Promise<StopAnswer>;
+  /** Call it once no container is left for certain. They are noted from the moment the lock is taken. */
+  forgetContainers(): Promise<void>;
   release(): Promise<void>;
 }

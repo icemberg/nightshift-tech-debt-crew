@@ -30,7 +30,7 @@ export function markdownReport(
   crew: readonly string[],
 ): string {
   const sections = [
-    `# Night Shift report, ${id}`,
+    `# Tech Debt Night Crew report, ${id}`,
     section('Needs a human', needsHumanText(summary)),
     ...(summary.leftOutRules.length === 0
       ? []

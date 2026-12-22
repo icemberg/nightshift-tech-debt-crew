@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { ShiftLock } from '../../../src/domain/ports/shift-lock.ts';
 import { FileShiftLock } from '../../../src/infrastructure/lock/file-shift-lock.ts';
-import { askChannel } from '../../../src/infrastructure/lock/lock-channel.ts';
+import {
+  askChannel,
+  LockChannel,
+  newChannelPath,
+} from '../../../src/infrastructure/lock/lock-channel.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
 import { fileExists, readText, writeText } from '../../support/harness-fs.ts';
@@ -84,6 +88,56 @@ describe('FileShiftLock', { timeout: 30_000 }, () => {
     expect(asked).toBe(0);
     expect(await askChannel(channel, { token, ask: 'stop' })).toBe('ANSWERED');
     expect(asked).toBe(1);
+  });
+
+  it('takes a token of as many characters but more bytes for a wrong one', async () => {
+    await take();
+    const { channel, token } = written() as { channel: string; token: string };
+
+    expect(await askChannel(channel, { token: 'é'.repeat(64), ask: 'stop' }, 1_000)).toBe('GONE');
+    expect(asked).toBe(0);
+    expect(await askChannel(channel, { token, ask: 'ping' })).toBe('ANSWERED');
+  });
+
+  it('goes on when the answer to a request fails', async () => {
+    const token = 'a'.repeat(64);
+    const path = newChannelPath();
+    const channel = await LockChannel.open(path, token, () => {
+      throw new Error('a bug');
+    });
+
+    await askChannel(path, { token, ask: 'stop' });
+
+    expect(await askChannel(path, { token, ask: 'ping' })).toBe('ANSWERED');
+    await channel.close();
+  });
+
+  it('keeps what still runs when it is released, but no token that would say a shift does', async () => {
+    const lock = new FileShiftLock({
+      path,
+      containers: ['nightshift-tests-x'],
+      clock: new FixedClock(),
+    });
+    await take(lock);
+    await lock.noteFixerRun('nightshift-abc123');
+
+    await lock.release();
+
+    expect(written()).toEqual({
+      version: 1,
+      fixerRuns: ['nightshift-abc123'],
+      containers: ['nightshift-tests-x'],
+    });
+  });
+
+  it('leaves no file once nothing is noted any more', async () => {
+    const lock = aLock();
+    await take(lock);
+    await lock.noteFixerRun('nightshift-abc123');
+    await lock.forgetFixerRun('nightshift-abc123');
+    await lock.release();
+
+    expect(fileExists(path)).toBe(false);
   });
 
   it('has a new token and a new address each time', async () => {

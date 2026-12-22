@@ -39,7 +39,7 @@ const CHECKS = [
     "- The project's tests passed on this commit before it was pushed.",
     "- SonarQube's quality gate on this commit decides whether the fix is ready.",
   ].join('\n'),
-  'Opened by the Night Shift crew. A person should read the change before it is merged.',
+  'Opened by the Tech Debt Night Crew. A person should read the change before it is merged.',
 ];
 
 /**

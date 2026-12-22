@@ -31,6 +31,30 @@ describe('ShutDown', () => {
     expect(steps).toEqual([`log ${by}`, 'stop all SIGINT', 'release', `exit ${String(code)}`]);
   });
 
+  it('lets the work note what has ended before it releases the lock', async () => {
+    const steps: string[] = [];
+    let ended = Promise.resolve();
+    const stopAll = (): Promise<void> => {
+      for (let hop = 0; hop < 20; hop += 1) {
+        ended = ended.then(() => undefined);
+      }
+      ended = ended.then(() => {
+        steps.push('forget the run');
+      });
+      return Promise.resolve();
+    };
+    const shutDown = new ShutDown(stopAll, () => undefined);
+    const release = (): Promise<void> => {
+      steps.push('release');
+      return Promise.resolve();
+    };
+    shutDown.during({ stopped: () => Promise.resolve(), release });
+
+    await shutDown.stop('ctrl_c');
+
+    expect(steps).toEqual(['forget the run', 'release']);
+  });
+
   it('logs nothing and keeps the lock when the system ends the crew: that is a crash', async () => {
     const { shutDown, steps, work } = aShutDown();
     shutDown.during(work);

@@ -4,7 +4,7 @@ import { inertMarkdown } from './inert-markdown.ts';
 export const NEEDS_HUMAN_LABEL = Object.freeze({
   name: 'needs-human',
   color: 'D93F0B',
-  description: 'The Night Shift crew handed this to a person',
+  description: 'The Tech Debt Night Crew handed this to a person',
 });
 
 const MAX_REASON_CHARS = 1_000;
@@ -25,7 +25,7 @@ export function handOverNote(
   const why = inertMarkdown(reason ?? 'no reason was recorded', MAX_REASON_CHARS);
   const lines = [
     marker,
-    '**This needs a person.** The Night Shift crew stopped working on it.',
+    '**This needs a person.** The Tech Debt Night Crew stopped working on it.',
     why,
   ];
   return Object.freeze({ marker, text: lines.join('\n\n') });

@@ -5,11 +5,44 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { endLeftoverRun } from '../../../src/infrastructure/process/leftover-runs.ts';
 import { ProcessRunner } from '../../../src/infrastructure/process/process-runner.ts';
+import { killWithGroup } from '../../../src/infrastructure/process/process-tree.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { ScriptedRunner } from '../../support/scripted-runner.ts';
 
 const MARKER = 'nightshift-Ab12Cd';
 const SLEEP = 'setTimeout(() => undefined, 60000)';
+
+describe('killWithGroup, for Linux', () => {
+  /** Says what was killed. Each pid in `errors` fails with that code instead. */
+  function killing(errors: Readonly<Record<string, string>>) {
+    const killed: number[] = [];
+    const codes = new Map(Object.entries(errors));
+    const kill = (pid: number): void => {
+      const code = codes.get(String(pid));
+      if (code !== undefined) {
+        throw Object.assign(new Error(code), { code });
+      }
+      killed.push(pid);
+    };
+    return { killed, kill };
+  }
+
+  it.each([
+    ['both the group and the process', {}, [-7, 7], true],
+    ['the process when it leads no group', { '-7': 'ESRCH' }, [7], true],
+    ['nothing when both are gone', { '-7': 'ESRCH', '7': 'ESRCH' }, [], true],
+    ['nothing of another user, and says so', { '-7': 'EPERM', '7': 'EPERM' }, [], false],
+  ])('kills %s', (_what, errors, expected, isOurs) => {
+    const { killed, kill } = killing(errors);
+
+    expect(killWithGroup(7, kill)).toBe(isOurs);
+    expect(killed).toEqual(expected);
+  });
+
+  it('hides no other error', () => {
+    expect(() => killWithGroup(7, killing({ '7': 'EINVAL' }).kill)).toThrow('EINVAL');
+  });
+});
 
 describe('endLeftoverRun', { timeout: 60_000 }, () => {
   const started: ReturnType<typeof spawn>[] = [];
@@ -19,8 +52,7 @@ describe('endLeftoverRun', { timeout: 60_000 }, () => {
   });
 
   /** A process with this path on its command line, in a group of its own as ProcessRunner starts it. */
-  async function aProcessWith(path: string) {
-    const detached = process.platform !== 'win32';
+  async function aProcessWith(path: string, detached = process.platform !== 'win32') {
     const child = spawn(process.execPath, ['-e', SLEEP, path], { detached, stdio: 'ignore' });
     started.push(child);
     await once(child, 'spawn');
@@ -37,6 +69,16 @@ describe('endLeftoverRun', { timeout: 60_000 }, () => {
 
     await ended;
     expect([other.exitCode, other.signalCode]).toEqual([null, null]);
+  });
+
+  it.skipIf(process.platform === 'win32')('ends one that leads no group of its own', async () => {
+    const runner = new ProcessRunner({ env: process.env });
+    const leftover = await aProcessWith(`@/tmp/${MARKER}/prompt.md`, false);
+    const ended = once(leftover, 'exit');
+
+    expect(await endLeftoverRun(runner, MARKER)).toBe(true);
+
+    await ended;
   });
 
   it('has nothing to do when the run is gone', async () => {

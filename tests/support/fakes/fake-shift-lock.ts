@@ -10,13 +10,13 @@ import type {
 export interface FakeLockState {
   holder?: { readonly night: string; readonly onStopAsked: () => void } | undefined;
   fixerRuns: string[];
-  wasReleased: boolean;
+  containers: readonly string[];
 }
 
 export class FakeShiftLock implements ShiftLock {
   private readonly state: FakeLockState;
 
-  public constructor(state: FakeLockState = { fixerRuns: [], wasReleased: true }) {
+  public constructor(state: FakeLockState = { fixerRuns: [], containers: [] }) {
     this.state = state;
   }
 
@@ -27,10 +27,10 @@ export class FakeShiftLock implements ShiftLock {
     }
     const leftovers: Leftovers = {
       fixerRuns: [...state.fixerRuns],
-      containers: state.wasReleased ? [] : ['nightshift-tests-x'],
+      containers: state.containers,
     };
     state.holder = { night, onStopAsked };
-    state.wasReleased = false;
+    state.containers = ['nightshift-tests-x'];
     return Promise.resolve({ kind: 'ACQUIRED', leftovers });
   }
 
@@ -45,7 +45,7 @@ export class FakeShiftLock implements ShiftLock {
       return Promise.resolve('NOT_RUNNING');
     }
     holder.onStopAsked();
-    return Promise.resolve(this.state.wasReleased ? 'STOPPED' : 'NO_ANSWER');
+    return Promise.resolve(this.state.holder === undefined ? 'STOPPED' : 'NO_ANSWER');
   }
 
   public noteFixerRun(marker: string): Promise<void> {
@@ -58,8 +58,13 @@ export class FakeShiftLock implements ShiftLock {
     return Promise.resolve();
   }
 
+  public forgetContainers(): Promise<void> {
+    this.state.containers = [];
+    return Promise.resolve();
+  }
+
   public release(): Promise<void> {
-    Object.assign(this.state, { holder: undefined, fixerRuns: [], wasReleased: true });
+    this.state.holder = undefined;
     return Promise.resolve();
   }
 

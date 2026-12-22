@@ -1,5 +1,5 @@
 import type { RunEvent } from '../ports/run-log.ts';
-import { isAmount, SPEND_EVENT } from './budget.ts';
+import { isAmount, SPEND_EVENT, SPEND_UNKNOWN_EVENT } from './budget.ts';
 
 // What a run of the fixer costs when it does not say so itself, and how much it may cost at all.
 
@@ -13,17 +13,21 @@ export interface Charge {
 
 const MICROS_PER_USD = 1_000_000;
 
-/** True when a subscription covered the whole of tonight's last fixer run with a price: evidence for the next. */
+/**
+ * True when a subscription covered the whole of tonight's last fixer run: evidence for the next. A run that did
+ * not say what it cost is no evidence, however it was charged itself: the quota may have run out during it.
+ */
 export function isFixerCovered(events: readonly RunEvent[]): boolean {
   const last = events.findLast(
     ({ event, data }) =>
-      event === SPEND_EVENT &&
-      data.source === FIXER_SPEND_SOURCE &&
-      isAmount(data.usd) &&
-      data.usd > 0,
+      event === SPEND_UNKNOWN_EVENT ||
+      (event === SPEND_EVENT &&
+        data.source === FIXER_SPEND_SOURCE &&
+        isAmount(data.usd) &&
+        data.usd > 0),
   );
   const { usd, coveredUsd } = last?.data ?? {};
-  return isAmount(usd) && isAmount(coveredUsd) && coveredUsd >= usd;
+  return last?.event === SPEND_EVENT && isAmount(usd) && isAmount(coveredUsd) && coveredUsd >= usd;
 }
 
 /**

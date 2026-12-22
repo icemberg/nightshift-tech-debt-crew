@@ -9,6 +9,9 @@ import { systemErrorCode } from '../system-error.ts';
 /** A pipe on Windows, else a socket in the temp folder, whose path has a length limit. */
 export const CHANNEL_PATH = /[/\\]nightshift-[0-9a-f]{32}(?:\.sock)?$/;
 
+/** The secret of one shift: 32 random bytes in hex. */
+export const TOKEN = /^[0-9a-f]{64}$/;
+
 /** GONE: nobody is there, or not the shift with this token. SILENT: someone is, but does not answer. */
 export type ChannelAnswer = 'ANSWERED' | 'GONE' | 'SILENT';
 
@@ -84,16 +87,25 @@ function answerOn(socket: Socket, token: string, onStopAsked: () => void): void 
     }
     socket.end(`${ANSWER}\n`);
     if (ask === 'stop') {
-      onStopAsked();
+      tryTo(onStopAsked);
     }
   });
+}
+
+/** An error in the handler of a socket would end the whole shift. */
+function tryTo(stop: () => void): void {
+  try {
+    stop();
+  } catch {
+    // The shift goes on, so the other process sees that it does not let go, and says so (NO_ANSWER).
+  }
 }
 
 /** What is asked, or undefined for anything without the right token. */
 function requestIn(text: string, token: string): 'ping' | 'stop' | undefined {
   const [ask, given = ''] = text.trimEnd().split(' ');
-  const isRight =
-    given.length === token.length && timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  // timingSafeEqual throws unless both have as many bytes, and only this format promises that.
+  const isRight = TOKEN.test(given) && timingSafeEqual(Buffer.from(given), Buffer.from(token));
   return isRight && (ask === 'ping' || ask === 'stop') ? ask : undefined;
 }
 

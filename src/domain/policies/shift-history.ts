@@ -1,5 +1,5 @@
 import type { RunEvent } from '../ports/run-log.ts';
-import { SHIFT_RESUMED_EVENT } from './budget.ts';
+import { recoveredCrashes, SHIFT_RESUMED_EVENT } from './budget.ts';
 import { SCOUT_SELECTED_EVENT, SCOUT_STARTED_EVENT } from './scout-round.ts';
 
 export const SHIFT_STARTED_EVENT = 'shift.started';
@@ -9,12 +9,26 @@ export const SHIFT_STOPPED_EVENT = 'shift.stopped';
 /** Logged before a shift goes on, when a crash had left something behind: `data: { fixerRuns, gitSettings }`. */
 export const SHIFT_CLEANED_UP_EVENT = 'shift.cleaned_up';
 
+/** Logged once when `resume` gives up for the night: `data: { resumes }`. */
+export const SHIFT_NOT_RESUMED_EVENT = 'shift.not_resumed';
+
 /** Logged when the shift takes a task, and when it is done with it for now. */
 export const TASK_TAKEN_EVENT = 'task.taken';
 export const TASK_LEFT_EVENT = 'task.left';
 
 /** How often one piece of work is taken up again after a crash. It may be what brings the crew down. */
 export const MAX_RESUMES = 2;
+
+/**
+ * How often `resume` goes on in one night, whatever broke off: a crash outside a task or a Scout round, such as in
+ * the report, has no count of its own and would repeat until morning. Two tasks that each crash the crew until a
+ * human gets them still fit.
+ */
+export const MAX_NIGHT_RESUMES = 6;
+
+export function isResumeCapReached(events: readonly RunEvent[]): boolean {
+  return recoveredCrashes(events) >= MAX_NIGHT_RESUMES;
+}
 
 /**
  * How the night's last shift went. CUT_SHORT: it began and nothing says how it ended, so it crashed, was killed

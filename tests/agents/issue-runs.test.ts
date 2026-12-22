@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { PermanentError, TransientError } from '../../src/domain/errors.ts';
+import { COST_CAP_REACHED_EVENT } from '../../src/domain/policies/budget.ts';
 import { gateResultForCommit } from '../../src/domain/policies/gate-result.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { call, say } from '../support/agent-world.ts';
@@ -255,6 +256,18 @@ describe('the runs of one issue', () => {
       await fixedTask(world);
       await spend(world, 'fix-1', 2);
       const target = await start([], { world });
+
+      expect(await target.issueRuns.work('AX-1', always)).toBe('DONE');
+      expect((await taskOf(target))?.status).toBe('READY');
+      expect(target.server.requests()).toEqual([]);
+    });
+
+    it('ask no model after the cost cap stopped a run, though some money is left', async () => {
+      const world = aWorld();
+      await fixedTask(world);
+      const data = { maxRunUsd: 2 };
+      await world.runLog.append({ level: 'warn', event: COST_CAP_REACHED_EVENT, data });
+      const target = await start([VERIFY, DONE], { world });
 
       expect(await target.issueRuns.work('AX-1', always)).toBe('DONE');
       expect((await taskOf(target))?.status).toBe('READY');

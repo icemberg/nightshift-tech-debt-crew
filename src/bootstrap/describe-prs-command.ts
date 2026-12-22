@@ -1,7 +1,11 @@
 import type { PullRequestChange } from '../application/use-cases/describe-pull-requests.ts';
+import type { Config } from '../config/schema.ts';
 import { NEEDS_HUMAN_LABEL } from '../domain/policies/handover-note.ts';
+import { withoutShift } from './clean-target.ts';
 import type { Crew } from './container.ts';
 import type { CommandOutput } from './output.ts';
+import type { Platform } from './platform.ts';
+import { described } from './shift-command.ts';
 
 export interface DescribePrsArguments {
   readonly night: string;
@@ -40,6 +44,21 @@ export async function describePrsCommand(
     ...(apply ? [] : ['Nothing was changed. Run it again with --apply to write this.']),
   ];
   return { lines, exitCode: 0 };
+}
+
+/** A shift may write the same pull requests, so writing them needs the lock. */
+export async function applyWithoutShift(
+  config: Config,
+  platform: Platform,
+  night: string,
+  apply: () => Promise<CommandOutput>,
+): Promise<CommandOutput> {
+  const result = await withoutShift(config, platform, night, apply);
+  if (result.kind === 'DONE') {
+    return result.value;
+  }
+  const line = `Nothing was changed: a shift runs ${described(result.running)}`;
+  return { lines: [line], exitCode: 1 };
 }
 
 function isChanged({ title, body, comment, label }: PullRequestChange): boolean {

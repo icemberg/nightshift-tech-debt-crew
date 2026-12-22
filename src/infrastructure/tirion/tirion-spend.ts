@@ -27,8 +27,11 @@ export interface TirionSpendOptions {
 export interface CostForecast {
   /** A subscription covered the whole of the run before. */
   readonly isCovered: boolean;
-  /** What the run may cost, for Tirion; undefined when a subscription is expected to pay. */
-  readonly capUsd: string | undefined;
+  /**
+   * What Tirion may spend on the run: what is left of the budget, or the worst case of one run when a
+   * subscription is expected to pay, so that a quota which runs out cannot cost more than that.
+   */
+  readonly capUsd: string;
 }
 
 export interface FinishedRun {
@@ -54,8 +57,15 @@ export class TirionSpend {
     const events = await this.#runLog.readAll();
     const isCovered = isFixerCovered(events);
     const { billableUsd } = nightSpend(events);
-    const capUsd = isCovered ? undefined : remainingCapUsd(this.#options.maxRunUsd, billableUsd);
+    const capUsd = isCovered
+      ? remainingCapUsd(this.#worstCaseUsd(), 0)
+      : remainingCapUsd(this.#options.maxRunUsd, billableUsd);
     return { isCovered, capUsd };
+  }
+
+  /** The most one run can cost. */
+  #worstCaseUsd(): number {
+    return this.#options.maxModelRequests * this.#options.maxUsdPerRequest;
   }
 
   /**
@@ -74,12 +84,12 @@ export class TirionSpend {
       await this.#runLog.append({ level: 'info', event: SPEND_EVENT, taskKey, data });
     }
     if ((known === undefined || known.isPartial) && mayHaveSpent(run, parse)) {
-      const { maxModelRequests, maxUsdPerRequest } = this.#options;
-      const worstUsd = maxModelRequests * maxUsdPerRequest;
-      const data = { id: `${id}/unknown`, ...unknownCharge(worstUsd, known, forecast.isCovered) };
+      const charge = unknownCharge(this.#worstCaseUsd(), known, forecast.isCovered);
+      const data = { id: `${id}/unknown`, ...charge };
       await this.#runLog.append({ level: 'warn', event: SPEND_UNKNOWN_EVENT, taskKey, data });
     }
-    if (forecast.capUsd !== undefined && parse.ok && stoppedByCostCap(parse.value)) {
+    // The cap of a covered run says nothing about what is left of the budget.
+    if (!forecast.isCovered && parse.ok && stoppedByCostCap(parse.value)) {
       const data = { maxRunUsd: this.#options.maxRunUsd, capUsd: forecast.capUsd };
       await this.#runLog.append({ level: 'warn', event: COST_CAP_REACHED_EVENT, taskKey, data });
     }

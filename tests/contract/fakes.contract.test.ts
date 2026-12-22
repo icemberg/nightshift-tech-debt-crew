@@ -69,7 +69,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   },
   'shift-lock': () => {
     shiftLockContract('FakeShiftLock', () => {
-      const state: FakeLockState = { fixerRuns: [], wasReleased: true };
+      const state: FakeLockState = { fixerRuns: [], containers: [] };
       const port = new FakeShiftLock(state);
       const crash = (): Promise<void> => {
         port.crash();

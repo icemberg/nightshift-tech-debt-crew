@@ -28,6 +28,16 @@ describe('nightTimes', () => {
     expect(times).toMatchObject({ startedAt: at(1), endedAt: at(100) });
   });
 
+  it('does not go on because resume later said that it gives up', () => {
+    const times = nightTimes([
+      event(0, 'shift.started'),
+      event(30, 'task.taken'),
+      event(90, 'shift.not_resumed'),
+    ]);
+
+    expect(times).toMatchObject({ endedAt: at(30) });
+  });
+
   it('counts the rounds of the Scout, and those that never finished', () => {
     const times = nightTimes([
       event(0, 'shift.started'),

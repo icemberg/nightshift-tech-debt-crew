@@ -4,6 +4,7 @@ import { CandidateBoard } from '../../src/agents/candidate-board.ts';
 import { Shift } from '../../src/agents/shift.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { PermanentError, TransientError } from '../../src/domain/errors.ts';
+import { COST_CAP_REACHED_EVENT } from '../../src/domain/policies/budget.ts';
 import { gateResultForCommit } from '../../src/domain/policies/gate-result.ts';
 import type { RunEvent } from '../../src/domain/ports/run-log.ts';
 import { NOW } from '../support/domain.ts';
@@ -189,6 +190,26 @@ describe('a shift during an outage', () => {
       { taskKey: 'AX-1', data: { status: 'FIXED', code: 'HTTP_NETWORK' } },
     ]);
     expect(world.publisher.reports()).toHaveLength(1);
+  });
+
+  it('does not pay for a step again after it once the budget is reached', async () => {
+    const world = aNightWith('AX-1');
+    let fixes = 0;
+    // A network that breaks in every fix, and money that has run out in the first one.
+    world.fixer.fix = async () => {
+      fixes += 1;
+      const data = { maxRunUsd: 2 };
+      await world.runLog.append({ level: 'warn', event: COST_CAP_REACHED_EVENT, data });
+      world.health.breakFor(MINUTE, 'internet');
+      throw NETWORK();
+    };
+
+    const shift = await shiftOn(world, new Date(NOW.getTime() + HOUR));
+
+    expect(await shift.run()).toBe('BUDGET_REACHED');
+    expect(fixes).toBe(1);
+    const asked = (await world.runLog.readAll()).filter(({ event }) => event === 'spend.recorded');
+    expect(asked.length).toBeLessThanOrEqual(2);
   });
 
   it('waits for a Docker that was stopped', async () => {

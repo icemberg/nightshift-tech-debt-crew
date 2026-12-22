@@ -68,11 +68,7 @@ export class TirionCliCodeFixer implements CodeFixer {
     });
   }
 
-  async #run(
-    promptPath: string,
-    marker: string,
-    capUsd: string | undefined,
-  ): Promise<ProcessResult> {
+  async #run(promptPath: string, marker: string, capUsd: string): Promise<ProcessResult> {
     const { repoPath, timeoutSeconds, providerProfile, fixerRuns } = this.#options;
     await fixerRuns?.noteFixerRun(marker);
     const result = await this.#runner.run({

@@ -263,12 +263,12 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
     expect(night.report).toContain(`| MERGED | ${String(count('MERGED'))} |`);
     expect(night.report).toContain(`| NEEDS_HUMAN | ${String(count('NEEDS_HUMAN'))} |`);
     expect(night.report).not.toContain('| READY |');
-    expect(night.report).toContain(`# Night Shift report, ${CLI_NIGHT}`);
+    expect(night.report).toContain(`# Tech Debt Night Crew report, ${CLI_NIGHT}`);
     // Its text held numbers each time, so code wrote the text instead.
     expect(night.report).not.toContain('All fixed');
     expect(night.report).toContain('The Reporter wrote no text for this night');
     expect(night.report.match(/^#{1,2} .*$/gm)).toEqual([
-      `# Night Shift report, ${CLI_NIGHT}`,
+      `# Tech Debt Night Crew report, ${CLI_NIGHT}`,
       '## Needs a human',
       '## Rules left out',
       '## The night',

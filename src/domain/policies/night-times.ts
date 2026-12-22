@@ -2,7 +2,7 @@ import type { RunEvent } from '../ports/run-log.ts';
 import { SHIFT_RESUMED_EVENT } from './budget.ts';
 import { RATE_LIMIT_WAITING_EVENT } from './rate-limit.ts';
 import { SCOUT_SELECTED_EVENT, SCOUT_STARTED_EVENT } from './scout-round.ts';
-import { SHIFT_STARTED_EVENT } from './shift-history.ts';
+import { SHIFT_NOT_RESUMED_EVENT, SHIFT_STARTED_EVENT } from './shift-history.ts';
 import { SHIFT_WAITING_EVENT, waitedMsSince } from './waiting-time.ts';
 
 /** How a night went on the clock, read from its run log. */
@@ -27,8 +27,12 @@ export function nightTimes(events: readonly RunEvent[]): NightTimes | undefined 
   if (start === undefined) {
     return undefined;
   }
-  // The report itself is no part of the night: a second look at the same night must say the same.
-  const end = events.findLast(({ event }) => !event.startsWith('report.')) ?? start;
+  // The report itself is no part of the night: a second look at the same night must say the same. Neither is
+  // `resume` giving up, long after the shift broke off.
+  const end =
+    events.findLast(
+      ({ event }) => !event.startsWith('report.') && event !== SHIFT_NOT_RESUMED_EVENT,
+    ) ?? start;
   const rounds = countRounds(events);
   return Object.freeze({
     startedAt: start.ts,

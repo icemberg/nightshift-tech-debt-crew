@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runCli } from '../../../src/bootstrap/cli.ts';
 import type { Platform } from '../../../src/bootstrap/platform.ts';
 import { shiftEnd } from '../../../src/domain/policies/night-date.ts';
+import { MAX_NIGHT_RESUMES } from '../../../src/domain/policies/shift-history.ts';
+import { newChannelPath } from '../../../src/infrastructure/lock/lock-channel.ts';
 import { readGitHub } from '../../support/bin/fake-github.ts';
 import { CLI_NIGHT, CliWorld } from '../../support/cli-world.ts';
 import { NOW } from '../../support/domain.ts';
@@ -228,6 +230,48 @@ describe('one shift at a time', { timeout: 420_000 }, () => {
 
       expect(text).toContain('docker does not answer');
     });
+  });
+
+  it('resume gives up after too many crashes in one night, logs why once, and status says so', async () => {
+    const target = await aNight();
+    const { runLog } = target.crew();
+    const resumed = Array.from({ length: MAX_NIGHT_RESUMES }, () => 'shift.resumed');
+    for (const event of ['shift.started', ...resumed]) {
+      await runLog.append({ level: 'info', event, data: {} });
+    }
+
+    const first = await target.run(['resume']);
+    const second = await target.run(['resume']);
+    const status = await target.run(['autostart', 'status'], {});
+
+    const why = `broke off again after ${String(MAX_NIGHT_RESUMES)} resumes`;
+    expect(first).toMatchObject({ exitCode: 0 });
+    expect(first.text).toContain(why);
+    expect(second).toEqual(first);
+    expect(status.text).toContain(why);
+    const added = (await runLog.readAll()).slice(MAX_NIGHT_RESUMES + 1);
+    expect(added).toMatchObject([
+      { event: 'shift.not_resumed', data: { resumes: MAX_NIGHT_RESUMES } },
+    ]);
+    expect(target.model.requests()).toEqual([]);
+  });
+
+  it('keeps what it could not end for the next start, and does not work beside it', async () => {
+    const target = await aNight();
+    const left = { fixerRuns: ['not a marker, so it cannot be ended'], containers: [] };
+    const crashed = {
+      ...{ version: 1, pid: 1, token: 'a'.repeat(64), channel: newChannelPath() },
+      ...{ night: CLI_NIGHT, since: NOW.toISOString(), ...left },
+    };
+    writeText(lockOf(target), JSON.stringify(crashed));
+
+    const first = await target.run(['shift']);
+    const second = await target.run(['shift']);
+
+    expect([first.exitCode, second.exitCode]).toEqual([1, 1]);
+    expect(second.text).toContain('UNSAFE_MARKER');
+    expect(JSON.parse(readText(lockOf(target)))).toEqual({ version: 1, ...left });
+    expect(target.fakes.calls().filter(({ bin }) => bin === 'tirion')).toEqual([]);
   });
 
   it('resume does not disturb a shift that runs', async () => {

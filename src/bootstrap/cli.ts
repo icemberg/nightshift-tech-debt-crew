@@ -7,7 +7,12 @@ import type { Environment } from '../infrastructure/process/child-environment.ts
 import { AUTOSTART_ACTIONS, autostartCommand } from './autostart-command.ts';
 import { cleanTargetFirst } from './clean-target.ts';
 import { createCrew, type Crew } from './container.ts';
-import { describePrsArguments, describePrsCommand } from './describe-prs-command.ts';
+import {
+  applyWithoutShift,
+  describePrsArguments,
+  describePrsCommand,
+  type DescribePrsArguments,
+} from './describe-prs-command.ts';
 import { doctor } from './doctor.ts';
 import { createRedactor } from './options.ts';
 import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
@@ -41,7 +46,7 @@ const USAGE = [
   '  report [YYYY-MM-DD]  show the numbers of this night, or of the night that began on that date',
   '  describe-prs --night YYYY-MM-DD [--apply]',
   '                       show what the pull requests of that night would say with the text of today;',
-  '                       only --apply writes it',
+  '                       only --apply writes it, and only while no shift runs',
 ];
 
 // It becomes part of a path, so nothing but a date may pass.
@@ -81,14 +86,20 @@ function commandFor([name = '', ...rest]: readonly string[]): Command | undefine
   }
   if (name === 'describe-prs') {
     const parsed = describePrsArguments(rest);
-    return parsed === undefined
-      ? undefined
-      : inCleanTarget((env, platform) =>
-          describePrsCommand(crewOf(env, platform, parsed.night).crew, parsed),
-        );
+    return parsed === undefined ? undefined : describePrs(parsed);
   }
   const [option = ''] = rest;
   return rest.length === 1 ? commandWith(name, option) : undefined;
+}
+
+function describePrs(parsed: DescribePrsArguments): Command {
+  const { night, apply } = parsed;
+  const describe: Command = (env, platform) =>
+    describePrsCommand(crewOf(env, platform, night).crew, parsed);
+  return apply
+    ? (env, platform, announce) =>
+        applyWithoutShift(loadConfig(env), platform, night, () => describe(env, platform, announce))
+    : inCleanTarget(describe);
 }
 
 function commandWith(name: string, option: string): Command | undefined {

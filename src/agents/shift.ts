@@ -10,6 +10,7 @@ import {
   MAX_RESUMES,
   SHIFT_CLEANED_UP_EVENT,
   SHIFT_ENDED_EVENT,
+  SHIFT_NOT_RESUMED_EVENT,
   SHIFT_STARTED_EVENT,
   TASK_LEFT_EVENT,
   TASK_TAKEN_EVENT,
@@ -52,6 +53,11 @@ const WHY: ReadonlyMap<ShiftEnding, string> = new Map<ShiftEnding, string>([
   ['QUOTA_REACHED', 'the aicredits wallet is empty, or the budget of its key is used up'],
   ['RATE_LIMITED', 'a service asked to wait past SHIFT_END_TIME'],
   ['TESTS_CANNOT_RUN', 'Maven misses files that the offline sandbox needs; prefetch fetches them'],
+]);
+
+const LOGGED_AFTER_A_CRASH: ReadonlySet<string> = new Set([
+  SHIFT_CLEANED_UP_EVENT,
+  SHIFT_NOT_RESUMED_EVENT,
 ]);
 
 /**
@@ -97,7 +103,7 @@ export class Shift {
     const events = await this.#parts.runLog.readAll();
     const last = lastShift(events);
     if (last === 'CUT_SHORT') {
-      const lastSign = events.findLast(({ event }) => event !== SHIFT_CLEANED_UP_EVENT);
+      const lastSign = events.findLast(({ event }) => !LOGGED_AFTER_A_CRASH.has(event));
       const gapMs = this.#now() - Date.parse(lastSign?.ts ?? '');
       await this.#log(SHIFT_RESUMED_EVENT, { gapMs }, 'warn');
       return true;

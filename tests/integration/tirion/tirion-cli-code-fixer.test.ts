@@ -380,14 +380,24 @@ describe('TirionCliCodeFixer', () => {
       expect(capsOf(runner)).toEqual(['1.500000', '1.496490']);
     });
 
-    it('is not set after a run that a subscription covered in full', async () => {
+    it('is the worst case of one run after a run that a subscription covered in full', async () => {
       const runner = new ScriptedRunner(COVERED, { stdout: next('s2') });
       const fixer = tirionFixer(runner, aRunLog());
 
       await fixer.fix(REQUEST);
       await fixer.fix(REQUEST);
 
-      expect(capsOf(runner)).toEqual(['2.000000', undefined]);
+      expect(capsOf(runner)).toEqual(['2.000000', '0.250000']);
+    });
+
+    it('fails only the attempt when it stops a run that was expected to be covered', async () => {
+      const runLog = aRunLog();
+      const fixer = tirionFixer(new ScriptedRunner(COVERED, stopped('its cost cap')), runLog);
+
+      await fixer.fix(REQUEST);
+
+      expect((await fixer.fix(REQUEST)).status).toBe('FAILED');
+      expect(isBudgetReached(nightSpend(await runLog.readAll()), 2)).toBe(false);
     });
 
     const stopped = (error: string): Partial<ProcessResult> => ({
@@ -434,6 +444,7 @@ describe('TirionCliCodeFixer', () => {
     const covered = { estimated_usd_micros: 100_000, subscription_covered_usd_micros: 100_000 };
     const PRICED = { stdout: tirionResult({ usage: { session: covered } }) };
     const UNKNOWN = { stdout: tirionResult({ session_id: 's2', usage: {} }) };
+    const SILENT = { exitCode: 1, stdout: tirionResult({ session_id: null, usage: {} }) };
     const PARTLY = { stdout: tirionResult({ session_id: 's2', usage: { turn: covered } }) };
 
     async function spendOf(...results: Partial<ProcessResult>[]) {
@@ -462,6 +473,21 @@ describe('TirionCliCodeFixer', () => {
         billableUsd: 0,
         unknown: { runs: 1, usd: 0.25 },
       });
+    });
+
+    it('still ends the night when the quota runs out and no later run says what it cost', async () => {
+      const runLog = aRunLog();
+      const runner = new ScriptedRunner(PRICED, ...Array.from({ length: 20 }, () => SILENT));
+      const fixer = tirionFixer(runner, runLog);
+      const isOver = async () => isBudgetReached(nightSpend(await runLog.readAll()), 2);
+
+      while (runner.requests.length < 21 && !(await isOver())) {
+        await fixer.fix(REQUEST);
+      }
+
+      // The covered one, one more on that evidence, and eight that are billed at $0.25.
+      expect(runner.requests).toHaveLength(10);
+      expect(await isOver()).toBe(true);
     });
 
     it('adds only the rest when the cost of the last turn is known', async () => {

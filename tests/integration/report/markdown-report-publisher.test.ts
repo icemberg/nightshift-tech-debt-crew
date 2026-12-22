@@ -59,7 +59,7 @@ describe('MarkdownReportPublisher', () => {
     expect(await publisherIn(folder).publish(aReport())).toBe('SENT');
 
     const text = readText(join(folder, FILE));
-    expect(text).toMatch(/^# Night Shift report, 2026-01-01\n/);
+    expect(text).toMatch(/^# Tech Debt Night Crew report, 2026-01-01\n/);
     for (const row of [
       '| Tasks | 2 |',
       '| NEEDS_HUMAN | 1 |',
@@ -171,7 +171,7 @@ describe('MarkdownReportPublisher', () => {
 
     const lines = readText(join(folder, FILE)).split('\n');
     expect(lines.filter((line) => line.startsWith('# '))).toEqual([
-      '# Night Shift report, 2026-01-01',
+      '# Tech Debt Night Crew report, 2026-01-01',
     ]);
     expect(lines.filter((line) => line.startsWith('| READY'))).toEqual(['| READY | 1 |']);
     expect(lines.join('\n')).not.toContain(' ![a](');

@@ -10,7 +10,9 @@ import { BuildNightSummary } from '../../../src/application/use-cases/build-nigh
 import { runCli } from '../../../src/bootstrap/cli.ts';
 import { createPlatform } from '../../../src/bootstrap/container.ts';
 import { CONFIG_KEYS, loadConfig } from '../../../src/config/schema.ts';
+import { NEEDS_HUMAN_LABEL } from '../../../src/domain/policies/handover-note.ts';
 import { NoGamingPolicy } from '../../../src/domain/policies/no-gaming-policy.ts';
+import { MAX_NIGHT_RESUMES } from '../../../src/domain/policies/shift-history.ts';
 import { TRANSITION_TABLE } from '../../../src/domain/policies/task-state-machine.ts';
 import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
 import { timeRows } from '../../../src/infrastructure/report/night-rows.ts';
@@ -125,6 +127,25 @@ describe('README.md', () => {
 
     expect(row?.[1]).toBe('The code still holds the limits its tests cover');
     expect(sectionOf('Known limits')).toMatch(/^- .*report files that the code under test could/m);
+  });
+
+  it('says what the sandbox can write, and when resume gives up', () => {
+    const plain = (title: string): string => sectionOf(title).replaceAll(/\s+/g, ' ');
+
+    expect(plain('The security model')).toContain(
+      'write the test reports to a temporary folder. Nothing else of your machine is there.',
+    );
+    expect(plain('Stopping, resuming')).toContain(
+      `gives up after ${String(MAX_NIGHT_RESUMES)} resumes in one night`,
+    );
+  });
+
+  it('names the project the same way where the crew or another file writes it for a person', () => {
+    const firstLine = (file: string): string => readText(join(ROOT, file)).split(/\r?\n/)[0] ?? '';
+
+    expect(firstLine('docs/ARCHITECTURE.md')).toBe(`# Architecture: ${NAME}`);
+    expect(firstLine('.env.example')).toContain(`# ${NAME} configuration`);
+    expect(NEEDS_HUMAN_LABEL.description).toBe(`The ${NAME} handed this to a person`);
   });
 
   it('links only to files and headings that exist', () => {

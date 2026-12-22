@@ -90,7 +90,10 @@ async function runLocked(
       await runLog.append({ level: 'warn', event: SHIFT_CLEANED_UP_EVENT, data: { ...cleaned } });
     }
     announce(startLines(config, options));
-    return await runNight(config, platform, { ...options, fixerRuns: lock });
+    const output = await runNight(config, platform, { ...options, fixerRuns: lock });
+    // Every test run has returned. After a stop or an error one may still go on, so then they stay noted.
+    await lock.forgetContainers();
+    return output;
   } finally {
     ended();
     await lock.release();

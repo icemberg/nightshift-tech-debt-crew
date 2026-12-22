@@ -5,6 +5,7 @@ import { environmentValue, type Environment } from '../infrastructure/process/ch
 import { createWindowsTask } from './container.ts';
 import type { CommandOutput } from './output.ts';
 import type { Platform } from './platform.ts';
+import { resumeGaveUp } from './resume-command.ts';
 
 export const AUTOSTART_ACTIONS = ['install', 'remove', 'status'] as const;
 
@@ -24,12 +25,13 @@ export async function autostartCommand(
   action: AutostartAction,
 ): Promise<CommandOutput> {
   // With settings that are not valid, the task would only fail where nobody sees it.
-  loadConfig(env);
+  const config = loadConfig(env);
   const lines =
     platform.program.os === 'win32'
       ? await onWindows(createWindowsTask(platform), action)
       : onLinux(env, platform, action);
-  return { lines, exitCode: 0 };
+  const gaveUp = action === 'status' ? await resumeGaveUp(config, platform) : undefined;
+  return { lines: gaveUp === undefined ? lines : [...lines, `Warning: ${gaveUp}`], exitCode: 0 };
 }
 
 async function onWindows(task: WindowsTask, action: AutostartAction): Promise<readonly string[]> {

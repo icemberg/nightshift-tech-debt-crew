@@ -24,6 +24,20 @@ describe('waitedMsSince', () => {
     ['one cut short by a crash', [event(2, 'shift.waiting'), event(6, 'shift.resumed')], 4],
     ['a rate limit', [event(3, 'rate_limit.waiting', { waitMs: 2 * MINUTE })], 2],
     ['a rate limit that still lasts', [event(19, 'rate_limit.waiting', { waitMs: 5 * MINUTE })], 1],
+    [
+      'a rate limit cut short by a crash',
+      [event(3, 'rate_limit.waiting', { waitMs: 10 * MINUTE }), event(5, 'shift.resumed')],
+      2,
+    ],
+    [
+      'a rate limit cut short by a stop',
+      [
+        event(3, 'rate_limit.waiting', { waitMs: 10 * MINUTE }),
+        event(4, 'shift.stopped'),
+        event(12, 'shift.started'),
+      ],
+      1,
+    ],
     ['an unusable wait', [event(3, 'rate_limit.waiting', { waitMs: 'long' })], 0],
     [
       'both',
