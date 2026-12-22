@@ -216,6 +216,9 @@ On 2026-12-21 the crew worked on a fork of [JFreeChart](https://github.com/icemb
 **What it got wrong.** Three of the 40 pull requests changed an expected value in a test, and the checks of that night
 missed it. The crew now refuses such a fix. One Scout round was lost to a network failure of a few seconds, which the crew
 now waits out. The full [event log](runs/2026-12-21/events.jsonl) and [report](runs/2026-12-21/morning-report.md) are here.
+The [page below](runs/2026-12-21/morning-report.html) was built afterwards from that log. GitHub shows its source, so download it to read it.
+
+[![The morning report of the first night: what needs a person, the numbers, and what went wrong](docs/assets/morning-report.png)](runs/2026-12-21/morning-report.html)
 
 ## Quick start
 
@@ -232,7 +235,7 @@ npm start -- shift --dry-run      # a full night that pushes nothing, but pays f
 npm start -- shift                # the real night
 ```
 
-Keep the machine awake and Docker running. In the morning, read `runs/<date>/morning-report.md`.
+Keep the machine awake and Docker running. In the morning, open `runs/<date>/morning-report.html`.
 
 ## Commands
 
@@ -249,6 +252,8 @@ Run each one as `npm start -- <command>`.
 | `resume` | Goes on with a shift that a crash or a restart cut short, never with one you stopped |
 | `autostart install` | Lets Windows run `resume` every 5 minutes, without a window. Also `remove` and `status`. On Linux it prints a cron line |
 | `report [YYYY-MM-DD]` | Shows the numbers of a night |
+| `report YYYY-MM-DD --html` | Builds the page of an earlier night again from its log and ledger |
+| `report YYYY-MM-DD --discord` | Sends the Discord message of an earlier night, once |
 | `describe-prs --night YYYY-MM-DD` | Shows how today's text would describe that night's pull requests. Only `--apply` writes it, and only while no shift runs |
 
 <details>
@@ -302,7 +307,7 @@ All settings are environment variables. [.env.example](.env.example) explains ea
 | `SHIFT_END_TIME` | `06:00` | When it stops taking new work, local time |
 | `SCOUT_INTERVAL_MINUTES` | `30` | Least time between Scout rounds |
 | `AUTO_MERGE` | `false` | Merge what passed everything |
-| `DISCORD_WEBHOOK_URL` | optional | Not used yet |
+| `DISCORD_WEBHOOK_URL` | optional | Secret. Gets one message per night that pings nobody |
 | `SCOUT_MODEL` | required | `vendor:model` |
 | `FIXER_MODEL` | required | `vendor:model` |
 | `VERIFIER_MODEL` | required | `vendor:model` |
@@ -351,7 +356,7 @@ flowchart TD
 
 ## Tests
 
-More than 2,700 tests run on scripted models, fake tools, real git and real processes. CI runs them on Ubuntu and Windows.
+More than 2,900 tests run on scripted models, fake tools, real git and real processes. CI runs them on Ubuntu and Windows.
 
 ```sh
 npm run check        # format, lint, types and all suites, with coverage floors
@@ -371,7 +376,8 @@ npm run check        # format, lint, types and all suites, with coverage floors
 - An agent cannot look up facts. It marks what it could not check, and a person has to.
 - The sandbox has no display, so tests that need one may be skipped. List the code they cover in `EXCLUDED_PATHS`.
 - `autostart` works only while you are signed in.
-- The HTML report, Discord messages and a measured evaluation of the agents are not built yet.
+- After a crash while the Discord message is sent, it is not sent again, so a night can go without one.
+- A measured evaluation of the agents is not built yet.
 
 ## Built with
 

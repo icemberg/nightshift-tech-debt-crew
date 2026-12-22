@@ -275,7 +275,8 @@ Following the OWASP `agent-security-audit` steps, write `docs/SECURITY_AUDIT.md`
 - **Dependencies:** `npm audit --audit-level=high` blocks; Dependabot opens update PRs.
 - **SAST:** SonarQube security rules and hotspots (gate requires 100% hotspots reviewed).
 - **Output safety:** the HTML report escapes issue text (a `<script>` in an issue message renders
-  as text); Discord messages are length-limited and escaped.
+  as text), forbids scripts by its own policy and links only where code says; Discord messages are
+  length-limited, escaped and ping nobody. The page of 2026-12-21 is its own golden file.
 - **Process safety:** child processes get an allow-listed environment (test: a canary variable
   set in the parent is absent in the child).
 - **Config:** error messages about invalid config never print secret values.

@@ -293,6 +293,29 @@ describe('README.md', () => {
       );
     });
 
+    it('shows its page as a picture that leads to the page itself', () => {
+      const section = sectionOf('The first night');
+      const picture = 'docs/assets/morning-report.png';
+      const page = 'runs/2026-12-21/morning-report.html';
+
+      expect(section).toMatch(/\[!\[[^\]]{20,}\]\(docs\/assets\/morning-report\.png\)\]\(runs\//);
+      expect(linksIn(section)).toEqual(expect.arrayContaining([picture, page]));
+      expect(fileExists(join(ROOT, picture))).toBe(true);
+      expect(fileExists(join(ROOT, page))).toBe(true);
+    });
+
+    it('says how to get the page and the message of a night, and no longer that they are missing', () => {
+      const commands = tableIn('Commands').map(([command]) => codeIn(command)[0]);
+      const settings = new Map(tableIn('Every setting').map((cells) => [cells[0], cells[2]]));
+
+      expect(commands).toContain('report YYYY-MM-DD --html');
+      expect(commands).toContain('report YYYY-MM-DD --discord');
+      expect(settings.get('`DISCORD_WEBHOOK_URL`')).toContain('one message per night');
+      expect(sectionOf('Known limits')).not.toMatch(
+        /HTML|not built yet.*Discord|Discord.*not built/,
+      );
+    });
+
     it('names the model that every agent used', () => {
       const report = readText(join(NIGHT, 'morning-report.md'));
       const models = [...report.matchAll(/^- (?:scout|fixer|verifier|reporter): (\S+),/gm)];
