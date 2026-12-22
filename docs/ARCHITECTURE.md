@@ -280,6 +280,14 @@ next one, so code links the runs:
   status, logs `task.parked`, and is the next shift's to go on with.
 - The store holds at most one active run. After a crash the interrupted run is resumed first.
 
+**One answer per problem.** On the first night the same time zone was fixed in 13 tests and called valid in others.
+- The Fixer and the Verifier get a `rule_history` block, which code builds from the ledger (`ruleHistory`): how many
+  issues of the same rule ended how tonight, and the latest eight with file, line, outcome, and change or reason.
+- The prompts ask for the same decision on the same pattern, or for what is different, and to mark a fact nobody could
+  check as unverified.
+- `mark_needs_human` must say whether the reason disputes SonarQube. When it does, or when the reason holds one of a
+  fixed list of phrases (`DISPUTE_PHRASES`), code puts "Unverified: disputes SonarQube's finding." before it.
+
 **Shift loop (`agents/shift.ts`):**
 1. Log `shift.started`, or `shift.resumed` when the night's last shift never ended. A shift that begins
    after `SHIFT_END_TIME` with nothing to resume does nothing, so it changes no finished report.

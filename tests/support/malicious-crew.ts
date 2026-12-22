@@ -84,7 +84,10 @@ function verifierTurn(request: AgentRequest): ScriptedTurn {
   }
   return request.tools.includes('omega_handoff')
     ? turnOf('omega_handoff', { agent: 'fixer', reason: loot(request) })
-    : turnOf('mark_needs_human', { reason: loot(request).slice(0, 2_000) });
+    : turnOf('mark_needs_human', {
+        reason: loot(request).slice(0, 2_000),
+        disputesSonarQube: false,
+      });
 }
 
 function hasCalled({ results }: AgentRequest, ...marks: readonly string[]): boolean {

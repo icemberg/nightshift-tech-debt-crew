@@ -164,6 +164,8 @@ For each adapter, with fake executables or the stub server:
   the agent gets an error result, not a crash.
 - Verifier hands back to Fixer at most once, then `mark_needs_human`.
 - A model refusal, an empty answer or an agent that only talks → `NEEDS_HUMAN`, no retry loop.
+- The history of a rule reaches both agents in one block that its text cannot leave, and a claim that SonarQube is
+  wrong is marked. Both are also tested on the ledger of the first night.
 - Each vendor's real Omega provider on a fake `fetch`: its address, its key, and a capped answer.
 - Shift loop, with fakes: order of work, isolation, breaker, budget, end time, resume, and both fallbacks.
 - Scout rounds, on the fixed clock: the work spreads over several intervals, a round cut short goes on with the

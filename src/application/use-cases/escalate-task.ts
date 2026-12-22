@@ -1,4 +1,5 @@
 import type { TaskStatus } from '../../domain/model/task-status.ts';
+import { markDispute } from '../../domain/policies/disputed-finding.ts';
 import { nextStepOf } from '../../domain/policies/next-step.ts';
 import type { Clock } from '../../domain/ports/clock.ts';
 import { announceHandOver, type PullRequestUpdatePorts } from '../pull-request-updates.ts';
@@ -12,6 +13,8 @@ export interface EscalateTaskInput {
   readonly key: string;
   /** Why a person must look: from a model or an error, so it is cut to the budget. */
   readonly reason: string;
+  /** Its author says that SonarQube is wrong. Code also finds that out from the words of the reason. */
+  readonly disputesSonarQube?: boolean | undefined;
 }
 
 export interface EscalateTaskResult {
@@ -35,17 +38,17 @@ export class EscalateTask {
     this.#maxUntrustedTextChars = options.maxUntrustedTextChars;
   }
 
-  public async execute({ key, reason }: EscalateTaskInput): Promise<EscalateTaskResult> {
+  public async execute(input: EscalateTaskInput): Promise<EscalateTaskResult> {
+    const { key, disputesSonarQube = false } = input;
     const task = await loadTask(this.#ports.ledger, key);
     if (nextStepOf(task.status) === undefined) {
       await announceHandOver(this.#ports, task);
       return Object.freeze({ key, status: task.status });
     }
-    const event = {
-      type: 'escalate',
-      reason: untrusted(reason, this.#maxUntrustedTextChars),
-    } as const;
-    const next = task.transition(event, this.#ports.clock.now());
+    // Marked before it is cut, so that the mark stays.
+    const marked = markDispute(input.reason, disputesSonarQube);
+    const reason = untrusted(marked, this.#maxUntrustedTextChars);
+    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
     await record(this.#ports, next, { event: 'task.escalated', level: 'warn' });
     await announceHandOver(this.#ports, next);
     return Object.freeze({ key, status: next.status });

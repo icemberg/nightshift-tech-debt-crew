@@ -7,6 +7,7 @@ import { AgentGaveUpError } from '../domain/errors.ts';
 import type { FixTask } from '../domain/model/fix-task.ts';
 import { isBudgetReached, nightSpend } from '../domain/policies/budget.ts';
 import { mayHandBack, nextStepOf } from '../domain/policies/next-step.ts';
+import { ruleHistory } from '../domain/policies/rule-history.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import type { TaskLedger } from '../domain/ports/task-ledger.ts';
 import type { AgentEnding, AgentRunner } from './agent-runner.ts';
@@ -95,7 +96,8 @@ export class IssueRuns {
       return this.#stopBefore(task, 'SHIFT_OVER', 'The shift ended before another attempt');
     }
     const attempt = task.attempts.length + (isNew ? 1 : 0);
-    const input = fixerInput(task, diagnosis, this.#options.maxUntrustedTextChars);
+    const context = { diagnosis, history: await this.#historyOf(task) };
+    const input = fixerInput(task, context, this.#options.maxUntrustedTextChars);
     const ending = await this.#run({ agent: 'fixer', taskKey: task.key, attempt }, input, false);
     const after = await this.#load(task.key);
     if (after.attempts.length >= attempt && after.status !== 'FIXING') {
@@ -115,7 +117,8 @@ export class IssueRuns {
   /** Verifies the fix, or decides about a failed attempt. */
   async #verify(task: FixTask, mayStartAttempt: () => boolean): Promise<StepResult> {
     const step: RunStep = { agent: 'verifier', taskKey: task.key, attempt: task.attempts.length };
-    const input = verifierInput(task, this.#options.maxUntrustedTextChars);
+    const history = await this.#historyOf(task);
+    const input = verifierInput(task, history, this.#options.maxUntrustedTextChars);
     const couldHandBack = mayHandBack({ status: 'RETRYABLE', attempts: task.attempts });
     const ending = await this.#run(step, input, couldHandBack && mayStartAttempt());
     let after = await this.#load(task.key);
@@ -223,6 +226,10 @@ export class IssueRuns {
       ({ event, taskKey, data }) =>
         event === NOT_PUBLISHED_EVENT && taskKey === task.key && data.sha === task.commitSha,
     );
+  }
+
+  async #historyOf({ issue }: FixTask): Promise<string | undefined> {
+    return ruleHistory(await this.#parts.ledger.all(), issue);
   }
 
   #load(key: string): Promise<FixTask> {

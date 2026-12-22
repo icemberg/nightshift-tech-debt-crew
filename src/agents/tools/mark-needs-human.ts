@@ -16,10 +16,13 @@ export function markNeedsHumanTool(useCase: EscalateTask, errors: ToolErrors): T
         .min(1)
         .max(2_000)
         .describe('What failed and what the person must decide.'),
+      disputesSonarQube: z
+        .boolean()
+        .describe('True when the reason says that SonarQube is wrong about this issue.'),
     }),
-    execute: ({ reason }, context) =>
+    execute: (input, context) =>
       errors.guard(async () => {
-        const { status } = await useCase.execute({ key: runTarget(context).taskKey, reason });
+        const { status } = await useCase.execute({ key: runTarget(context).taskKey, ...input });
         return { status };
       }),
   });

@@ -227,7 +227,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
   });
 
   it('shows a model outside text only inside its labelled block, cut to the budget', () => {
-    const BLOCK = /<(issue|brief|feedback|diagnosis|reason|fix)>\n([\s\S]*?)\n<\/\1>/g;
+    const BLOCK = /<(issue|rule_history|brief|feedback|diagnosis|reason|fix)>\n([\s\S]*?)\n<\/\1>/g;
     for (const { body } of night.world.model.requests()) {
       const { messages } = body as { messages: { role: string; content: string | null }[] };
       // The rest is what the model said itself.

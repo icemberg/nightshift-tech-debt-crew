@@ -98,6 +98,33 @@ describe('EscalateTask', () => {
     });
   });
 
+  it.each([
+    ['its author says so', { reason: 'The zone exists.', disputesSonarQube: true }],
+    ['the reason says so', { reason: 'A false positive.', disputesSonarQube: false }],
+    ['only the reason is given', { reason: 'A false positive.' }],
+  ])('marks a claim that SonarQube is wrong as unverified when %s', async (_what, input) => {
+    const world = aWorld();
+    await queueTask(world);
+
+    await escalateTask(world).execute({ key: 'AX-1', ...input });
+
+    expect((await world.ledger.get('AX-1'))?.lastFeedback).toBe(
+      `Unverified: disputes SonarQube's finding. ${input.reason}`,
+    );
+  });
+
+  it('keeps that mark when it cuts a long reason', async () => {
+    const world = aWorld();
+    await queueTask(world);
+    const reason = `${'x'.repeat(5_000)} a false positive`;
+
+    await escalateTask(world).execute({ key: 'AX-1', reason });
+
+    const feedback = (await world.ledger.get('AX-1'))?.lastFeedback ?? '';
+    expect(feedback).toHaveLength(200);
+    expect(feedback).toMatch(/^Unverified: /);
+  });
+
   it('gives the same ledger when it runs twice', async () => {
     const world = aWorld();
     await queueTask(world);

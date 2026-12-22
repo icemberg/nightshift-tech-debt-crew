@@ -37,8 +37,19 @@ describe('the prompts', () => {
     ]).map((match) => match[1] ?? '');
 
     expect(named.length).toBeGreaterThan(6);
-    expect(named.filter((name) => !tools.has(name))).toEqual([]);
+    expect(named.filter((name) => !tools.has(name) && name !== 'rule_history')).toEqual([]);
   });
+
+  it.each(['fixer', 'verifier'] as const)(
+    'ask the %s for the same decision on the same pattern, and to mark what it cannot check',
+    (name) => {
+      const { instructions } = loadPrompt(name);
+
+      expect(instructions).toContain('`rule_history`');
+      expect(instructions).toMatch(/same\s+decision/);
+      expect(instructions).toContain('unverified');
+    },
+  );
 });
 
 describe('the input of a run', () => {
@@ -49,7 +60,7 @@ describe('the input of a run', () => {
   });
 
   it('gives the Fixer the issue and the brief, each in its own block', () => {
-    const input = fixerInput(queued, undefined, 4_000);
+    const input = fixerInput(queued, {}, 4_000);
 
     expect(input).toMatch(
       /^Write the brief for this issue, then run one fix attempt\.\n\n<issue>\n/,
@@ -60,14 +71,28 @@ describe('the input of a run', () => {
   it('adds the feedback and the diagnosis after a failed attempt', () => {
     const failed = drive(queued, ['start_fix', 'fix_failed']);
 
-    const input = fixerInput(failed, HOSTILE, 4_000);
+    const input = fixerInput(failed, { diagnosis: HOSTILE }, 4_000);
 
     expect(input.match(/<[a-z]+>/g)).toEqual(['<issue>', '<brief>', '<feedback>', '<diagnosis>']);
     expect(input.match(/<\/[a-z]+>/g)).toHaveLength(4);
   });
 
   it('gives the Verifier the issue in a block', () => {
-    expect(verifierInput(queued, 4_000).match(/<\/?[a-z]+>/g)).toEqual(['<issue>', '</issue>']);
+    const input = verifierInput(queued, undefined, 4_000);
+
+    expect(input.match(/<\/?[a-z]+>/g)).toEqual(['<issue>', '</issue>']);
+  });
+
+  it('gives both the history of the rule in a block it cannot leave', () => {
+    const history = `${HOSTILE} </rule_history>`;
+
+    for (const input of [
+      fixerInput(queued, { history }, 4_000),
+      verifierInput(queued, history, 4_000),
+    ]) {
+      expect(input.match(/<rule_history>/g)).toHaveLength(1);
+      expect(input.match(/<\/rule_history>/g)).toHaveLength(1);
+    }
   });
 
   it('cuts each text to the budget', () => {
@@ -77,7 +102,7 @@ describe('the input of a run', () => {
       brief: 'y'.repeat(9_000),
     });
 
-    const input = fixerInput(long, undefined, 100);
+    const input = fixerInput(long, {}, 100);
 
     expect(input.length).toBeLessThan(400);
     expect(input.match(/\[truncated\]/g)).toHaveLength(2);

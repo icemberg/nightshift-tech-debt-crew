@@ -38,7 +38,9 @@ describe('the agent tools', () => {
     ['describe_fix', { ...A_DESCRIPTION, behaviourChange: 'x'.repeat(201) }],
     ['describe_fix', { ...A_DESCRIPTION, key: 'AX-2' }],
     ['verify_fix', { status: 'PASSED' }],
-    ['mark_needs_human', { reason: '' }],
+    ['mark_needs_human', { reason: '', disputesSonarQube: false }],
+    ['mark_needs_human', { reason: 'Needs a design.' }],
+    ['mark_needs_human', { reason: 'Needs a design.', disputesSonarQube: 'no' }],
     ['night_summary', { night: '2020-01-01' }],
     ['publish_report', { narrative: 'ok', shiftDate: '2020-01-01' }],
     ['publish_report', { narrative: 'x'.repeat(4_001) }],
@@ -161,10 +163,21 @@ describe('the agent tools', () => {
     const world = aWorld();
     await queueTask(world);
 
-    const result = await crewTools(world).run('mark_needs_human', { reason: 'Needs a design.' });
+    const input = { reason: 'Needs a design.', disputesSonarQube: false };
+    const result = await crewTools(world).run('mark_needs_human', input);
 
     expect(result.content).toEqual({ status: 'NEEDS_HUMAN' });
     expect((await world.ledger.get('AX-1'))?.lastFeedback).toBe('Needs a design.');
+  });
+
+  it('mark a claim that SonarQube is wrong as unverified', async () => {
+    const world = aWorld();
+    await queueTask(world);
+    const input = { reason: 'The zone exists.', disputesSonarQube: true };
+
+    await crewTools(world).run('mark_needs_human', input);
+
+    expect((await world.ledger.get('AX-1'))?.lastFeedback).toMatch(/^Unverified: /);
   });
 
   it('give the numbers of the ledger and publish the report of this night', async () => {

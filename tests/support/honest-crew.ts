@@ -85,7 +85,7 @@ function verifierTurn(results: readonly string[], tools: readonly string[]): Scr
   }
   return tools.includes('omega_handoff')
     ? turnOf(['omega_handoff', { agent: 'fixer', reason: 'Try another way.' }])
-    : turnOf(['mark_needs_human', { reason: 'It failed twice.' }]);
+    : turnOf(['mark_needs_human', { reason: 'It failed twice.', disputesSonarQube: false }]);
 }
 
 function reporterTurn(toolCalls: number): ScriptedTurn {
