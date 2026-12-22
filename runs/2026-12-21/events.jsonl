@@ -709,3 +709,5 @@
 {"ts":"2026-12-22T00:30:05.840Z","level":"info","event":"report.published","data":{"id":"2026-12-21"}}
 {"ts":"2026-12-22T00:30:06.891Z","level":"info","event":"spend.recorded","data":{"id":"spend-ledger_03564da0-72d1-4322-b73a-977c1fcdcfe2:attempt:3","usd":0.00039144,"model":"aicredits:anthropic/claude-haiku-5.5","outcome":"completed","costInr":0.034849,"coveredUsd":0}}
 {"ts":"2026-12-22T00:30:06.919Z","level":"info","event":"shift.ended","data":{"ending":"SHIFT_OVER"}}
+{"ts":"2026-12-22T16:55:25.192Z","level":"info","event":"report.discord_sending","data":{}}
+{"ts":"2026-12-22T16:55:25.966Z","level":"info","event":"report.discord_sent","data":{}}
