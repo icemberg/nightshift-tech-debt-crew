@@ -8,6 +8,7 @@ import {
 import { FixTask, type FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import {
   A_COMMIT,
+  A_DESCRIPTION,
   LATER,
   NOW,
   anIssue,
@@ -127,6 +128,20 @@ describe('FixTask.transition', () => {
     expect(task.attempts.at(-1)?.changedFiles).toEqual(['src/A.java', 'src/B.java']);
     expect(task.attempts.at(-1)?.outcome).toBe('IN_PROGRESS');
     expect(task.commitSha).toBe(A_COMMIT);
+  });
+
+  it('records what the Fixer says about the commit, and stays FIXED', () => {
+    const fixed = taskIn('FIXED');
+
+    const task = fixed.transition({ type: 'fix_described', description: A_DESCRIPTION }, LATER);
+
+    expect(task.status).toBe('FIXED');
+    expect(task.attempts.at(-1)).toEqual({
+      ...fixed.attempts.at(-1),
+      feedback: undefined,
+      description: A_DESCRIPTION,
+    });
+    expect(FixTask.restore(stateOf(task))).toEqual(task);
   });
 
   it('records the pull request URL and number', () => {

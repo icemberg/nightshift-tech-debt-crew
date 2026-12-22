@@ -9,9 +9,10 @@ import { TASK_STATUSES } from '../../../src/domain/model/task-status.ts';
 import { retryWhileLocked } from '../../../src/infrastructure/persistence/atomic-file.ts';
 import { FileTaskLedger } from '../../../src/infrastructure/persistence/file-task-ledger.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
-import { NOW, anIssue, stateOf, taskIn } from '../../support/domain.ts';
+import { A_DESCRIPTION, NOW, anIssue, stateOf, taskIn } from '../../support/domain.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
 import { fileExists, readText, writeText } from '../../support/harness-fs.ts';
+import { nightTasks } from '../../support/night-fixture.ts';
 import { TempFolders } from '../../support/temp-folders.ts';
 
 function queued(key: string): FixTask {
@@ -79,6 +80,24 @@ describe('FileTaskLedger', () => {
     }
 
     expect((await ledger().all()).map((task) => task.issue)).toEqual([full, bare]);
+  });
+
+  it.each([undefined, 'NaN now sorts last.'])(
+    'keeps the description of a fix, with the behaviour change %j',
+    async (behaviourChange) => {
+      const description = {
+        ...A_DESCRIPTION,
+        ...(behaviourChange === undefined ? {} : { behaviourChange }),
+      };
+      const task = taskIn('FIXED').transition({ type: 'fix_described', description }, NOW);
+      await ledger().save(task);
+
+      expect(await ledger().get('AX-1')).toEqual(task);
+    },
+  );
+
+  it('reads the ledger of the night of 2026-12-21, which knew no descriptions', () => {
+    expect(nightTasks()).toHaveLength(45);
   });
 
   it('loses no task when many are saved at once', async () => {

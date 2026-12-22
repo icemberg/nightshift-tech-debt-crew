@@ -1,15 +1,22 @@
 import { PermanentError } from '../../../src/domain/errors.ts';
 import type {
+  Label,
+  MarkedComment,
   PullRequest,
   PullRequestDraft,
   PullRequestHost,
   PullRequestState,
+  PullRequestView,
 } from '../../../src/domain/ports/pull-request-host.ts';
 import { settle } from './settle.ts';
 
 export interface FakePullRequest extends PullRequest {
   readonly draft: PullRequestDraft;
   readonly closeNote: string | undefined;
+  /** What the crew wrote. */
+  readonly comments: readonly string[];
+  readonly labels: readonly string[];
+  readonly isFromFork: boolean;
 }
 
 /** Pull requests in a Map, numbered from 1, with the same refusals as the real host. */
@@ -32,6 +39,43 @@ export class FakePullRequestHost implements PullRequestHost {
 
   public findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
     return settle(() => shown(this.openFrom(draft.branch) ?? this.open(draft)));
+  }
+
+  public view(pr: number): Promise<PullRequestView> {
+    return settle(() => {
+      const { number, url, state, draft, comments, labels, isFromFork } = this.find(pr);
+      const { branch, title, body } = draft;
+      const headSha = this.headOf(branch) ?? '';
+      const text = { title, body, labels, ownComments: comments };
+      return Object.freeze({ number, url, state, branch, headSha, isFromFork, ...text });
+    });
+  }
+
+  public describe(
+    pr: number,
+    { title, body }: Pick<PullRequestDraft, 'title' | 'body'>,
+  ): Promise<boolean> {
+    return settle(() => {
+      const { draft } = this.find(pr);
+      return this.change(pr, draft.title !== title || draft.body !== body, {
+        draft: Object.freeze({ ...draft, title, body }),
+      });
+    });
+  }
+
+  public commentOnce(pr: number, { marker, text }: MarkedComment): Promise<boolean> {
+    return settle(() => {
+      const { comments } = this.find(pr);
+      const isNew = !comments.some((comment) => comment.includes(marker));
+      return this.change(pr, isNew, { comments: [...comments, text] });
+    });
+  }
+
+  public addLabel(pr: number, { name }: Label): Promise<boolean> {
+    return settle(() => {
+      const { labels } = this.find(pr);
+      return this.change(pr, !labels.includes(name), { labels: [...labels, name] });
+    });
   }
 
   public merge(pr: number, sha: string): Promise<void> {
@@ -76,6 +120,16 @@ export class FakePullRequestHost implements PullRequestHost {
     this.refusals.set(pr, 'MERGE_BLOCKED');
   }
 
+  /** Gives the pull request another branch, as if the number were someone else's. */
+  public rename(pr: number, branch: string): void {
+    const { draft } = this.find(pr);
+    this.change(pr, true, { draft: Object.freeze({ ...draft, branch }) });
+  }
+
+  public moveToFork(pr: number): void {
+    this.change(pr, true, { isFromFork: true });
+  }
+
   public pullRequests(): readonly FakePullRequest[] {
     return [...this.prs.values()];
   }
@@ -92,6 +146,9 @@ export class FakePullRequestHost implements PullRequestHost {
       state: 'OPEN',
       draft: Object.freeze({ ...draft }),
       closeNote: undefined,
+      comments: [],
+      labels: [],
+      isFromFork: false,
     });
     this.prs.set(number, pr);
     return pr;
@@ -110,7 +167,15 @@ export class FakePullRequestHost implements PullRequestHost {
     state: PullRequestState,
     closeNote: string | undefined,
   ): void {
-    this.prs.set(pr.number, Object.freeze({ ...pr, state, closeNote }));
+    this.change(pr.number, true, { state, closeNote });
+  }
+
+  /** Applies the changes when they are wanted, and says whether they were. */
+  private change(pr: number, wanted: boolean, changes: Partial<FakePullRequest>): boolean {
+    if (wanted) {
+      this.prs.set(pr, Object.freeze({ ...this.find(pr), ...changes }));
+    }
+    return wanted;
   }
 }
 

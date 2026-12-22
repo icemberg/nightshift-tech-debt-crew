@@ -156,8 +156,7 @@ publish.
 Why: on the night of 2026-12-21 the network dropped for a few seconds, the three quick tries were used up and a
 Scout round was lost for 30 minutes. A review also showed that a fix could change an expected value and pass.
 
-Eight commits, in this order. Each has its tests, written first, and a green `npm run check`, and is reviewed before
-the next one starts.
+Eight commits, in this order, one after another. Each has its tests, written first, and a green `npm run check`.
 
 1. **H, loopholes in the checks of a fix.** Tests run on a clean checkout of the exact commit; new ignored files and
    changed git settings are found and undone; `NoGamingPolicy` refuses weakened tests; the surefire counts are
@@ -181,7 +180,9 @@ the next one starts.
    else as billable. The same evidence decides whether a run gets a cost cap.
 7. **C, learn from the results.** A rule that keeps failing is left out for the rest of the night. An issue handed to a
    human stays out until SonarQube updates it. SonarQube is asked only for `ALLOWED_RULES`.
-8. **G, README.** It describes only what the code does, and tests check its links and its configuration table.
+8. **G, README.** It stands alone as an open-source project and describes only what the code does: a short, striking top,
+   six Mermaid diagrams, a card for each agent, the results of the first night with what it missed, and folded detail.
+   Tests check its links, configuration table, state diagram, tools, commands and results.
 
 ## Step 9: SonarQube CI analysis and nightly jobs
 

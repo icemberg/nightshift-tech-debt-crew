@@ -8,6 +8,8 @@ export const ATTEMPT_OUTCOMES = [
 
 export type AttemptOutcome = (typeof ATTEMPT_OUTCOMES)[number];
 
+import type { FixDescription } from './fix-description.ts';
+
 /** One Tirion try at fixing an issue. */
 export interface Attempt {
   /** 1 for the first try, counting up. */
@@ -18,6 +20,8 @@ export interface Attempt {
   readonly changedFiles: readonly string[];
   /** The commit this attempt made, once it is committed. */
   readonly commitSha?: string | undefined;
+  /** What the Fixer said about that commit, for the pull request. */
+  readonly description?: FixDescription | undefined;
 }
 
 export function startAttempt(number: number, now: Date): Attempt {

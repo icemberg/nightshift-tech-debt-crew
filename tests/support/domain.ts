@@ -1,3 +1,4 @@
+import type { FixDescription } from '../../src/domain/model/fix-description.ts';
 import { FixTask, type FixTaskState } from '../../src/domain/model/fix-task.ts';
 import type { SonarIssue } from '../../src/domain/model/sonar-issue.ts';
 import type { TaskStatus } from '../../src/domain/model/task-status.ts';
@@ -8,6 +9,13 @@ export const LATER = new Date('2026-01-01T22:30:00.000Z');
 
 /** A full 40-hex commit id. */
 export const A_COMMIT = 'c0ffee'.padEnd(40, '0');
+
+/** What the Fixer says about a fix of anIssue. */
+export const A_DESCRIPTION = Object.freeze({
+  change: 'add a private constructor',
+  risk: 'Anyone could make an instance that serves no purpose.',
+  summary: 'App only has static methods, so its constructor is private now.',
+}) satisfies FixDescription;
 
 /** A safe, ordinary code smell; tests override only the fields they are about. */
 export function anIssue(overrides: Partial<SonarIssue> = {}): SonarIssue {
@@ -32,6 +40,8 @@ export function eventOf(type: TaskEventType): TaskEvent {
       return { type, reason: 'skipped by Scout' };
     case 'fix_committed':
       return { type, changedFiles: ['src/main/java/App.java'], commitSha: A_COMMIT };
+    case 'fix_described':
+      return { type, description: A_DESCRIPTION };
     case 'fix_failed':
     case 'limits_exceeded':
     case 'tests_failed':

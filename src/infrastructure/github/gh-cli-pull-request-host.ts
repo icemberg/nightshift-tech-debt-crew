@@ -3,9 +3,12 @@ import { z } from 'zod';
 import { PermanentError, TransientError } from '../../domain/errors.ts';
 import { isSameCommit } from '../../domain/policies/gate-result.ts';
 import type {
+  Label,
+  MarkedComment,
   PullRequest,
   PullRequestDraft,
   PullRequestHost,
+  PullRequestView,
 } from '../../domain/ports/pull-request-host.ts';
 import { parseJson } from '../json/parse-json.ts';
 import type { CommandRunner, ProcessResult } from '../process/process-runner.ts';
@@ -27,6 +30,18 @@ const detailsSchema = pullRequestSchema.extend({
   mergeable: z.string(),
   mergeStateStatus: z.string(),
 });
+
+const viewSchema = pullRequestSchema.extend({
+  headRefName: z.string(),
+  headRefOid: z.string(),
+  isCrossRepository: z.boolean(),
+  title: z.string(),
+  body: z.string(),
+  labels: z.array(z.object({ name: z.string() })),
+  comments: z.array(z.object({ body: z.string(), viewerDidAuthor: z.boolean() })),
+});
+
+const labelsSchema = z.array(z.object({ name: z.string() }));
 
 type PullRequestDetails = z.infer<typeof detailsSchema>;
 
@@ -58,6 +73,60 @@ export class GhCliPullRequestHost implements PullRequestHost {
   public async findOrOpen(draft: PullRequestDraft): Promise<PullRequest> {
     const refs = ['--head', draft.branch, '--base', draft.base];
     return (await this.#firstOpen(refs)) ?? (await this.#open(draft));
+  }
+
+  public async view(pr: number): Promise<PullRequestView> {
+    const found = await this.#show(pr, viewSchema);
+    const { number, url, state, headRefName, headRefOid, isCrossRepository, title } = found;
+    return Object.freeze({
+      ...{ number, url, state, title },
+      branch: headRefName,
+      headSha: headRefOid,
+      isFromFork: isCrossRepository,
+      body: asWritten(found.body),
+      labels: found.labels.map(({ name }) => name),
+      ownComments: found.comments
+        .filter(({ viewerDidAuthor }) => viewerDidAuthor)
+        .map(({ body }) => asWritten(body)),
+    });
+  }
+
+  public async describe(
+    pr: number,
+    { title, body }: Pick<PullRequestDraft, 'title' | 'body'>,
+  ): Promise<boolean> {
+    const now = await this.view(pr);
+    if (now.title === title && now.body === asWritten(body)) {
+      return false;
+    }
+    await withTempFile('body.md', body, (path) =>
+      this.#gh.output([
+        ...['pr', 'edit', String(pr), ...this.#repo],
+        ...['--title', title, '--body-file', path],
+      ]),
+    );
+    return true;
+  }
+
+  public async commentOnce(pr: number, { marker, text }: MarkedComment): Promise<boolean> {
+    const { ownComments } = await this.view(pr);
+    if (ownComments.some((comment) => comment.includes(marker))) {
+      return false;
+    }
+    await withTempFile('comment.md', text, (path) =>
+      this.#gh.output(['pr', 'comment', String(pr), ...this.#repo, '--body-file', path]),
+    );
+    return true;
+  }
+
+  public async addLabel(pr: number, label: Label): Promise<boolean> {
+    const { labels } = await this.view(pr);
+    if (labels.includes(label.name)) {
+      return false;
+    }
+    await this.#ensureLabel(label);
+    await this.#gh.output(['pr', 'edit', String(pr), ...this.#repo, '--add-label', label.name]);
+    return true;
   }
 
   public async merge(pr: number, sha: string): Promise<void> {
@@ -112,11 +181,35 @@ export class GhCliPullRequestHost implements PullRequestHost {
     return Object.freeze({ number: Number(number), url, state: 'OPEN' });
   }
 
-  async #details(pr: number): Promise<PullRequestDetails> {
-    const fields = Object.keys(detailsSchema.shape).join(',');
-    const args = ['pr', 'view', String(pr), ...this.#repo, '--json', fields];
-    return parsed(await this.#gh.output(args), detailsSchema);
+  #details(pr: number): Promise<PullRequestDetails> {
+    return this.#show(pr, detailsSchema);
   }
+
+  /** The fields of the schema, read from the pull request. */
+  async #show<T extends z.ZodRawShape>(
+    pr: number,
+    schema: z.ZodObject<T>,
+  ): Promise<z.infer<z.ZodObject<T>>> {
+    const fields = Object.keys(schema.shape).join(',');
+    const args = ['pr', 'view', String(pr), ...this.#repo, '--json', fields];
+    return parsed(await this.#gh.output(args), schema);
+  }
+
+  /** Never changes a label the repository has: its colour is the owner's choice. */
+  async #ensureLabel({ name, color, description }: Label): Promise<void> {
+    const search = ['--search', name, '--json', 'name', '--limit', '100'];
+    const found = await this.#gh.output(['label', 'list', ...this.#repo, ...search]);
+    if (parsed(found, labelsSchema).some((label) => label.name === name)) {
+      return;
+    }
+    const look = ['--color', color, '--description', description];
+    await this.#gh.output(['label', 'create', name, ...this.#repo, ...look]);
+  }
+}
+
+/** GitHub gives a text back with other line ends, and may drop the last blank lines. */
+function asWritten(text: string): string {
+  return text.replaceAll('\r\n', '\n').trimEnd();
 }
 
 /** Throws when GitHub already says that this pull request, or this commit, cannot be merged. */

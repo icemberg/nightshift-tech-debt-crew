@@ -13,6 +13,7 @@ import type { AgentName } from '../agents/prompts.ts';
 import { RunBudget, type RunBudgetOptions } from '../agents/run-budget.ts';
 import { openRunStore } from '../agents/run-store.ts';
 import { Shift, type ShiftOptions } from '../agents/shift.ts';
+import { describeFixTool } from '../agents/tools/describe-fix.ts';
 import { fixIssueTool } from '../agents/tools/fix-issue.ts';
 import { listCandidatesTool } from '../agents/tools/list-candidates.ts';
 import { markNeedsHumanTool } from '../agents/tools/mark-needs-human.ts';
@@ -125,6 +126,7 @@ function createTools(
     listCandidatesTool(board, errors, maxChars),
     queueTaskTool(crew.queueTask, board, errors),
     fixIssueTool(crew.fixIssue, errors, maxChars),
+    describeFixTool(crew.describeFix, errors),
     verifyFixTool(crew.verifyFix, errors, maxChars),
     markNeedsHumanTool(crew.escalateTask, errors),
     nightSummaryTool(crew.buildNightSummary, errors, maxChars),

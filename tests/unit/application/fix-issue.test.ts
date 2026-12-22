@@ -6,7 +6,7 @@ import type { CodeFixer } from '../../../src/domain/ports/code-fixer.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { TRUNCATION_MARKER } from '../../../src/domain/policies/untrusted-text.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
-import { NOW } from '../../support/domain.ts';
+import { drive, NOW } from '../../support/domain.ts';
 import {
   APP,
   APP_FIXED,
@@ -20,6 +20,7 @@ import {
 } from '../../support/use-case-world.ts';
 
 const BRIEF = 'Add a private constructor to App.';
+const TO_GATE = ['start_fix', 'fix_committed', 'pr_opened'] as const;
 const NOSONAR_EDIT = APP_SOURCE.replace('return 2 * x;', 'return 2 * x; // NOSONAR');
 const transient = (): TransientError => new TransientError('TIRION_RETRY', 'exit 75');
 
@@ -37,7 +38,13 @@ describe('FixIssue', () => {
     const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
 
     const [commit] = world.workspace.commitsOn('nightshift/AX-1');
-    expect(result).toMatchObject({ status: 'FIXED', outcome: 'COMMITTED', commitSha: commit?.sha });
+    expect(result).toMatchObject({
+      status: 'FIXED',
+      outcome: 'COMMITTED',
+      commitSha: commit?.sha,
+      changedFiles: [APP],
+      summary: 'Fixed the issue.',
+    });
     expect(commit?.message).toContain('fix: java:S1118 (AX-1)');
     expect((await world.ledger.get('AX-1'))?.attempts.at(-1)).toMatchObject({
       commitSha: commit?.sha,
@@ -53,7 +60,7 @@ describe('FixIssue', () => {
 
     const second = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
 
-    expect(second).toEqual({ ...first, outcome: 'ALREADY_DONE' });
+    expect(second).toEqual({ ...first, outcome: 'ALREADY_DONE', summary: undefined });
     expect(world.fixer.requests()).toHaveLength(1);
     expect(world.workspace.commitsOn('nightshift/AX-1')).toHaveLength(1);
   });
@@ -109,6 +116,7 @@ describe('FixIssue', () => {
       readFiles: (task, paths) => world.workspace.readFiles(task, paths),
       commitFix: (task, message) => world.workspace.commitFix(task, message),
       attemptCommit: () => Promise.resolve(found),
+      recordedFix: (sha) => world.workspace.recordedFix(sha),
       reset: (task) => world.workspace.reset(task),
       publish: (task) => world.workspace.publish(task),
       publishedBranches: () => world.workspace.publishedBranches(),
@@ -388,6 +396,25 @@ describe('FixIssue', () => {
 
     expect(result).toMatchObject({ status: 'QUEUED', outcome: 'BUDGET_REACHED' });
     expect(world.fixer.requests()).toEqual([]);
+  });
+
+  it('says so on the pull request of the first attempt when the second one ends with a person', async () => {
+    const world = await fixedWorld();
+    await world.pullRequests.findOrOpen({
+      branch: 'nightshift/AX-1',
+      base: 'main',
+      title: '',
+      body: '',
+    });
+    await world.ledger.save(drive(await queueTask(world), [...TO_GATE, 'gate_failed']));
+    world.fixer.willRun({ outcome: { status: 'FAILED', summary: 'NPE' } });
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 2 });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    const [pr] = world.pullRequests.pullRequests();
+    expect(pr?.labels).toEqual(['needs-human']);
+    expect(pr?.comments[0]).toContain('nightshift-handover AX-1/2');
   });
 
   it('throws TaskNotFoundError for an unknown key', async () => {

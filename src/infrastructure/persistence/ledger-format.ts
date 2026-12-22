@@ -23,6 +23,13 @@ const issueSchema = z.strictObject({
   cleanCodeAttribute: z.string().min(1).optional(),
 });
 
+const descriptionSchema = z.strictObject({
+  change: z.string(),
+  risk: z.string(),
+  summary: z.string(),
+  behaviourChange: z.string().optional(),
+});
+
 const attemptSchema = z.strictObject({
   number: z.int().positive(),
   startedAt: z.iso.datetime(),
@@ -30,6 +37,7 @@ const attemptSchema = z.strictObject({
   feedback: z.string().optional(),
   changedFiles: z.array(z.string()),
   commitSha: z.string().min(1).optional(),
+  description: descriptionSchema.optional(),
 });
 
 const taskSchema = z.strictObject({

@@ -136,6 +136,7 @@ export function fixIssue(world: World, options: Partial<FixIssueOptions> = {}): 
 
 export const VERIFY_DEFAULTS: VerifyFixOptions = {
   defaultBranch: 'main',
+  project: { baseUrl: 'https://sonarcloud.io', projectKey: 'example_target' },
   gateTimeoutMinutes: 10,
   autoMerge: false,
   dryRun: false,

@@ -17,6 +17,13 @@ export interface AttemptCommit {
   readonly diff: DiffStats;
 }
 
+/** What a commit changed, read from the commit itself. */
+export interface RecordedFix {
+  readonly diff: DiffStats;
+  /** The text of each changed test file that the commit still holds, by its path. */
+  readonly testFileTexts: ReadonlyMap<string, string>;
+}
+
 /** What the fixer changed that a diff of the tracked files does not show. */
 export interface HiddenChanges {
   /** Git's own settings (`.git/config`, `.git/info/*`) and `.gitattributes` files that changed. */
@@ -63,6 +70,11 @@ export interface Workspace {
    * undefined. Read only: a step replayed after a crash uses it to find the commit it already made.
    */
   attemptCommit(task: FixTaskState): Promise<AttemptCommit | undefined>;
+  /**
+   * What a commit of the ledger changed, or undefined when the clone does not hold it. Read only: needs no
+   * prepared branch.
+   */
+  recordedFix(sha: string): Promise<RecordedFix | undefined>;
   /** Discards every uncommitted change on `task.branch`. */
   reset(task: FixTaskState): Promise<void>;
   /** Pushes `task.branch` (with a lease, as a retry replaces the last attempt); a no-op when done. */

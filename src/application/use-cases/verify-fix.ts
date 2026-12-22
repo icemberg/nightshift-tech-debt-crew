@@ -1,6 +1,5 @@
 import { AttemptCommitMismatchError, PermanentError } from '../../domain/errors.ts';
 import type { FixTask } from '../../domain/model/fix-task.ts';
-import type { SonarIssue } from '../../domain/model/sonar-issue.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
 import {
   isSameCommit,
@@ -9,15 +8,17 @@ import {
 } from '../../domain/policies/gate-result.ts';
 import { mayMerge } from '../../domain/policies/merge-policy.ts';
 import type { NoGamingViolation } from '../../domain/policies/no-gaming-policy.ts';
+import { pullRequestText, type SonarProject } from '../../domain/policies/pull-request-text.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
 import type { PullRequestDraft, PullRequestHost } from '../../domain/ports/pull-request-host.ts';
 import type { QualityGate } from '../../domain/ports/quality-gate.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
 import type { TestResult } from '../../domain/ports/test-runner.ts';
 import type { AttemptCommit, Workspace } from '../../domain/ports/workspace.ts';
+import { announceHandOver, updateQuietly } from '../pull-request-updates.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import { fewerTestsThanBase, type TestCountPorts } from '../test-counts.ts';
-import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
+import { advance, loadTask, record, untrusted } from '../task-flow.ts';
 
 /** Logged by a dry run once the tests have passed, with the commit it would have pushed. */
 export const NOT_PUBLISHED_EVENT = 'verify.not_published';
@@ -33,9 +34,6 @@ const MERGE_REFUSALS: ReadonlySet<string> = new Set([
   'PR_CLOSED',
 ]);
 
-// A path comes from SonarQube, so only a plain one, with no space or markdown, goes in public text.
-const PLAIN_PATH = /^[\w./$+-]+$/;
-
 export interface VerifyFixPorts extends RetryContext, TestCountPorts {
   readonly ledger: TaskLedger;
   readonly workspace: Workspace;
@@ -45,6 +43,8 @@ export interface VerifyFixPorts extends RetryContext, TestCountPorts {
 
 export interface VerifyFixOptions {
   readonly defaultBranch: string;
+  /** Where the pull request links to. */
+  readonly project: SonarProject;
   readonly gateTimeoutMinutes: number;
   readonly autoMerge: boolean;
   /** Stop after the tests: no push, no pull request and no merge. The task stays FIXED. */
@@ -87,6 +87,7 @@ export class VerifyFix {
     if (task.status === 'READY' && !this.#options.dryRun) {
       task = await this.#mergeIfAllowed(task);
     }
+    await announceHandOver(this.#ports, task);
     const { key, status, pullRequestUrl, lastFeedback } = task;
     return Object.freeze({ key, status, pullRequestUrl, reason: lastFeedback });
   }
@@ -109,16 +110,16 @@ export class VerifyFix {
       await this.#log(task, NOT_PUBLISHED_EVENT, { sha: task.commitSha });
       return task;
     }
-    return this.#publish(task);
+    return this.#publish(task, commit);
   }
 
-  async #publish(task: FixTask): Promise<FixTask> {
-    const { workspace } = this.#ports;
+  async #publish(task: FixTask, commit: AttemptCommit): Promise<FixTask> {
+    const { workspace, pullRequests } = this.#ports;
     const published = await this.#retry('workspace.publish', task, () => workspace.publish(task));
     assertCommit(task, published.sha);
-    const draft = this.#draft(task);
+    const draft = this.#draft(task, commit);
     const pr = await this.#retry('pullRequests.findOrOpen', task, () =>
-      this.#ports.pullRequests.findOrOpen(draft),
+      pullRequests.findOrOpen(draft),
     );
     const event: TaskEvent = {
       type: 'pr_opened',
@@ -128,6 +129,9 @@ export class VerifyFix {
     const next = task.transition(event, this.#ports.clock.now());
     const data = { pr: pr.number, sha: task.commitSha, pushed: published.pushed };
     await record(this.#ports, next, { event: 'verify.pr_opened', data });
+    // One that was open already still has the text of an earlier attempt.
+    const where = { pr: pr.number, taskKey: task.key };
+    await updateQuietly(this.#ports, where, () => pullRequests.describe(pr.number, draft));
     return next;
   }
 
@@ -229,14 +233,10 @@ export class VerifyFix {
     return next;
   }
 
-  #draft(task: FixTask): PullRequestDraft {
-    const body = [
-      `Fixes SonarQube issue ${task.key} (rule ${task.issue.rule})${placeOf(task.issue)}.`,
-      '',
-      'Opened by the Night Shift crew after the tests passed. The SonarQube quality gate on this',
-      'commit decides whether it is ready.',
-    ].join('\n');
-    return { branch: task.branch, base: this.#options.defaultBranch, title: fixTitle(task), body };
+  #draft({ issue, branch, currentAttempt }: FixTask, { diff }: AttemptCommit): PullRequestDraft {
+    const { defaultBranch: base, project } = this.#options;
+    const description = currentAttempt?.description;
+    return { branch, base, ...pullRequestText({ issue, description, diff, project }) };
   }
 
   #retry<T>(name: string, task: FixTask, work: () => Promise<T>): Promise<T> {
@@ -266,15 +266,6 @@ function assertCommit(task: FixTask, found: string | undefined): void {
   if (found === undefined || !isSameCommit(found, task.commitSha)) {
     throw new AttemptCommitMismatchError(task.key, task.commitSha, found);
   }
-}
-
-/** Where the issue is, for the pull request: as much of it as is known and plain. */
-function placeOf(issue: SonarIssue): string {
-  if (!PLAIN_PATH.test(issue.component)) {
-    return '';
-  }
-  const line = issue.line === undefined ? '' : `, line ${String(issue.line)}`;
-  return ` in \`${issue.component}\`${line}`;
 }
 
 function describeConditions(conditions: readonly GateCondition[]): string {

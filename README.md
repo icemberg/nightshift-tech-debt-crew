@@ -69,6 +69,7 @@ npm start -- report
 | `shift` | fixes issues until `SHIFT_END_TIME`, opens a pull request for each verified fix, then writes the report | 1 on an error, when Docker or its image is not ready, or when too many steps failed in a row; 0 when it stops early for `MAX_RUN_USD`, an empty aicredits wallet or a rate limit |
 | `shift --dry-run` | the same work, **paid model and Tirion runs included**, but pushes nothing and opens no pull request | as `shift` |
 | `report [YYYY-MM-DD]` | the numbers of this night, or of the night that began on that date | 1 if nothing was recorded |
+| `describe-prs --night <date> [--apply]` | shows what the pull requests of that night would say with the text the crew writes today, and which ones it would label for a person. Only `--apply` writes it | 1 if the night opened none, or on an error |
 
 The dry run also asks GitHub, through git and `gh`, which issues an earlier night already published, and
 leaves those out. To let the crew try one again, close its pull request and delete its

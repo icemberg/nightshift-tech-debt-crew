@@ -2,10 +2,12 @@ import { PermanentError } from '../../domain/errors.ts';
 import type { FixTaskState } from '../../domain/model/fix-task.ts';
 import { assertPublishable, BRANCH_PREFIX } from '../../domain/policies/branch-policy.ts';
 import type { DiffStats } from '../../domain/policies/fix-limits.ts';
+import { testFilePaths } from '../../domain/policies/test-weakening.ts';
 import type {
   AttemptCommit,
   HiddenChanges,
   PublishResult,
+  RecordedFix,
   Workspace,
 } from '../../domain/ports/workspace.ts';
 import type { CommandRunner } from '../process/process-runner.ts';
@@ -155,6 +157,20 @@ export class GitCliWorkspace implements Workspace {
     const parent = parents[0] ?? prepared.base;
     const diff = await this.#repository.diff(parent, commit);
     return Object.freeze({ sha: commit, parent, diff });
+  }
+
+  public async recordedFix(sha: string): Promise<RecordedFix | undefined> {
+    if (!(await this.#repository.hasCommit(sha))) {
+      return undefined;
+    }
+    const { parents } = await this.#repository.factsOf(sha, ATTEMPT_TRAILER);
+    const [parent] = parents;
+    if (parent === undefined) {
+      return undefined;
+    }
+    const diff = await this.#repository.diff(parent, sha);
+    const testFileTexts = await this.#repository.readFiles(sha, testFilePaths(diff));
+    return Object.freeze({ diff, testFileTexts });
   }
 
   public async reset(task: FixTaskState): Promise<void> {

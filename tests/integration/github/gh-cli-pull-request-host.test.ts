@@ -134,6 +134,61 @@ describe('GhCliPullRequestHost with fake gh', { timeout: 60_000 }, () => {
     });
   });
 
+  it('edits the title and the body, with the body in a temp file that is removed', async () => {
+    const { host, gh } = start();
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [aPullRequest()] });
+
+    await host.describe(1, { title: DRAFT.title, body: DRAFT.body });
+
+    const edit = gh.calls().at(-1);
+    const bodyFile = edit?.args.at(-1) ?? '';
+    expect(edit?.args).toEqual([
+      ...['pr', 'edit', '1', ...REPO, '--title', DRAFT.title, '--body-file', bodyFile],
+    ]);
+    expect(edit?.input).toBe(DRAFT.body);
+    expect(fileExists(dirname(bodyFile))).toBe(false);
+  });
+
+  it('takes the line ends and the last blank line that GitHub changes for no difference', async () => {
+    const { host, gh } = start();
+    const pr = aPullRequest({ title: 'T', body: 'One.\r\n\r\nTwo.\r\n' });
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [pr] });
+
+    expect(await host.describe(1, { title: 'T', body: 'One.\n\nTwo.' })).toBe(false);
+    expect(gh.calls()).toHaveLength(1);
+  });
+
+  it('uses a label the repository has already, as it is', async () => {
+    const { host, gh } = start();
+    const labels = ['needs-human', 'needs-human-soon'];
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [aPullRequest()], labels });
+
+    await host.addLabel(1, { name: 'needs-human', color: 'D93F0B', description: 'For a person' });
+
+    expect(gh.calls().map(({ args }) => args.slice(0, 2).join(' '))).toEqual([
+      'pr view',
+      'label list',
+      'pr edit',
+    ]);
+    expect(gh.calls().at(-1)?.args).toEqual([
+      ...['pr', 'edit', '1', ...REPO, '--add-label', 'needs-human'],
+    ]);
+  });
+
+  it('makes a missing label with its colour and description', async () => {
+    const { host, gh } = start();
+    const labels = ['needs-human-soon'];
+    writeGitHub(gh.dir, { heads: {}, pullRequests: [aPullRequest()], labels });
+
+    await host.addLabel(1, { name: 'needs-human', color: 'D93F0B', description: 'For a person' });
+
+    expect(gh.calls()[2]?.args).toEqual([
+      ...['label', 'create', 'needs-human', ...REPO],
+      ...['--color', 'D93F0B', '--description', 'For a person'],
+    ]);
+    expect(readGitHub(gh.dir).pullRequests[0]?.labels).toEqual(['needs-human']);
+  });
+
   it('removes the body file when gh fails', async () => {
     const rule = { args: ['pr', 'create'], exitCode: 1, stderr: 'GraphQL: No commits between' };
     const { host, gh } = start(rule);

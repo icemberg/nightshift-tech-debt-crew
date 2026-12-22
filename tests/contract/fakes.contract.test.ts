@@ -165,6 +165,8 @@ function registerPullRequestHost(): void {
           port.conflict(pr);
           return done();
         },
+        // The fake keeps the comments of the crew only, which are all `view` shows.
+        commentAsOther: () => done(),
         pullRequestCount: (branch) =>
           Promise.resolve(port.pullRequests().filter((pr) => pr.draft.branch === branch).length),
       },

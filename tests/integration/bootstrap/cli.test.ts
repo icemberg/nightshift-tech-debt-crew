@@ -485,6 +485,12 @@ describe('the command line', { timeout: 60_000 }, () => {
     ['report', '../../secrets'],
     ['report', '2026-1-1'],
     ['report', '2026-01-01', '2026-01-02'],
+    ['describe-prs'],
+    ['describe-prs', '--apply'],
+    ['describe-prs', '2026-01-01'],
+    ['describe-prs', '--night', '../../x'],
+    ['describe-prs', '--night', '2026-01-01', '--now'],
+    ['describe-prs', '--night', '2026-01-01', '--apply', '--apply'],
   ])('refuses the arguments %j %j %j with its usage and exit code 2', async (...args: string[]) => {
     const { exitCode, text } = await world.run(args);
 

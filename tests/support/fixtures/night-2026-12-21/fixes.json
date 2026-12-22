@@ -1,0 +1,1050 @@
+{
+  "AaKPS-mogDY9Fuzk4zB5": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/WeekTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        TimeZone.setDefault(TimeZone.getTimeZone(\"America/Detroit\"));"],
+        "removedLines": ["        TimeZone.setDefault(TimeZone.getTimeZone(\"US/Detroit\"));"],
+        "hunks": [
+          {
+            "oldStart": 534,
+            "oldCount": 1,
+            "newStart": 534,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-kWgDY9Fuzk4zBG": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/labels/AbstractCategoryItemLabelGenerator.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 0,
+        "linesDeleted": 2,
+        "addedLines": [],
+        "removedLines": [
+          "        result = HashUtils.hashCode(result, this.nullValueString);\r",
+          "        result = HashUtils.hashCode(result, this.percentFormat);\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 289,
+            "oldCount": 1,
+            "newStart": 288,
+            "newCount": 0
+          },
+          {
+            "oldStart": 292,
+            "oldCount": 1,
+            "newStart": 290,
+            "newCount": 0
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-jJgDY9Fuzk4zAM": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/axis/LogAxis.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 0,
+        "linesDeleted": 1,
+        "addedLines": [],
+        "removedLines": ["        result = 37 * result + this.tickUnit.hashCode();"],
+        "hunks": [
+          {
+            "oldStart": 1035,
+            "oldCount": 1,
+            "newStart": 1034,
+            "newCount": 0
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-mqgDY9Fuzk4zB6": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/HourTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 333,
+            "oldCount": 1,
+            "newStart": 333,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-mqgDY9Fuzk4zB7": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/HourTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 390,
+            "oldCount": 1,
+            "newStart": 390,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-mtgDY9Fuzk4zB8": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/MillisecondTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 311,
+            "oldCount": 1,
+            "newStart": 311,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-mzgDY9Fuzk4zCA": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/MinuteTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 2,
+        "addedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Berlin\"));",
+          "        assertEquals(987882359999L, m.getLastMillisecond(calendar));"
+        ],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));",
+          "        assertEquals(987889559999L, m.getLastMillisecond(calendar));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 341,
+            "oldCount": 2,
+            "newStart": 341,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m2gDY9Fuzk4zCB": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/MonthTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 418,
+            "oldCount": 1,
+            "newStart": 418,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m2gDY9Fuzk4zCC": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/MonthTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 2,
+        "addedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Berlin\"));",
+          "        assertEquals(986075999999L, m.getLastMillisecond(calendar));"
+        ],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));",
+          "        assertEquals(986083199999L, m.getLastMillisecond(calendar));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 475,
+            "oldCount": 2,
+            "newStart": 475,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m-gDY9Fuzk4zCH": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/QuarterTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 441,
+            "oldCount": 1,
+            "newStart": 441,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m-gDY9Fuzk4zCI": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/QuarterTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 498,
+            "oldCount": 1,
+            "newStart": 498,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m5gDY9Fuzk4zCD": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/SecondTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 2,
+        "addedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Berlin\"));",
+          "        assertEquals(955759255000L, s.getFirstMillisecond(calendar));"
+        ],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));",
+          "        assertEquals(955766455000L, s.getFirstMillisecond(calendar));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 287,
+            "oldCount": 2,
+            "newStart": 287,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m5gDY9Fuzk4zCE": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/SecondTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 344,
+            "oldCount": 1,
+            "newStart": 344,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-mogDY9Fuzk4zB3": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/WeekTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 330,
+            "oldCount": 1,
+            "newStart": 330,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-jogDY9Fuzk4zAV": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/axis/TickUnit.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 9,
+        "addedLines": ["            return Double.compare(this.size, other.getSize());\r"],
+        "removedLines": [
+          "            if (this.size > other.getSize()) {\r",
+          "                return 1;\r",
+          "            }\r",
+          "            else if (this.size < other.getSize()) {\r",
+          "                return -1;\r",
+          "            }\r",
+          "            else {\r",
+          "                return 0;\r",
+          "            }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 131,
+            "oldCount": 9,
+            "newStart": 131,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-m7gDY9Fuzk4zCF": {
+    "files": [
+      {
+        "path": "src/test/java/org/jfree/data/time/YearTest.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        calendar.setTimeZone(TimeZone.getTimeZone(\"GMT\"));"],
+        "removedLines": [
+          "        calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"));"
+        ],
+        "hunks": [
+          {
+            "oldStart": 356,
+            "oldCount": 1,
+            "newStart": 356,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-jogDY9Fuzk4zAW": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/axis/TickUnit.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 9,
+        "addedLines": ["            return Double.compare(this.size, other.getSize());\r"],
+        "removedLines": [
+          "            if (this.size > other.getSize()) {\r",
+          "                return 1;\r",
+          "            }\r",
+          "            else if (this.size < other.getSize()) {\r",
+          "                return -1;\r",
+          "            }\r",
+          "            else {\r",
+          "                return 0;\r",
+          "            }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 131,
+            "oldCount": 9,
+            "newStart": 131,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-c3gDY9Fuzk4y-p": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 6,
+        "addedLines": [
+          "            // adding 0.0 turns -0.0 into 0.0, so the two zeros compare as equal\r",
+          "            result = Double.compare(this.baseY + 0.0, plr.baseY + 0.0);\r"
+        ],
+        "removedLines": [
+          "            if (this.baseY < plr.baseY) {\r",
+          "                result = -1;\r",
+          "            }\r",
+          "            else if (this.baseY > plr.baseY) {\r",
+          "                result = 1;\r",
+          "            }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 218,
+            "oldCount": 6,
+            "newStart": 218,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-c3gDY9Fuzk4y-q": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 6,
+        "addedLines": ["            result = Double.compare(this.baseY, plr.baseY);\r"],
+        "removedLines": [
+          "            if (this.baseY < plr.baseY) {\r",
+          "                result = -1;\r",
+          "            }\r",
+          "            else if (this.baseY > plr.baseY) {\r",
+          "                result = 1;\r",
+          "            }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 218,
+            "oldCount": 6,
+            "newStart": 218,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-iegDY9Fuzk4zAB": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/renderer/LookupPaintScale.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["            if (Double.compare(d1, d2) > 0) {\r"],
+        "removedLines": ["            if (d1 > d2) {\r"],
+        "hunks": [
+          {
+            "oldStart": 96,
+            "oldCount": 1,
+            "newStart": 96,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-iegDY9Fuzk4zAC": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/renderer/LookupPaintScale.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["            if (Double.compare(d1, d2) < 0) {\r"],
+        "removedLines": ["            if (d1 < d2) {\r"],
+        "hunks": [
+          {
+            "oldStart": 99,
+            "oldCount": 1,
+            "newStart": 99,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-ixgDY9Fuzk4zAH": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/renderer/Outlier.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 1,
+        "addedLines": [
+          "        else if ((Double.compare(p1.getX(), p2.getX()) < 0)\r",
+          "                || (Double.compare(p1.getY(), p2.getY()) < 0)) {\r"
+        ],
+        "removedLines": [
+          "        else if ((p1.getX() < p2.getX()) || (p1.getY() < p2.getY())) {\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 153,
+            "oldCount": 1,
+            "newStart": 153,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-gvgDY9Fuzk4y_h": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/renderer/xy/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-ixgDY9Fuzk4zAI": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/chart/renderer/Outlier.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 1,
+        "addedLines": [
+          "        else if ((Double.compare(p1.getX(), p2.getX()) < 0)\r",
+          "                || (Double.compare(p1.getY(), p2.getY()) < 0)) {\r"
+        ],
+        "removedLines": [
+          "        else if ((p1.getX() < p2.getX()) || (p1.getY() < p2.getY())) {\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 153,
+            "oldCount": 1,
+            "newStart": 153,
+            "newCount": 2
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-b9gDY9Fuzk4y-K": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 18,
+        "addedLines": [
+          "                result = Double.compare(d1, d2);\r",
+          "                result = Double.compare(d2, d1);\r"
+        ],
+        "removedLines": [
+          "                if (d1 > d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r",
+          "                if (d1 > d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 133,
+            "oldCount": 9,
+            "newStart": 133,
+            "newCount": 1
+          },
+          {
+            "oldStart": 144,
+            "oldCount": 9,
+            "newStart": 136,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-b9gDY9Fuzk4y-L": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 2,
+        "linesDeleted": 18,
+        "addedLines": [
+          "                result = Double.compare(d1, d2);\r",
+          "                result = Double.compare(d2, d1);\r"
+        ],
+        "removedLines": [
+          "                if (d1 > d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r",
+          "                if (d1 > d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 133,
+            "oldCount": 9,
+            "newStart": 133,
+            "newCount": 1
+          },
+          {
+            "oldStart": 144,
+            "oldCount": 9,
+            "newStart": 136,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-b9gDY9Fuzk4y-M": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 9,
+        "addedLines": ["                result = Double.compare(d2, d1);\r"],
+        "removedLines": [
+          "                if (d1 > d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 144,
+            "oldCount": 9,
+            "newStart": 144,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-b9gDY9Fuzk4y-N": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 9,
+        "addedLines": ["                result = Double.compare(d2, d1);\r"],
+        "removedLines": [
+          "                if (d1 > d2) {\r",
+          "                    result = -1;\r",
+          "                }\r",
+          "                else if (d1 < d2) {\r",
+          "                    result = 1;\r",
+          "                }\r",
+          "                else {\r",
+          "                    result = 0;\r",
+          "                }\r"
+        ],
+        "hunks": [
+          {
+            "oldStart": 144,
+            "oldCount": 9,
+            "newStart": 144,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-ZRgDY9Fuzk4y8m": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/category/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-btgDY9Fuzk4y97": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/function/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-aZgDY9Fuzk4y9J": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/gantt/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-aogDY9Fuzk4y9T": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/general/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bygDY9Fuzk4y-A": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/io/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bxgDY9Fuzk4y9-": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-ZXgDY9Fuzk4y8q": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/resources/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bYgDY9Fuzk4y9t": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        if (Double.compare(this.lowerBound, bin.lowerBound) < 0) {\r"],
+        "removedLines": ["        if (this.lowerBound < bin.lowerBound) {\r"],
+        "hunks": [
+          {
+            "oldStart": 210,
+            "oldCount": 1,
+            "newStart": 210,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bYgDY9Fuzk4y9u": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        if (Double.compare(this.lowerBound, bin.lowerBound) > 0) {\r"],
+        "removedLines": ["        if (this.lowerBound > bin.lowerBound) {\r"],
+        "hunks": [
+          {
+            "oldStart": 213,
+            "oldCount": 1,
+            "newStart": 213,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bdgDY9Fuzk4y9z": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/statistics/package.html",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["<html lang=\"en\">\r"],
+        "removedLines": ["<html>\r"],
+        "hunks": [
+          {
+            "oldStart": 2,
+            "oldCount": 1,
+            "newStart": 2,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bYgDY9Fuzk4y9w": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        if (Double.compare(this.upperBound, bin.upperBound) > 0) {\r"],
+        "removedLines": ["        if (this.upperBound > bin.upperBound) {\r"],
+        "hunks": [
+          {
+            "oldStart": 220,
+            "oldCount": 1,
+            "newStart": 220,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  },
+  "AaKPS-bYgDY9Fuzk4y9v": {
+    "files": [
+      {
+        "path": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "status": "modified",
+        "kind": "regular",
+        "linesAdded": 1,
+        "linesDeleted": 1,
+        "addedLines": ["        if (Double.compare(this.upperBound, bin.upperBound) < 0) {\r"],
+        "removedLines": ["        if (this.upperBound < bin.upperBound) {\r"],
+        "hunks": [
+          {
+            "oldStart": 217,
+            "oldCount": 1,
+            "newStart": 217,
+            "newCount": 1
+          }
+        ],
+        "binary": false
+      }
+    ]
+  }
+}

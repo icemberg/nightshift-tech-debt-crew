@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { createVendorModel, type ModelFactory } from '../agents/vendor-model.ts';
 import { BuildNightSummary } from '../application/use-cases/build-night-summary.ts';
+import { DescribeFix } from '../application/use-cases/describe-fix.ts';
+import { DescribePullRequests } from '../application/use-cases/describe-pull-requests.ts';
 import { EscalateTask } from '../application/use-cases/escalate-task.ts';
 import { FixIssue, type FixIssuePorts } from '../application/use-cases/fix-issue.ts';
 import { ListCandidates } from '../application/use-cases/list-candidates.ts';
@@ -10,8 +12,8 @@ import { PublishReport, type PublishReportPorts } from '../application/use-cases
 import { QueueTask } from '../application/use-cases/queue-task.ts';
 import { ScoutIssues, type ScoutIssuesPorts } from '../application/use-cases/scout-issues.ts';
 import { VerifyFix, type VerifyFixPorts } from '../application/use-cases/verify-fix.ts';
-import { AICREDITS_URL, isAicreditsModel } from '../config/models.ts';
-import { SECRET_KEYS, type Config, type TestSandbox } from '../config/schema.ts';
+import { AICREDITS_URL } from '../config/models.ts';
+import { SECRET_KEYS, type Config } from '../config/schema.ts';
 import { PermanentError } from '../domain/errors.ts';
 import type { Clock } from '../domain/ports/clock.ts';
 import type { CodeFixer } from '../domain/ports/code-fixer.ts';
@@ -21,7 +23,7 @@ import type { TestRunner } from '../domain/ports/test-runner.ts';
 import { CheckoutTestRunner } from '../infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../infrastructure/build/docker-maven-test-runner.ts';
 import { MavenPrefetch } from '../infrastructure/build/maven-prefetch.ts';
-import { localRepositoryArgs, MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
+import { MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../infrastructure/clock/system-clock.ts';
 import { GitCliWorkspace } from '../infrastructure/git/git-cli-workspace.ts';
 import { GhCliPullRequestHost } from '../infrastructure/github/gh-cli-pull-request-host.ts';
@@ -36,13 +38,6 @@ import type { Environment } from '../infrastructure/process/child-environment.ts
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
 import { MarkdownReportPublisher } from '../infrastructure/report/markdown-report-publisher.ts';
-import { aicreditsBalanceCheck } from '../infrastructure/setup/aicredits-balance-check.ts';
-import { dockerChecks } from '../infrastructure/setup/docker-checks.ts';
-import { writableFolderCheck } from '../infrastructure/setup/folder-check.ts';
-import type { SetupCheck } from '../infrastructure/setup/setup-check.ts';
-import { sonarProjectCheck } from '../infrastructure/setup/sonar-project-check.ts';
-import { targetRepoCheck } from '../infrastructure/setup/target-repo-check.ts';
-import { ghLoginCheck, toolCheck } from '../infrastructure/setup/tool-checks.ts';
 import { SonarCloudIssueSource } from '../infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../infrastructure/sonar/sonar-cloud-quality-gate.ts';
 import { SONAR_CLOUD_URL, type SonarConnection } from '../infrastructure/sonar/sonar-connection.ts';
@@ -86,6 +81,8 @@ export interface Crew extends Pick<CrewPorts, 'ledger' | 'runLog'> {
   readonly queueTask: QueueTask;
   readonly escalateTask: EscalateTask;
   readonly fixIssue: FixIssue;
+  readonly describeFix: DescribeFix;
+  readonly describePullRequests: DescribePullRequests;
   readonly verifyFix: VerifyFix;
   readonly buildNightSummary: BuildNightSummary;
   readonly publishReport: PublishReport;
@@ -105,6 +102,8 @@ export function createCrew(
   const scouting = scoutOptions(config);
   const { MAX_UNTRUSTED_TEXT_CHARS: maxUntrustedTextChars } = config;
   const buildNightSummary = new BuildNightSummary(ports);
+  const fixing = fixOptions(config);
+  const verifying = verifyOptions(config, platform.sonarUrl, dryRun);
   return Object.freeze({
     ledger: ports.ledger,
     runLog: ports.runLog,
@@ -112,8 +111,10 @@ export function createCrew(
     scoutIssues: new ScoutIssues(ports, scouting),
     queueTask: new QueueTask(ports, { ...scouting, maxUntrustedTextChars }),
     escalateTask: new EscalateTask(ports, { maxUntrustedTextChars }),
-    fixIssue: new FixIssue(ports, fixOptions(config)),
-    verifyFix: new VerifyFix(ports, verifyOptions(config, dryRun)),
+    fixIssue: new FixIssue(ports, fixing),
+    describeFix: new DescribeFix(ports),
+    verifyFix: new VerifyFix(ports, verifying),
+    describePullRequests: new DescribePullRequests(ports, { ...fixing, ...verifying }),
     buildNightSummary,
     publishReport: new PublishReport(ports, buildNightSummary),
   });
@@ -202,75 +203,17 @@ function createFixer(config: Config, runner: CommandRunner, runLog: RunLog): Cod
   });
 }
 
-function createHttp(clock: Clock): HttpClient {
+export function createHttp(clock: Clock): HttpClient {
   return new RetryingHttpClient(new FetchHttpClient(), { clock, random: Math.random });
 }
 
-function sonarConnection(config: Config, platform: Platform): SonarConnection {
+export function sonarConnection(config: Config, platform: Platform): SonarConnection {
   return {
     baseUrl: platform.sonarUrl,
     token: config.SONAR_TOKEN,
     organization: config.SONAR_ORGANIZATION,
     projectKey: config.SONAR_PROJECT_KEY,
   };
-}
-
-/** The checks that need no other settings. Maven on this machine is used only without the sandbox. */
-export function toolChecks(
-  platform: Platform,
-  sandbox: TestSandbox,
-  mavenRepoLocal?: string,
-): readonly SetupCheck[] {
-  const { runner } = platform;
-  return [
-    toolCheck(runner, 'tirion'),
-    toolCheck(runner, 'git'),
-    ghLoginCheck(runner),
-    ...(sandbox === 'local'
-      ? [toolCheck(runner, 'mvn', localRepositoryArgs(mavenRepoLocal))]
-      : sandboxChecks(platform, sandbox)),
-  ];
-}
-
-/** What the tests need before a night can start: Docker and its image, or nothing without the sandbox. */
-export function sandboxChecks({ runner }: Platform, sandbox: TestSandbox): readonly SetupCheck[] {
-  return sandbox === 'docker' ? dockerChecks(runner) : [];
-}
-
-/** The checks settingsChecks always runs, by name, to say which ones invalid settings held back. */
-export const SETTINGS_CHECK_NAMES = [
-  'target repository',
-  'SonarQube project',
-  'task ledger',
-  'run logs',
-] as const;
-
-export function settingsChecks(config: Config, platform: Platform): readonly SetupCheck[] {
-  const { TARGET_REPO_PATH: repoPath, TARGET_REPO_SLUG: repoSlug, MAVEN_REPO_LOCAL } = config;
-  return [
-    targetRepoCheck(platform.runner, { repoPath, repoSlug }),
-    sonarProjectCheck(createHttp(platform.clock), sonarConnection(config, platform)),
-    writableFolderCheck('task ledger', config.STATE_DIR),
-    writableFolderCheck('run logs', config.RUNS_DIR),
-    ...(MAVEN_REPO_LOCAL === undefined
-      ? []
-      : [writableFolderCheck('Maven repository', MAVEN_REPO_LOCAL)]),
-    ...balanceChecks(config, platform),
-  ];
-}
-
-/** Only when an agent uses aicredits: nobody else needs its wallet. */
-function balanceChecks(config: Config, platform: Platform): readonly SetupCheck[] {
-  const { AICREDITS_API_KEY: apiKey } = config;
-  const inUse = [...crewAgents(config).values()].some(({ model }) => isAicreditsModel(model));
-  return apiKey === undefined || !inUse
-    ? []
-    : [
-        aicreditsBalanceCheck(createHttp(platform.clock), {
-          baseUrl: platform.aicreditsUrl,
-          apiKey,
-        }),
-      ];
 }
 
 /** Removes the crew's secrets from text. Also takes the environment, to work with invalid settings. */

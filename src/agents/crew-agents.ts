@@ -35,7 +35,7 @@ interface Role {
 
 const ROLES: readonly Role[] = [
   { id: 'scout', name: 'Scout', tools: ['list_candidates', 'queue_task'] },
-  { id: 'fixer', name: 'Fixer', tools: ['fix_issue'] },
+  { id: 'fixer', name: 'Fixer', tools: ['fix_issue', 'describe_fix'] },
   { id: 'verifier', name: 'Verifier', tools: ['verify_fix', 'mark_needs_human'] },
   { id: 'reporter', name: 'Reporter', tools: ['night_summary', 'publish_report'] },
 ];

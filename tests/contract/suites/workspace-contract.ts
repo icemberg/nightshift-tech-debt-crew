@@ -242,6 +242,31 @@ export function workspaceContract(
       });
     });
 
+    describe('recordedFix', () => {
+      it('gives what a commit changed and the text of its test files, on any branch', async () => {
+        const { port, driver } = subject();
+        await port.prepareBranch(FIRST);
+        await driver.writeFile(APP, 'class App {\n  long count;\n}\n');
+        await driver.writeFile('src/test/java/AppTest.java', 'class AppTest {}\n');
+        const sha = await port.commitFix(FIRST, 'fix: count further');
+        await port.prepareBranch(SECOND);
+
+        const fix = await port.recordedFix(sha);
+
+        expect(fix?.diff.files.map(({ path }) => path)).toEqual([
+          APP,
+          'src/test/java/AppTest.java',
+        ]);
+        expect([...(fix?.testFileTexts ?? [])]).toEqual([
+          ['src/test/java/AppTest.java', 'class AppTest {}\n'],
+        ]);
+      });
+
+      it('gives nothing for a commit the clone does not hold', async () => {
+        expect(await subject().port.recordedFix('d'.repeat(40))).toBeUndefined();
+      });
+    });
+
     describe('reset', () => {
       it('discards every uncommitted change', async () => {
         const { port, driver } = subject();

@@ -71,7 +71,7 @@ export async function record(store: TaskStore, task: FixTask, entry: LogEntry): 
   }
 }
 
-/** The commit message and pull request title of a fix: allow-listed rule and safe key only. */
+/** The commit message of a fix: allow-listed rule and safe key only. */
 export function fixTitle(task: FixTask): string {
   return `fix: ${task.issue.rule} (${task.key})`;
 }

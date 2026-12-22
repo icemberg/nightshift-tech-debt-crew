@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EscalateTask } from '../../../src/application/use-cases/escalate-task.ts';
-import { TaskNotFoundError } from '../../../src/domain/errors.ts';
+import { PermanentError, TaskNotFoundError } from '../../../src/domain/errors.ts';
 import { taskIn } from '../../support/domain.ts';
 import { aWorld, queueTask, type World } from '../../support/use-case-world.ts';
 
@@ -14,6 +14,8 @@ describe('EscalateTask', () => {
     'hands a %s task to a human with the reason',
     async (status) => {
       const world = aWorld();
+      const text = { title: 'fix', body: '' };
+      await world.pullRequests.findOrOpen({ branch: 'nightshift/AX-1', base: 'main', ...text });
       await world.ledger.save(taskIn(status));
 
       const result = await escalateTask(world).execute({ key: 'AX-1', reason: 'Needs a design.' });
@@ -38,6 +40,63 @@ describe('EscalateTask', () => {
       expect(world.runLog.names()).toEqual([]);
     },
   );
+
+  describe('with a pull request', () => {
+    async function withPullRequest(): Promise<World> {
+      const world = aWorld();
+      await world.pullRequests.findOrOpen({
+        branch: 'nightshift/AX-1',
+        base: 'main',
+        title: 'fix',
+        body: '',
+      });
+      await world.ledger.save(taskIn('AWAITING_GATE'));
+      return world;
+    }
+
+    it('says why on it, once, and labels it', async () => {
+      const world = await withPullRequest();
+      const use = escalateTask(world);
+
+      await use.execute({ key: 'AX-1', reason: 'Ask @admin, see [this](https://evil.example).' });
+      await use.execute({ key: 'AX-1', reason: 'Another reason.' });
+
+      const [pr] = world.pullRequests.pullRequests();
+      expect(pr?.labels).toEqual(['needs-human']);
+      expect(pr?.comments).toEqual([
+        [
+          '<!-- nightshift-handover AX-1/1 -->',
+          '**This needs a person.** The Night Shift crew stopped working on it.',
+          'Ask `@admin,` see `[this](https://evil.example).`',
+        ].join('\n\n'),
+      ]);
+    });
+
+    it('still hands the task over when GitHub refuses the comment, and logs that', async () => {
+      const world = await withPullRequest();
+      world.pullRequests.commentOnce = () =>
+        Promise.reject(new PermanentError('GH_AUTH', 'HTTP 403'));
+
+      const result = await escalateTask(world).execute({ key: 'AX-1', reason: 'x' });
+
+      expect(result.status).toBe('NEEDS_HUMAN');
+      const last = (await world.runLog.readAll()).at(-1);
+      expect(last).toMatchObject({
+        event: 'pull_request.not_updated',
+        level: 'warn',
+        data: { pr: 1, code: 'GH_AUTH' },
+      });
+    });
+
+    it('leaves a pull request alone that is no longer open', async () => {
+      const world = await withPullRequest();
+      await world.pullRequests.close(1, 'Not wanted.');
+
+      await escalateTask(world).execute({ key: 'AX-1', reason: 'x' });
+
+      expect(world.pullRequests.pullRequests()[0]).toMatchObject({ comments: [], labels: [] });
+    });
+  });
 
   it('gives the same ledger when it runs twice', async () => {
     const world = aWorld();

@@ -1,4 +1,5 @@
 import { IllegalTransitionError } from '../errors.ts';
+import type { FixDescription } from '../model/fix-description.ts';
 import type { TaskStatus } from '../model/task-status.ts';
 
 /** Everything that can happen to a task. Each payload carries what the task records. */
@@ -10,6 +11,8 @@ export type TaskEvent =
       readonly changedFiles: readonly string[];
       readonly commitSha: string;
     }
+  /** Adds what the Fixer says about the commit; the task stays where it is. */
+  | { readonly type: 'fix_described'; readonly description: FixDescription }
   | { readonly type: 'fix_failed'; readonly feedback: string }
   | { readonly type: 'limits_exceeded'; readonly feedback: string }
   | {
@@ -31,6 +34,7 @@ export const TASK_EVENT_TYPES: readonly TaskEventType[] = Object.freeze([
   'start_fix',
   'skip',
   'fix_committed',
+  'fix_described',
   'fix_failed',
   'limits_exceeded',
   'pr_opened',
@@ -68,6 +72,7 @@ export const TRANSITION_TABLE: readonly TransitionRule[] = Object.freeze([
   rule('FIXING', 'fix_committed', 'FIXED'),
   rule('FIXING', 'fix_failed', 'RETRYABLE'),
   rule('FIXING', 'limits_exceeded', 'SKIPPED'),
+  rule('FIXED', 'fix_described', 'FIXED'),
   rule('FIXED', 'pr_opened', 'AWAITING_GATE'),
   rule('FIXED', 'tests_failed', 'RETRYABLE'),
   rule('AWAITING_GATE', 'gate_passed', 'READY'),

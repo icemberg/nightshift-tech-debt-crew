@@ -6,8 +6,9 @@ import {
   type CheckResult,
   type SetupCheck,
 } from '../infrastructure/setup/setup-check.ts';
-import { SETTINGS_CHECK_NAMES, settingsChecks, toolChecks, type Platform } from './container.ts';
+import type { Platform } from './container.ts';
 import { columns, NO_SANDBOX_WARNING, type CommandOutput } from './output.ts';
+import { SETTINGS_CHECK_NAMES, settingsChecks, toolChecks } from './setup-checks.ts';
 
 type Row = readonly [status: 'OK' | 'FAIL' | 'WARN' | 'SKIP', name: string, detail: string];
 

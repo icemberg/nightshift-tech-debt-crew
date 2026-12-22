@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DescribeFix } from '../../../src/application/use-cases/describe-fix.ts';
 import { GATE_POLL_INTERVAL_MS, VerifyFix } from '../../../src/application/use-cases/verify-fix.ts';
 import {
   AttemptCommitMismatchError,
@@ -10,10 +11,11 @@ import type { FixTaskState } from '../../../src/domain/model/fix-task.ts';
 import type { QualityGate } from '../../../src/domain/ports/quality-gate.ts';
 import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
-import { taskIn } from '../../support/domain.ts';
+import { A_DESCRIPTION, taskIn } from '../../support/domain.ts';
 import { FakePullRequestHost } from '../../support/fakes/fake-pull-request-host.ts';
 import { InMemoryTestBaselines } from '../../support/fakes/in-memory-test-baselines.ts';
 import {
+  APP,
   VERIFY_DEFAULTS,
   analysis,
   aWorld,
@@ -38,6 +40,7 @@ function pushingOther(world: World): Workspace {
     readFiles: (task, paths) => workspace.readFiles(task, paths),
     commitFix: (task, message) => workspace.commitFix(task, message),
     attemptCommit: (task) => workspace.attemptCommit(task),
+    recordedFix: (sha) => workspace.recordedFix(sha),
     reset: (task) => workspace.reset(task),
     publish: () => Promise.resolve({ sha: OTHER, pushed: true }),
     publishedBranches: () => workspace.publishedBranches(),
@@ -71,7 +74,7 @@ describe('VerifyFix', () => {
     expect(world.pullRequests.pullRequests()[0]?.draft).toMatchObject({
       branch: 'nightshift/AX-1',
       base: 'main',
-      title: 'fix: java:S1118 (AX-1)',
+      title: 'fix(App): add a private constructor to hide the implicit public one [java:S1118]',
     });
     expect((await storedTask(world)).pullRequestNumber).toBe(1);
     expect(world.runLog.names().slice(2)).toEqual([
@@ -271,6 +274,46 @@ describe('VerifyFix', () => {
     expect(world.pullRequests.pullRequests()).toHaveLength(1);
   });
 
+  it('writes what the Fixer said about this attempt, also on a pull request it reuses', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    await new DescribeFix(world).execute({ key: 'AX-1', attempt: 1, description: A_DESCRIPTION });
+    const draft = { branch: 'nightshift/AX-1', base: 'main', title: 'earlier', body: '' };
+    await world.pullRequests.findOrOpen(draft);
+    world.gate.analyse(1, analysis(sha));
+
+    await verifyFix(world).execute({ key: 'AX-1' });
+
+    const [pr] = world.pullRequests.pullRequests();
+    expect(pr?.draft.title).toBe('fix(App): add a private constructor [java:S1118]');
+    expect(pr?.draft.body).toContain(`## Why it matters\n\n${A_DESCRIPTION.risk}`);
+    expect(pr?.draft.body).toContain(`- \`${APP}:2-3\``);
+  });
+
+  it('goes on to the gate when GitHub refuses the new text of a pull request', async () => {
+    const world = aWorld();
+    const sha = await fixedTask(world);
+    world.gate.analyse(1, analysis(sha));
+    world.pullRequests.describe = () => Promise.reject(new PermanentError('GH_AUTH', 'HTTP 403'));
+
+    const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(result.status).toBe('READY');
+    expect(world.runLog.names()).toContain('pull_request.not_updated');
+  });
+
+  it('labels the pull request and says why when it hands the task to a person', async () => {
+    const world = aWorld();
+    await fixedTask(world);
+
+    const { status } = await verifyFix(world).execute({ key: 'AX-1' });
+
+    expect(status).toBe('NEEDS_HUMAN');
+    const [pr] = world.pullRequests.pullRequests();
+    expect(pr?.labels).toEqual(['needs-human']);
+    expect(pr?.comments[0]).toContain('still PENDING after 10 minutes');
+  });
+
   it('pushes and opens nothing again on a rerun', async () => {
     const world = aWorld();
     const sha = await fixedTask(world);
@@ -436,10 +479,10 @@ describe('VerifyFix', () => {
   });
 
   it.each([
-    ['with its line', {}, ' in `src/main/java/App.java`, line 10.'],
-    ['without a line', { line: undefined }, ' in `src/main/java/App.java`.'],
-    ['without an unusual path', { component: 'src/`@org` App.java' }, '.'],
-  ])('describes the issue in the pull request %s', async (_what, overrides, ending) => {
+    ['with its line', {}, '`src/main/java/App.java`, line 10'],
+    ['without a line', { line: undefined }, '`src/main/java/App.java`'],
+    ['in a code span', { component: 'src/`@org` App.java' }, "`src/'@org' App.java`, line 10"],
+  ])('names the place of the issue in the pull request %s', async (_what, overrides, place) => {
     const world = aWorld();
     await fixedTask(world);
     const stored = await storedTask(world);
@@ -447,8 +490,8 @@ describe('VerifyFix', () => {
 
     await verifyFix(world).execute({ key: 'AX-1' });
 
-    const [firstLine] = world.pullRequests.pullRequests()[0]!.draft.body.split('\n');
-    expect(firstLine).toBe(`Fixes SonarQube issue AX-1 (rule java:S1118)${ending}`);
+    const lines = world.pullRequests.pullRequests()[0]!.draft.body.split('\n');
+    expect(lines).toContain(`- **Where:** ${place}`);
   });
 
   it('hands a closed pull request to a human', async () => {

@@ -5,6 +5,7 @@ import type { SonarIssue } from '../domain/model/sonar-issue.ts';
 import { nightDate } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { createCrew, createRedactor, type Crew, type Platform } from './container.ts';
+import { describePrsArguments, describePrsCommand } from './describe-prs-command.ts';
 import { doctor } from './doctor.ts';
 import { columns, printable, summaryLines, type CommandOutput } from './output.ts';
 import { prefetchCommand } from './prefetch-command.ts';
@@ -28,6 +29,9 @@ const USAGE = [
   '  shift [--dry-run]    run the night: fix issues until SHIFT_END_TIME, then write the report;',
   '                       a dry run pays for models and Tirion too, but pushes nothing',
   '  report [YYYY-MM-DD]  show the numbers of this night, or of the night that began on that date',
+  '  describe-prs --night YYYY-MM-DD [--apply]',
+  '                       show what the pull requests of that night would say with the text of today;',
+  '                       only --apply writes it',
 ];
 
 // It becomes part of a path, so nothing but a date may pass.
@@ -66,6 +70,12 @@ function commandFor([name, ...rest]: readonly string[]): Command | undefined {
   if (name === 'shift' && (rest.length === 0 || (rest.length === 1 && option === '--dry-run'))) {
     return (env, platform, announce) =>
       shiftCommand(env, platform, announce, option === '--dry-run');
+  }
+  if (name === 'describe-prs') {
+    const parsed = describePrsArguments(rest);
+    return parsed === undefined
+      ? undefined
+      : (env, platform) => describePrsCommand(crewOf(env, platform, parsed.night).crew, parsed);
   }
   if (name === 'report' && rest.length <= 1 && (option === undefined || NIGHT.test(option))) {
     return (env, platform) => report(env, platform, option);

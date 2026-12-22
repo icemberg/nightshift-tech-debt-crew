@@ -13,10 +13,11 @@ import {
   type FixPolicies,
   type FixVerdict,
 } from '../fix-review.ts';
+import { announceHandOver, type PullRequestUpdatePorts } from '../pull-request-updates.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
-export interface FixIssuePorts extends RetryContext {
+export interface FixIssuePorts extends RetryContext, PullRequestUpdatePorts {
   readonly ledger: TaskLedger;
   readonly workspace: Workspace;
   readonly fixer: CodeFixer;
@@ -44,6 +45,10 @@ export interface FixIssueResult {
   readonly outcome: FixIssueOutcome;
   readonly commitSha: string | undefined;
   readonly reason: string | undefined;
+  /** The files the current attempt changed, once it has a commit. */
+  readonly changedFiles: readonly string[];
+  /** What the fixer said about the fix it has just made: untrusted, and unknown for a replay. */
+  readonly summary: string | undefined;
 }
 
 /**
@@ -70,10 +75,13 @@ export class FixIssue {
       }
       task = await this.#start(task);
     }
-    if (task.status !== 'FIXING') {
-      return resultOf(task, 'ALREADY_DONE');
-    }
-    return this.#fix(task, input.brief);
+    const result =
+      task.status === 'FIXING'
+        ? await this.#fix(task, input.brief)
+        : resultOf(task, 'ALREADY_DONE');
+    // An earlier attempt may have left a pull request open.
+    await announceHandOver(this.#ports, await loadTask(this.#ports.ledger, input.key));
+    return result;
   }
 
   async #budgetReached(): Promise<boolean> {
@@ -113,7 +121,10 @@ export class FixIssue {
     if (diff.files.length === 0) {
       return this.#failed(task, `The fixer changed no file: ${outcome.summary}`);
     }
-    return this.#acceptIfClean(task, diff, () => workspace.commitFix(task, fixTitle(task)));
+    const result = await this.#acceptIfClean(task, diff, () =>
+      workspace.commitFix(task, fixTitle(task)),
+    );
+    return Object.freeze({ ...result, summary: outcome.summary });
   }
 
   /**
@@ -237,5 +248,7 @@ function resultOf(task: FixTask, outcome: FixIssueOutcome): FixIssueResult {
     outcome,
     commitSha: task.currentAttempt?.commitSha,
     reason: task.lastFeedback,
+    changedFiles: task.currentAttempt?.changedFiles ?? [],
+    summary: undefined,
   });
 }

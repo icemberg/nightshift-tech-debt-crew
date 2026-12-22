@@ -9,10 +9,12 @@ import type {
   DiffStats,
   Hunk,
 } from '../../../src/domain/policies/fix-limits.ts';
+import { testFilePaths } from '../../../src/domain/policies/test-weakening.ts';
 import type {
   AttemptCommit,
   HiddenChanges,
   PublishResult,
+  RecordedFix,
   Workspace,
 } from '../../../src/domain/ports/workspace.ts';
 import { compareCodeUnits } from '../compare-code-units.ts';
@@ -151,6 +153,21 @@ export class FakeWorkspace implements Workspace {
       const before = this.commits.get(tip.parent ?? '')?.files ?? new Map<string, FakeFile>();
       const diff = diffBetween(before, tip.files);
       return Object.freeze({ sha: tip.sha, parent: tip.parent ?? '', diff });
+    });
+  }
+
+  public recordedFix(sha: string): Promise<RecordedFix | undefined> {
+    return settle(() => {
+      const commit = this.commits.get(sha);
+      const before = this.commits.get(commit?.parent ?? '');
+      if (commit === undefined || before === undefined) {
+        return undefined;
+      }
+      const diff = diffBetween(before.files, commit.files);
+      const texts = testFilePaths(diff).map(
+        (path) => [path, commit.files.get(path)?.content ?? ''] as const,
+      );
+      return Object.freeze({ diff, testFileTexts: new Map(texts) });
     });
   }
 

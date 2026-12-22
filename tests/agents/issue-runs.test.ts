@@ -4,6 +4,7 @@ import { PermanentError, TransientError } from '../../src/domain/errors.ts';
 import { gateResultForCommit } from '../../src/domain/policies/gate-result.ts';
 import { rejectionOf } from '../contract/suites/contract.ts';
 import { call, say } from '../support/agent-world.ts';
+import { A_DESCRIPTION } from '../support/domain.ts';
 import {
   LOAD_OMEGA_TIMEOUT_MS,
   loadOmega,
@@ -65,13 +66,21 @@ describe('the runs of one issue', () => {
   }
 
   it('go from the Fixer to the Verifier to a ready pull request', async () => {
-    const target = await start([FIX, DONE, VERIFY, DONE]);
+    const target = await start([
+      FIX,
+      call('describe_fix', { ...A_DESCRIPTION }),
+      DONE,
+      VERIFY,
+      DONE,
+    ]);
     target.world.fixer.willRun(GOOD_FIX);
 
     expect(await target.issueRuns.work('AX-1', always)).toBe('DONE');
 
     expect((await taskOf(target))?.status).toBe('READY');
-    expect(target.world.pullRequests.pullRequests()).toHaveLength(1);
+    expect(target.world.pullRequests.pullRequests()).toMatchObject([
+      { draft: { title: 'fix(App): add a private constructor [java:S1118]' } },
+    ]);
     const runs = await target.store.list();
     expect(runs.map(({ agent, status }) => [agent.id, status])).toEqual(
       expect.arrayContaining([

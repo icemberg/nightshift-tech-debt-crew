@@ -206,10 +206,13 @@ function updatedAttempt(attempt: Attempt, event: TaskEvent): Attempt {
     event.type === 'fix_committed'
       ? { changedFiles: Object.freeze([...event.changedFiles]), commitSha: event.commitSha }
       : {};
+  const described =
+    event.type === 'fix_described' ? { description: Object.freeze({ ...event.description }) } : {};
   return Object.freeze({
     ...attempt,
     outcome: OUTCOME_AFTER.get(event.type) ?? attempt.outcome,
     feedback: feedbackOf(event) ?? attempt.feedback,
     ...committed,
+    ...described,
   });
 }

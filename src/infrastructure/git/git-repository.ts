@@ -1,3 +1,4 @@
+import { isFullCommitId } from '../../domain/policies/commit-id.ts';
 import type { DiffStats } from '../../domain/policies/fix-limits.ts';
 import type { GitCli } from './git-cli.ts';
 import { parseTreeDiff } from './tree-diff.ts';
@@ -94,6 +95,14 @@ export class GitRepository {
   public async tipOf(branch: string): Promise<string | undefined> {
     const name = `refs/heads/${branch}^{commit}`;
     return (await this.#git.query(['rev-parse', '--verify', '--quiet', name]))?.trim();
+  }
+
+  public async hasCommit(sha: string): Promise<boolean> {
+    const name = `${sha}^{commit}`;
+    return (
+      isFullCommitId(sha) &&
+      (await this.#git.query(['rev-parse', '--verify', '--quiet', name])) !== undefined
+    );
   }
 
   public async treeOf(commit: string): Promise<string> {

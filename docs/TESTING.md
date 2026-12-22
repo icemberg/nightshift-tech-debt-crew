@@ -76,6 +76,8 @@ Built once, shared by every suite:
 | `fixtures/sample-java` | tiny Maven project with known SonarQube-style issues and tests |
 | `fixtures/sonar/*.json` | recorded real SonarQube API responses (tokens, names and keys stripped; the failed gate is edited by hand until a real one exists) |
 | `fixtures/tirion/*.json` | result-json of two real Tirion runs, ids replaced; the refusal and the timeout are edited by hand until real ones exist. `session-export.json` is a shortened export of a real session that ended on a refused permission |
+| `fixtures/night-2026-12-21/*.json` | the ledger of the first real night and the diffs of its 40 pull requests, scanned for secrets, for tests on real issues (`night-fixture.ts`) |
+| `fixtures/pull-requests/*.md` | golden texts of pull requests for three of those issues |
 | `fixtures/injections/*` | the prompt-injection corpus (§5.8) |
 | `CanarySecrets` | sets fake secrets with unique markers and scans every output for them |
 
@@ -212,6 +214,9 @@ night takes two to four minutes on Windows.
 
 `tests/security/aicredits.test.ts` puts hostile text and the key itself in the errors and headers of aicredits:
 neither reaches a prompt, the ledger or the report, and no log line can be faked.
+
+`tests/security/pull-request.test.ts` puts the corpus and Markdown attacks (mentions, links, images, HTML, `closes #1`,
+5,000 characters) in the issue and in the Fixer's description: the pull request and the comment show them as dead text.
 
 A second, **live** red-team run (not blocking) uses the real model on the same corpus and records
 how often it tried to follow an injection. That number goes in the eval results.

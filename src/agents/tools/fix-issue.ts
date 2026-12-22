@@ -1,9 +1,19 @@
 import { tool, type ToolDefinition } from '@future-agi/omega-core';
 import { z } from 'zod';
 
-import type { FixIssue } from '../../application/use-cases/fix-issue.ts';
+import type { FixIssue, FixIssueResult } from '../../application/use-cases/fix-issue.ts';
+import { untrustedBlock } from '../../domain/policies/untrusted-text.ts';
 import { quotedReason, runTarget } from './run-target.ts';
 import type { ToolErrors } from './tool-errors.ts';
+
+/** What Tirion changed and said, as data in a block of its own. Only for a commit of this very call. */
+function quotedFix(
+  { outcome, changedFiles, summary }: FixIssueResult,
+  maxChars: number,
+): { readonly fix?: string } {
+  const facts = JSON.stringify({ changedFiles, summary }, null, 2);
+  return outcome === 'COMMITTED' ? { fix: untrustedBlock('fix', facts, maxChars) } : {};
+}
 
 export function fixIssueTool(
   useCase: FixIssue,
@@ -19,8 +29,14 @@ export function fixIssueTool(
     execute: ({ brief }, context) =>
       errors.guard(async () => {
         const { taskKey: key, attempt } = runTarget(context);
-        const { outcome, status, reason } = await useCase.execute({ key, brief, attempt });
-        return { outcome, status, ...quotedReason(reason, maxChars) };
+        const result = await useCase.execute({ key, brief, attempt });
+        const { outcome, status, reason } = result;
+        return {
+          outcome,
+          status,
+          ...quotedReason(reason, maxChars),
+          ...quotedFix(result, maxChars),
+        };
       }),
   });
 }

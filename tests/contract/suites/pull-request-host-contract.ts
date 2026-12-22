@@ -21,6 +21,8 @@ export interface PullRequestHostDriver {
   push(branch: string, sha: string): Promise<void>;
   /** How many pull requests the branch has, in any state. */
   pullRequestCount(branch: string): Promise<number>;
+  /** Someone else comments on the pull request. */
+  commentAsOther(pr: number, text: string): Promise<void>;
 }
 
 const DRAFT: PullRequestDraft = {
@@ -140,6 +142,68 @@ export function pullRequestHostContract(
       await driver.conflict(pr.number);
 
       await expectRefusal(port.merge(pr.number, VERIFIED), 'MERGE_CONFLICT');
+    });
+
+    describe('the text of a pull request', () => {
+      const TEXT = { title: 'fix(App): hide the constructor', body: 'One.\n\n- `two`' };
+      const NOTE = { marker: '<!-- note 1 -->', text: '<!-- note 1 -->\n\nPlease look.' };
+      const LABEL = { name: 'needs-human', color: 'D93F0B', description: 'For a person' };
+
+      it('shows it, with its branch, commit, labels and the comments of the crew', async () => {
+        const { port, driver } = subject();
+        const { number, url } = await port.findOrOpen(DRAFT);
+        await driver.commentAsOther(number, 'Quality Gate passed');
+        await port.commentOnce(number, NOTE);
+        await port.addLabel(number, LABEL);
+
+        expect(await port.view(number)).toEqual({
+          number,
+          url,
+          state: 'OPEN',
+          branch: DRAFT.branch,
+          headSha: VERIFIED,
+          isFromFork: false,
+          title: DRAFT.title,
+          body: DRAFT.body,
+          labels: [LABEL.name],
+          ownComments: [NOTE.text],
+        });
+      });
+
+      it('edits it only when it differs', async () => {
+        const { port } = subject();
+        const { number } = await port.findOrOpen(DRAFT);
+
+        expect(await port.describe(number, TEXT)).toBe(true);
+        expect(await port.describe(number, TEXT)).toBe(false);
+
+        expect(await port.view(number)).toMatchObject(TEXT);
+      });
+
+      it('comments once for a marker, whatever others wrote', async () => {
+        const { port, driver } = subject();
+        const { number } = await port.findOrOpen(DRAFT);
+        await driver.commentAsOther(number, `A copy: ${NOTE.marker}`);
+
+        expect(await port.commentOnce(number, NOTE)).toBe(true);
+        expect(await port.commentOnce(number, NOTE)).toBe(false);
+
+        expect((await port.view(number)).ownComments).toEqual([NOTE.text]);
+      });
+
+      it('adds a label once, and makes it when the repository has none', async () => {
+        const { port } = subject();
+        const { number } = await port.findOrOpen(DRAFT);
+
+        expect(await port.addLabel(number, LABEL)).toBe(true);
+        expect(await port.addLabel(number, LABEL)).toBe(false);
+
+        expect((await port.view(number)).labels).toEqual([LABEL.name]);
+      });
+
+      it('refuses to show a pull request that is not there', async () => {
+        await expectRefusal(subject().port.view(99), 'PR_NOT_FOUND');
+      });
     });
 
     it('closes once when run twice', async () => {

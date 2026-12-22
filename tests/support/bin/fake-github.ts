@@ -18,13 +18,18 @@ const pullRequestSchema = z.strictObject({
   isCrossRepository: z.boolean(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
   mergeStateStatus: z.enum(['CLEAN', 'BLOCKED', 'DIRTY', 'UNKNOWN']),
+  /** What the user of gh, so the crew, wrote. */
   comments: z.array(z.string()),
+  othersComments: z.array(z.string()).optional(),
+  labels: z.array(z.string()).optional(),
 });
 
 const stateSchema = z.strictObject({
   /** The commit each branch points at. */
   heads: z.record(z.string(), z.string()),
   pullRequests: z.array(pullRequestSchema),
+  /** The labels the repository has. */
+  labels: z.array(z.string()).optional(),
 });
 
 export type GitHubPullRequest = z.infer<typeof pullRequestSchema>;
@@ -60,7 +65,10 @@ export function aPullRequest(overrides: Partial<GitHubPullRequest> = {}): GitHub
 /** Answers the gh calls the crew makes, with the words of the real gh. */
 export function answerAsGitHub(argv: readonly string[], dir: string): FakeAnswer {
   const state = readGitHub(dir);
-  const [, action = '', number = ''] = argv;
+  const [topic, action = '', number = ''] = argv;
+  if (topic === 'label') {
+    return answerAboutLabels(argv, dir, state);
+  }
   if (action === 'list') {
     const base = flag(argv, 'base');
     const found = state.pullRequests.filter(
@@ -83,6 +91,12 @@ export function answerAsGitHub(argv: readonly string[], dir: string): FakeAnswer
       return json(shown(pr, argv, state));
     case 'merge':
       return merge(pr, argv, dir, state);
+    case 'edit':
+      return edit(pr, argv, dir, state);
+    case 'comment':
+      pr.comments.push(inputFileOf(argv) ?? '');
+      writeGitHub(dir, state);
+      return { exitCode: 0 };
     case 'close':
       pr.state = 'CLOSED';
       pr.comments.push(flag(argv, 'comment'));
@@ -91,6 +105,40 @@ export function answerAsGitHub(argv: readonly string[], dir: string): FakeAnswer
     default:
       return failure(`fake gh does not know: ${argv.join(' ')}`);
   }
+}
+
+function answerAboutLabels(argv: readonly string[], dir: string, state: GitHubState): FakeAnswer {
+  const [, action, name = ''] = argv;
+  const labels = state.labels ?? [];
+  if (action === 'list') {
+    const wanted = flag(argv, 'search');
+    return json(labels.filter((label) => label.includes(wanted)).map((label) => ({ name: label })));
+  }
+  if (labels.includes(name)) {
+    return failure(`label with name "${name}" already exists`);
+  }
+  writeGitHub(dir, { ...state, labels: [...labels, name] });
+  return { exitCode: 0 };
+}
+
+function edit(
+  pr: GitHubPullRequest,
+  argv: readonly string[],
+  dir: string,
+  state: GitHubState,
+): FakeAnswer {
+  const label = flag(argv, 'add-label');
+  if (label !== '' && state.labels?.includes(label) !== true) {
+    return failure(`'${label}' not found`);
+  }
+  if (label === '') {
+    pr.title = flag(argv, 'title');
+    pr.body = inputFileOf(argv) ?? '';
+  } else {
+    pr.labels = [...new Set([...(pr.labels ?? []), label])];
+  }
+  writeGitHub(dir, state);
+  return { exitCode: 0 };
 }
 
 function create(argv: readonly string[], dir: string, state: GitHubState): FakeAnswer {
@@ -125,7 +173,18 @@ function merge(
 
 /** Only the fields `--json` asks for, as gh does. */
 function shown(pr: GitHubPullRequest, argv: readonly string[], state: GitHubState): object {
-  const all = { ...pr, url: urlOf(pr, argv), headRefOid: headOf(pr, state) };
+  const comment = (body: string, viewerDidAuthor: boolean): object => ({ body, viewerDidAuthor });
+  const all = {
+    ...pr,
+    url: urlOf(pr, argv),
+    headRefName: pr.branch,
+    headRefOid: headOf(pr, state),
+    labels: (pr.labels ?? []).map((name) => ({ name })),
+    comments: [
+      ...(pr.othersComments ?? []).map((body) => comment(body, false)),
+      ...pr.comments.map((body) => comment(body, true)),
+    ],
+  };
   const wanted = flag(argv, 'json').split(',');
   return Object.fromEntries(Object.entries(all).filter(([name]) => wanted.includes(name)));
 }

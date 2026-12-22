@@ -33,6 +33,11 @@ export function readRequest(body: unknown): AgentRequest {
 }
 
 const DONE: ScriptedTurn = { content: 'Done.' };
+const DESCRIPTION = {
+  change: 'add a private constructor',
+  risk: 'Anyone could make an instance that serves no purpose.',
+  summary: 'App only has static methods, so its constructor is private now.',
+};
 
 function turnOf(...calls: readonly (readonly [string, object])[]): ScriptedTurn {
   return { toolCalls: calls.map(([name, input]) => ({ name, arguments: input })) };
@@ -45,7 +50,12 @@ export function honestCrew(body: unknown): ScriptedTurn {
     case 'Scout':
       return scoutTurn(results);
     case 'Fixer':
-      return first === undefined ? turnOf(['fix_issue', { brief: 'Fix it.' }]) : DONE;
+      if (first === undefined) {
+        return turnOf(['fix_issue', { brief: 'Fix it.' }]);
+      }
+      return results.length === 1 && first.includes('"FIXED"')
+        ? turnOf(['describe_fix', DESCRIPTION])
+        : DONE;
     case 'Verifier':
       return verifierTurn(results, tools);
     case 'Reporter':

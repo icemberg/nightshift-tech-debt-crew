@@ -80,9 +80,11 @@ describe('the options of the use cases', () => {
   });
 
   it('give VerifyFix its branch, its deadline and the merge switch', () => {
-    expect(verifyOptions(config, true)).toMatchObject({ dryRun: true });
-    expect(verifyOptions(config, false)).toEqual({
+    const url = 'https://sonarcloud.io';
+    expect(verifyOptions(config, url, true)).toMatchObject({ dryRun: true });
+    expect(verifyOptions(config, url, false)).toEqual({
       defaultBranch: 'trunk',
+      project: { baseUrl: url, projectKey: config.SONAR_PROJECT_KEY },
       gateTimeoutMinutes: 12,
       autoMerge: true,
       dryRun: false,
@@ -142,7 +144,7 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     expect(summary).toMatchObject({ totalTasks: 1, spend: { billableUsd: 0.00351 } });
     const report = readText(join(world.runsDir, CLI_NIGHT, 'morning-report.md'));
     expect(report).toContain('| READY | 1 |');
-    expect(report).toContain('- fixer: openai:gpt-4.1, prompt version 1');
+    expect(report).toContain('- fixer: openai:gpt-4.1, prompt version 2');
     const calls = world.fakes.calls();
     const tirion = calls.find(({ bin }) => bin === 'tirion');
     const mvn = calls.find(({ bin }) => bin === 'mvn');

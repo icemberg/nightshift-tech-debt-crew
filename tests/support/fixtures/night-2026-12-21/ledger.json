@@ -1,0 +1,1352 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "issue": {
+        "key": "AaKPS-mogDY9Fuzk4zB5",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/WeekTest.java",
+        "line": 534,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T16:35:50.600Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/WeekTest.java"],
+          "commitSha": "6e07b2941cf81945ab9173195a0c0a3afa1cf187"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mogDY9Fuzk4zB5",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/WeekTest.java, line 534. A time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so it silently falls back to GMT. Fix the ID so it names a valid zone that the test intends to use. Leave the test's assertions unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/2",
+      "pullRequestNumber": 2,
+      "updatedAt": "2026-12-21T16:38:52.501Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-kWgDY9Fuzk4zBG",
+        "rule": "java:S9362",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/chart/labels/AbstractCategoryItemLabelGenerator.java",
+        "line": 286,
+        "message": "This hashCode() implementation is inconsistent with equals(): it reads \"nullValueString\", \"percentFormat\", which equals() never reads, so equal objects may hash differently.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T16:38:58.584Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": [
+            "src/main/java/org/jfree/chart/labels/AbstractCategoryItemLabelGenerator.java"
+          ],
+          "commitSha": "78f8ebd3eaefcbf2dcdf2c20dfc48b924ba9404a"
+        }
+      ],
+      "branch": "nightshift/AaKPS-kWgDY9Fuzk4zBG",
+      "brief": "Rule java:S9362 in src/main/java/org/jfree/chart/labels/AbstractCategoryItemLabelGenerator.java, line 286. hashCode() reads the fields \"nullValueString\" and \"percentFormat\", but equals() never reads them, so equal objects can hash differently. Make hashCode() use only the fields that equals() compares, so the two methods agree.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/3",
+      "pullRequestNumber": 3,
+      "updatedAt": "2026-12-21T16:46:06.657Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-jJgDY9Fuzk4zAM",
+        "rule": "java:S9362",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/chart/axis/LogAxis.java",
+        "line": 1026,
+        "message": "This hashCode() implementation is inconsistent with equals(): it reads \"tickUnit\", which equals() never reads, so equal objects may hash differently.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T16:46:11.679Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/axis/LogAxis.java"],
+          "commitSha": "c70243fa28911930f4c2eadfe87e8714f42c81dd"
+        }
+      ],
+      "branch": "nightshift/AaKPS-jJgDY9Fuzk4zAM",
+      "brief": "Rule java:S9362 in src/main/java/org/jfree/chart/axis/LogAxis.java, line 1026. hashCode() reads the field \"tickUnit\", but equals() never reads it, so equal objects can hash differently. Make hashCode() use only the fields that equals() compares, so the two methods agree.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/4",
+      "pullRequestNumber": 4,
+      "updatedAt": "2026-12-21T16:55:24.885Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mxgDY9Fuzk4zB-",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/DayTest.java",
+        "line": 398,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "NEEDS_HUMAN",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T17:35:50.794Z",
+          "outcome": "FAILED",
+          "feedback": "The fixer changed no file: I made no change to `DayTest.java`; the file is back to its original content.\n\nThe problem is at line 398: `TimeZone.getTimeZone(\"Europe/Frankfurt\")` is not a recognised Java zone ID, so it silently returns GMT. The test expects `1007164800000L`, which is exactly 2001-12-01 00:00 GMT, so the assertion currently encodes the GMT fallback.\n\nThe obvious fix is `\"Europe/Berlin\"`, which is the same CET zone as Frankfurt. That makes the expected value `1007161200000L` (one hour earlier). Changing that value is an assertion change, and the brief says not to change expected values, so I reverted my attempt rather than break that rule.\n\nTo fix this issue, the expected value at line 399 has to change along with the zone ID. Someone needs to confirm that change is acceptable, or the rule needs to allow it. I did not run the tests, since the rules prohibit running commands.",
+          "changedFiles": []
+        }
+      ],
+      "branch": "nightshift/AaKPS-mxgDY9Fuzk4zB-",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/DayTest.java, line 398. The time zone ID string is not recognized, so TimeZone.getTimeZone(String) silently returns GMT. Replace it with a valid zone ID that the test intends to use, so the test runs in the intended zone. Change only that string.",
+      "lastFeedback": "Rule java:S9363 at DayTest.java line 398: TimeZone.getTimeZone(\"Europe/Frankfurt\") is not a recognised zone ID and silently returns GMT. The obvious fix is to change the ID to \"Europe/Berlin\" (same CET zone), but that also changes the expected value at line 399 from 1007164800000L to 1007161200000L. The fixer reverted its attempt because changing expected values is not allowed without approval. Someone must decide whether that expected-value change is acceptable (or whether the test should be restated differently). The verifier did not run tests beyond verify_fix, which reported RETRYABLE with no file changes.",
+      "updatedAt": "2026-12-21T17:36:25.462Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mqgDY9Fuzk4zB6",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/HourTest.java",
+        "line": 333,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T17:36:30.197Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/HourTest.java"],
+          "commitSha": "0bdaf65b3dd93686aa5f2660b558c30b8dad7ef7"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mqgDY9Fuzk4zB6",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/HourTest.java, line 333. The time zone ID string is not recognized, so TimeZone.getTimeZone(String) silently returns GMT. Replace it with a valid zone ID that the test intends to use. Change only that string.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/5",
+      "pullRequestNumber": 5,
+      "updatedAt": "2026-12-21T17:39:12.195Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mqgDY9Fuzk4zB7",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/HourTest.java",
+        "line": 390,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T17:39:17.777Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/HourTest.java"],
+          "commitSha": "685f157e1f57741f02e74b5a249276fd57387e77"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mqgDY9Fuzk4zB7",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/HourTest.java, line 390. The time zone ID string is not recognized, so TimeZone.getTimeZone(String) silently returns GMT. Replace it with a valid zone ID that the test intends to use. Change only that string.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/6",
+      "pullRequestNumber": 6,
+      "updatedAt": "2026-12-21T17:42:49.492Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mtgDY9Fuzk4zB8",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MillisecondTest.java",
+        "line": 311,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:05:48.685Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/MillisecondTest.java"],
+          "commitSha": "91e9fd7f157a5a2ed3408bdf7fe7186c28bfc02d"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mtgDY9Fuzk4zB8",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MillisecondTest.java, line 311: the time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID that the test intends to use, so the test runs in the intended zone. Do not change the assertions.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/7",
+      "pullRequestNumber": 7,
+      "updatedAt": "2026-12-21T18:09:33.759Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mtgDY9Fuzk4zB9",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MillisecondTest.java",
+        "line": 368,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "NEEDS_HUMAN",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:09:37.047Z",
+          "outcome": "FAILED",
+          "feedback": "The fixer changed no file: I made no effective change, and `MillisecondTest.java` is back to its original content.\n\nThe issue flags line 368 as an invalid zone ID, but `Europe/Frankfurt` is a valid ID that Java recognises. The issue's premise doesn't hold, so the BUG-type fix (\"change only the wrong behaviour the issue describes\") has nothing to correct. My earlier edit switched it to `GMT`, which would have changed what the test exercises, so I reverted it. The grep confirms line 368 reads `Europe/Frankfurt` again.\n\nThe SonarQube issue looks like a false positive, and I did not run any tests or builds, per the rules.",
+          "changedFiles": []
+        }
+      ],
+      "branch": "nightshift/AaKPS-mtgDY9Fuzk4zB9",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MillisecondTest.java, line 368: the time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID that the test intends to use, so the test runs in the intended zone. Do not change the assertions.",
+      "lastFeedback": "verify_fix returned RETRYABLE, but the fixer made no change. The file is back to its original content, and line 368 still reads `Europe/Frankfurt`, which is a valid Java time zone ID. The SonarQube rule java:S9363 appears to be a false positive for this line. Changing the ID to `GMT` would alter what the test checks, so the fixer reverted it. A retry would likely repeat the same result. Please decide whether to mark this issue as a false positive or pick a different fix.",
+      "updatedAt": "2026-12-21T18:10:18.827Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mzgDY9Fuzk4zB_",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MinuteTest.java",
+        "line": 284,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "NEEDS_HUMAN",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:10:24.473Z",
+          "outcome": "FAILED",
+          "feedback": "The fixer changed no file: I made no change. The fix the brief suggests would break `testGetFirstMillisecondWithCalendar`.\n\n- **Line 284** is `calendar.setTimeZone(TimeZone.getTimeZone(\"Europe/Frankfurt\"))`. `Europe/Frankfurt` is not a recognized Java zone ID, so Java silently falls back to GMT.\n- **The expected value** `955766400000L` is 2000-04-15 02:40 UTC. That is `Minute(40, 2, 15, 4, 2000)` read as GMT, so the test currently passes only because of the fallback.\n- **The intended zone** is Germany's, so `Europe/Berlin` is the valid ID that matches it. Under Berlin (CEST, UTC+2) the same minute is 00:40 UTC, so the assertion would fail.\n\nThe brief says that when a test passes only under GMT and fails in the intended zone, report it instead of changing expected values. Changing the zone ID alone would turn a silent fallback into a test failure, and the only other fix is editing the expected value, which the brief forbids. The underlying issue needs a decision from a person: either accept the GMT-based expectation and rewrite the test to say so, or update the expected value to the Berlin result (`955759200000L`, which I derived by hand and did not verify by running the test).\n\nI did not run the test, since the rules forbid running commands here.",
+          "changedFiles": []
+        }
+      ],
+      "branch": "nightshift/AaKPS-mzgDY9Fuzk4zB_",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MinuteTest.java, line 284: the time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID that the test intends to use, so the test runs in the intended zone. Do not change the assertions.",
+      "lastFeedback": "java:S9363 in src/test/java/org/jfree/data/time/MinuteTest.java line 284 uses TimeZone.getTimeZone(\"Europe/Frankfurt\"), which is not a recognized Java zone ID, so Java silently falls back to GMT. The test's expected value (955766400000L, 2000-04-15 02:40 UTC) matches Minute(40, 2, 15, 4, 2000) read as GMT, so the test passes only because of the fallback. Changing the ID to a valid zone such as \"Europe/Berlin\" would shift the result to 00:40 UTC (955759200000L) and fail the assertion. Fixing it requires a decision: either keep the GMT-based expectation and state that explicitly in the test, or update the expected value to the Berlin result. The fixer made no change and the tests were not run, so this needs a person to choose and verify.",
+      "updatedAt": "2026-12-21T18:10:56.632Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mzgDY9Fuzk4zCA",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MinuteTest.java",
+        "line": 341,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:35:49.464Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/MinuteTest.java"],
+          "commitSha": "14422706f165fbfd48b6d4c1c548e30e123e8389"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mzgDY9Fuzk4zCA",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MinuteTest.java at line 341. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/8",
+      "pullRequestNumber": 8,
+      "updatedAt": "2026-12-21T18:39:42.393Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m2gDY9Fuzk4zCB",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MonthTest.java",
+        "line": 418,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:39:46.921Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/MonthTest.java"],
+          "commitSha": "c4f3535e717efc8c43f129eb8257125624d20c44"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m2gDY9Fuzk4zCB",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MonthTest.java at line 418. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/9",
+      "pullRequestNumber": 9,
+      "updatedAt": "2026-12-21T18:43:20.491Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m2gDY9Fuzk4zCC",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/MonthTest.java",
+        "line": 475,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T18:43:25.254Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/MonthTest.java"],
+          "commitSha": "776ea974d21272cf36a470df65e10b50f4b972f1"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m2gDY9Fuzk4zCC",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/MonthTest.java at line 475. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently returns GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/10",
+      "pullRequestNumber": 10,
+      "updatedAt": "2026-12-21T18:47:30.644Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m-gDY9Fuzk4zCH",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/QuarterTest.java",
+        "line": 441,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:05:50.540Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/QuarterTest.java"],
+          "commitSha": "048d4f8c043dab843c39d8d3a1fd02ec430338b1"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m-gDY9Fuzk4zCH",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/QuarterTest.java, line 441. The time zone ID passed to TimeZone.getTimeZone is not recognized, so Java silently falls back to GMT. Replace it with a valid ID that the test intends to use, so the test runs in the zone it names.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/11",
+      "pullRequestNumber": 11,
+      "updatedAt": "2026-12-21T19:09:40.453Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m-gDY9Fuzk4zCI",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/QuarterTest.java",
+        "line": 498,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:09:45.030Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/QuarterTest.java"],
+          "commitSha": "1bf7670dadf8b5f92f499a6b434b43d3e4418cb2"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m-gDY9Fuzk4zCI",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/QuarterTest.java, line 498. The time zone ID passed to TimeZone.getTimeZone is not recognized, so Java silently falls back to GMT. Replace it with a valid ID matching the zone the test intends, so the assertions run in that zone.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/12",
+      "pullRequestNumber": 12,
+      "updatedAt": "2026-12-21T19:12:52.469Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m5gDY9Fuzk4zCD",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/SecondTest.java",
+        "line": 287,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:12:57.346Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/SecondTest.java"],
+          "commitSha": "f87f3b1bb6919105d990159d78317f986695dbd2"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m5gDY9Fuzk4zCD",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/SecondTest.java, line 287. The time zone ID passed to TimeZone.getTimeZone is not recognized, so Java silently falls back to GMT. Replace it with a valid ID matching the zone the test intends, keeping the test's expected values consistent with that zone.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/13",
+      "pullRequestNumber": 13,
+      "updatedAt": "2026-12-21T19:16:42.990Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m5gDY9Fuzk4zCE",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/SecondTest.java",
+        "line": 344,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:35:50.600Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/SecondTest.java"],
+          "commitSha": "4092eacb4cb820ba8ab590b76641fddd8797ccba"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m5gDY9Fuzk4zCE",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/SecondTest.java at line 344. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently falls back to GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/14",
+      "pullRequestNumber": 14,
+      "updatedAt": "2026-12-21T19:38:50.847Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mogDY9Fuzk4zB3",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/WeekTest.java",
+        "line": 330,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:38:54.294Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/WeekTest.java"],
+          "commitSha": "cf483017e7bdaef87e627d961802786c080477f7"
+        }
+      ],
+      "branch": "nightshift/AaKPS-mogDY9Fuzk4zB3",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/WeekTest.java at line 330. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently falls back to GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/15",
+      "pullRequestNumber": 15,
+      "updatedAt": "2026-12-21T19:42:25.696Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-mogDY9Fuzk4zB4",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/WeekTest.java",
+        "line": 394,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "NEEDS_HUMAN",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T19:42:29.738Z",
+          "outcome": "FAILED",
+          "feedback": "The fixer changed no file: No change is left in the repository. I did not fix the SonarQube issue.\n\n- **Reason:** `WeekTest.java` line 394 uses `TimeZone.getTimeZone(\"Europe/Frankfurt\")`. That is a valid IANA ID, so the issue's premise (an unrecognized ID that silently falls back to GMT) doesn't hold for this line.\n- **What I tried:** I changed it to `Europe/London`. That would have altered the expected `getLastMillisecond` value in `testGetLastMillisecondWithCalendar`, so I reverted it.\n- **Verification:** `diff_context` reports 0 files changed against HEAD. I did not run `WeekTest`, since the task rules forbid running commands.\n\nThe issue may point at a different string, or the SonarQube report may be stale. Someone should check the rule's location against the current source before retrying.",
+          "changedFiles": []
+        }
+      ],
+      "branch": "nightshift/AaKPS-mogDY9Fuzk4zB4",
+      "brief": "Rule java:S9363 in src/test/java/org/jfree/data/time/WeekTest.java at line 394. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently falls back to GMT. Replace it with a valid zone ID so the test uses the zone it intends.",
+      "lastFeedback": "verify_fix returned RETRYABLE with no file changed. The fixer's reading is that \"Europe/Frankfurt\" at WeekTest.java line 394 is a valid IANA zone ID, so the rule's premise doesn't hold for that line. The only change it tried, to \"Europe/London\", would alter the expected getLastMillisecond value in testGetLastMillisecondWithCalendar, so it was reverted. Someone needs to check whether the SonarQube report is stale or the flagged string is elsewhere, and decide whether any change to the test expectations is acceptable. Retrying without that decision would likely repeat the same no-op.",
+      "updatedAt": "2026-12-21T19:43:08.794Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-jogDY9Fuzk4zAV",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/axis/TickUnit.java",
+        "line": 131,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:05:51.048Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/axis/TickUnit.java"],
+          "commitSha": "541342a1afad61efc3482f5248228625f9269305"
+        }
+      ],
+      "branch": "nightshift/AaKPS-jogDY9Fuzk4zAV",
+      "brief": "Rule java:S9148 (BUG, CRITICAL) in src/main/java/org/jfree/chart/axis/TickUnit.java at line 131. The floating-point values are compared with == or a similar primitive operator. Change the comparison to Double.compare (or Float.compare, matching the field type) so the result is consistent with the existing ordering logic. Keep the method's behaviour otherwise unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/16",
+      "pullRequestNumber": 16,
+      "updatedAt": "2026-12-21T20:12:07.376Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m7gDY9Fuzk4zCF",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/YearTest.java",
+        "line": 356,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:12:11.749Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/test/java/org/jfree/data/time/YearTest.java"],
+          "commitSha": "4e5dca56fc2cc1f1f1cf22367669448cb96e2938"
+        }
+      ],
+      "branch": "nightshift/AaKPS-m7gDY9Fuzk4zCF",
+      "brief": "Rule java:S9363 (BUG, MAJOR) in src/test/java/org/jfree/data/time/YearTest.java at line 356. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently falls back to GMT. Replace it with a valid ID that the test intends to use, so the test runs in the zone it names. Change only this ID.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/17",
+      "pullRequestNumber": 17,
+      "updatedAt": "2026-12-21T20:15:15.915Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-m7gDY9Fuzk4zCG",
+        "rule": "java:S9363",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/test/java/org/jfree/data/time/YearTest.java",
+        "line": 414,
+        "message": "Change this invalid time zone ID; an unrecognized identifier makes TimeZone.getTimeZone(String) return GMT with no error.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "NEEDS_HUMAN",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:15:19.561Z",
+          "outcome": "FAILED",
+          "feedback": "The fixer changed no file: I made no lasting change: I reverted my edit, so `YearTest.java` line 414 is back to its original `\"Europe/Frankfurt\"`.\n\nThe reason is that `Europe/Frankfurt` is a valid Java time zone ID, so the flagged string isn't the invalid-ID bug the issue describes. My first edit switched it to `\"GMT\"`, which changes the test's input rather than fixing a wrong ID. I'm also not certain why Sonar flags it, and I can't run the tests to check the behaviour.\n\nNext step: have someone check whether the Sonar finding is a false positive, or whether it refers to a different line or ID.",
+          "changedFiles": []
+        }
+      ],
+      "branch": "nightshift/AaKPS-m7gDY9Fuzk4zCG",
+      "brief": "Rule java:S9363 (BUG, MAJOR) in src/test/java/org/jfree/data/time/YearTest.java at line 414. The time zone ID passed to TimeZone.getTimeZone(String) is not recognized, so Java silently falls back to GMT. Replace it with a valid ID that the test intends to use, so the test runs in the zone it names. Change only this ID.",
+      "lastFeedback": "verify_fix returned RETRYABLE, but the fixer made no lasting change. It reverted its edit, so YearTest.java line 414 is back to its original \"Europe/Frankfurt\". That ID is a valid Java time zone ID, so the flagged string does not look like the invalid-ID bug the rule describes. The fixer's first attempt replaced it with \"GMT\", which changes the test input rather than fixing an ID. A retry would likely repeat this. Someone needs to decide whether S9363 is a false positive or points at a different line or ID, and whether any change is wanted at all.",
+      "updatedAt": "2026-12-21T20:15:53.814Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-jogDY9Fuzk4zAW",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/axis/TickUnit.java",
+        "line": 134,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:35:50.039Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/axis/TickUnit.java"],
+          "commitSha": "5ae4b06637d1164df3e9aa8ac3851d7caec4d658"
+        }
+      ],
+      "branch": "nightshift/AaKPS-jogDY9Fuzk4zAW",
+      "brief": "Rule java:S9148 (BUG, CRITICAL) in src/main/java/org/jfree/chart/axis/TickUnit.java, line 134. A floating-point value is compared with a plain operator, which is unreliable for doubles (NaN and -0.0/0.0 cases). Replace that comparison with Double.compare (or Float.compare, matching the field type) and keep the same ordering result. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/18",
+      "pullRequestNumber": 18,
+      "updatedAt": "2026-12-21T20:44:49.257Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-c3gDY9Fuzk4y-p",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java",
+        "line": 218,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:44:55.433Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java"],
+          "commitSha": "cd03b3c5a1d7f34d88499165e6d4f21bccfdbab0"
+        }
+      ],
+      "branch": "nightshift/AaKPS-c3gDY9Fuzk4y-p",
+      "brief": "Rule java:S9148 (BUG, CRITICAL) in src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java, line 218. A floating-point value is compared with a plain operator. Replace it with Double.compare (or Float.compare, matching the field type) so the comparison result is the same as before for normal values and well-defined for NaN. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/19",
+      "pullRequestNumber": 19,
+      "updatedAt": "2026-12-21T20:53:56.489Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-c3gDY9Fuzk4y-q",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java",
+        "line": 221,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T20:54:00.426Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java"],
+          "commitSha": "036bb27e9e0f013c5b6b58c66ab6d9a94fc0062f"
+        }
+      ],
+      "branch": "nightshift/AaKPS-c3gDY9Fuzk4y-q",
+      "brief": "Rule java:S9148 (BUG, CRITICAL) in src/main/java/org/jfree/chart/plot/pie/PieLabelRecord.java, line 221. A floating-point value is compared with a plain operator. Replace it with Double.compare (or Float.compare, matching the field type) so the comparison is well-defined for NaN and signed zero. Keep the rest of the method as it is.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/20",
+      "pullRequestNumber": 20,
+      "updatedAt": "2026-12-21T20:59:58.864Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-iegDY9Fuzk4zAB",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/renderer/LookupPaintScale.java",
+        "line": 96,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:05:50.394Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/renderer/LookupPaintScale.java"],
+          "commitSha": "08fae74dbac81363f483ee51b67bf8ad73654341"
+        }
+      ],
+      "branch": "nightshift/AaKPS-iegDY9Fuzk4zAB",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/chart/renderer/LookupPaintScale.java, line 96: a floating-point value is compared with a primitive comparison operator. Replace it with Double.compare or Float.compare, matching the operand type, so the comparison behaves correctly for NaN and signed zero. Keep the branch outcome the same for all ordinary values.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/21",
+      "pullRequestNumber": 21,
+      "updatedAt": "2026-12-21T21:09:31.633Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-iegDY9Fuzk4zAC",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/renderer/LookupPaintScale.java",
+        "line": 99,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:09:36.598Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/renderer/LookupPaintScale.java"],
+          "commitSha": "7ee61f7608e571c457224c72236c93f6b118f6c5"
+        }
+      ],
+      "branch": "nightshift/AaKPS-iegDY9Fuzk4zAC",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/chart/renderer/LookupPaintScale.java, line 99: a floating-point value is compared with a primitive comparison operator. Replace it with Double.compare or Float.compare, matching the operand type, so NaN and signed zero are handled correctly. Keep the branch outcome the same for ordinary values.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/22",
+      "pullRequestNumber": 22,
+      "updatedAt": "2026-12-21T21:12:44.086Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-ixgDY9Fuzk4zAH",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/renderer/Outlier.java",
+        "line": 153,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:12:48.285Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/renderer/Outlier.java"],
+          "commitSha": "70d5f786c81a1374cb3e6d0c0a0a1049f4c23927"
+        }
+      ],
+      "branch": "nightshift/AaKPS-ixgDY9Fuzk4zAH",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/chart/renderer/Outlier.java, line 153: a floating-point value is compared with a primitive comparison operator. Replace it with Double.compare or Float.compare, matching the operand type, so NaN and signed zero are handled correctly. Keep the branch outcome the same for ordinary values.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/23",
+      "pullRequestNumber": 23,
+      "updatedAt": "2026-12-21T21:21:54.792Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-gvgDY9Fuzk4y_h",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/chart/renderer/xy/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:35:49.621Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/renderer/xy/package.html"],
+          "commitSha": "e63a7159a3ce3c967f65230fdc9dd8d80f94d11f"
+        }
+      ],
+      "branch": "nightshift/AaKPS-gvgDY9Fuzk4y_h",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/chart/renderer/xy/package.html at line 2: the html or body element has no language attribute. Add a lang attribute (and xml:lang if the file already uses XHTML style) to the html or body element. Leave the rest of the document unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/24",
+      "pullRequestNumber": 24,
+      "updatedAt": "2026-12-21T21:39:08.186Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-ixgDY9Fuzk4zAI",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/chart/renderer/Outlier.java",
+        "line": 153,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:39:13.749Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/chart/renderer/Outlier.java"],
+          "commitSha": "33dc3eeb92db6d025153eb5561ebc1f950f123ce"
+        }
+      ],
+      "branch": "nightshift/AaKPS-ixgDY9Fuzk4zAI",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/chart/renderer/Outlier.java at line 153: a floating-point value is compared with a primitive operator instead of Double.compare or Float.compare. Change the comparison at that line to use Double.compare or Float.compare, keeping the same ordering result for the values involved. Do not change other logic.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/25",
+      "pullRequestNumber": 25,
+      "updatedAt": "2026-12-21T21:47:53.784Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-b9gDY9Fuzk4y-K",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "line": 133,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T21:47:58.500Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/KeyedValueComparator.java"],
+          "commitSha": "f5bd7b0c718e2ab052b145382318b2ac939b0379"
+        }
+      ],
+      "branch": "nightshift/AaKPS-b9gDY9Fuzk4y-K",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/KeyedValueComparator.java at line 133: a floating-point value is compared with a primitive operator instead of Double.compare or Float.compare. Change the comparison at that line to use Double.compare or Float.compare, keeping the same ordering result for the values involved. Do not change other logic.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/26",
+      "pullRequestNumber": 26,
+      "updatedAt": "2026-12-21T21:56:38.775Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-b9gDY9Fuzk4y-L",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "line": 136,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:05:49.818Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/KeyedValueComparator.java"],
+          "commitSha": "110477189fa877718e25ec44ecab19dd4b9a2018"
+        }
+      ],
+      "branch": "nightshift/AaKPS-b9gDY9Fuzk4y-L",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/KeyedValueComparator.java, line 136. Floating-point values are compared with a primitive operator where Double.compare or Float.compare should be used. Replace the comparison with the matching Double.compare or Float.compare call, keeping the same ordering result for the comparator.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/27",
+      "pullRequestNumber": 27,
+      "updatedAt": "2026-12-21T22:14:54.742Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-b9gDY9Fuzk4y-M",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "line": 144,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:14:59.097Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/KeyedValueComparator.java"],
+          "commitSha": "7eb94a61d5b8bb757dbacdc327f294fdd847be7d"
+        }
+      ],
+      "branch": "nightshift/AaKPS-b9gDY9Fuzk4y-M",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/KeyedValueComparator.java, line 144. Floating-point values are compared with a primitive operator where Double.compare or Float.compare should be used. Replace the comparison with the matching Double.compare or Float.compare call, keeping the same ordering result for the comparator.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/28",
+      "pullRequestNumber": 28,
+      "updatedAt": "2026-12-21T22:20:58.637Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-b9gDY9Fuzk4y-N",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/KeyedValueComparator.java",
+        "line": 147,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:21:02.214Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/KeyedValueComparator.java"],
+          "commitSha": "01e62d068969403ad9b107060a281b450727aa53"
+        }
+      ],
+      "branch": "nightshift/AaKPS-b9gDY9Fuzk4y-N",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/KeyedValueComparator.java, line 147. Floating-point values are compared with a primitive operator where Double.compare or Float.compare should be used. Replace the comparison with the matching Double.compare or Float.compare call, keeping the same ordering result for the comparator.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/29",
+      "pullRequestNumber": 29,
+      "updatedAt": "2026-12-21T22:29:41.247Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-ZRgDY9Fuzk4y8m",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/category/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:35:49.163Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/category/package.html"],
+          "commitSha": "49646c1948cee1403ded28fba6fdeaaba9a985d2"
+        }
+      ],
+      "branch": "nightshift/AaKPS-ZRgDY9Fuzk4y8m",
+      "brief": "Rule Web:S5254 (bug, major) in src/main/java/org/jfree/data/category/package.html at line 2. The html or body element has no lang or xml:lang attribute. Add a valid language attribute (for example lang=\"en\") to the html or body element so the page declares its language. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/30",
+      "pullRequestNumber": 30,
+      "updatedAt": "2026-12-21T22:39:16.734Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-btgDY9Fuzk4y97",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/function/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:39:19.896Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/function/package.html"],
+          "commitSha": "7bd079c0daa522fdbb3086d1f8639ed83014409e"
+        }
+      ],
+      "branch": "nightshift/AaKPS-btgDY9Fuzk4y97",
+      "brief": "Rule Web:S5254 (bug, major) in src/main/java/org/jfree/data/function/package.html at line 2. The html or body element has no lang or xml:lang attribute. Add a valid language attribute (for example lang=\"en\") to the html or body element so the page declares its language. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/31",
+      "pullRequestNumber": 31,
+      "updatedAt": "2026-12-21T22:42:24.947Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-aZgDY9Fuzk4y9J",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/gantt/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T22:42:27.897Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/gantt/package.html"],
+          "commitSha": "f8c28d622e905e49400aad1a6764183ca5f4b8a8"
+        }
+      ],
+      "branch": "nightshift/AaKPS-aZgDY9Fuzk4y9J",
+      "brief": "Rule Web:S5254 (bug, major) in src/main/java/org/jfree/data/gantt/package.html at line 2. The html or body element has no lang or xml:lang attribute. Add a valid language attribute (for example lang=\"en\") to the html or body element so the page declares its language. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/32",
+      "pullRequestNumber": 32,
+      "updatedAt": "2026-12-21T22:45:29.319Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-aogDY9Fuzk4y9T",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/general/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:05:49.206Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/general/package.html"],
+          "commitSha": "bfae9827adc344547b5fcda5dfe8cdf7d2d1c6e1"
+        }
+      ],
+      "branch": "nightshift/AaKPS-aogDY9Fuzk4y9T",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/data/general/package.html, line 2. The html or body element has no language attribute. Add a lang attribute (and/or xml:lang) to the html or body element so the page declares its language. Leave the rest of the page unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/33",
+      "pullRequestNumber": 33,
+      "updatedAt": "2026-12-21T23:09:14.794Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bygDY9Fuzk4y-A",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/io/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:09:17.972Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/io/package.html"],
+          "commitSha": "cd17c2a4eb7222e9c68def7276fa6801b89a4f3d"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bygDY9Fuzk4y-A",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/data/io/package.html, line 2. The html or body element has no language attribute. Add a lang attribute (and/or xml:lang) to the html or body element so the page declares its language. Leave the rest of the page unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/34",
+      "pullRequestNumber": 34,
+      "updatedAt": "2026-12-21T23:12:20.066Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bxgDY9Fuzk4y9-",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:12:23.506Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/package.html"],
+          "commitSha": "0e6395b677813ef8a17a59d0cd4e822b39edf05c"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bxgDY9Fuzk4y9-",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/data/package.html, line 2. The html or body element has no language attribute. Add a lang attribute (and/or xml:lang) to the html or body element so the page declares its language. Leave the rest of the page unchanged.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/35",
+      "pullRequestNumber": 35,
+      "updatedAt": "2026-12-21T23:15:24.428Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-ZXgDY9Fuzk4y8q",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/resources/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:35:49.092Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/resources/package.html"],
+          "commitSha": "77cccdac754785c5d422230166d1e037a02f9118"
+        }
+      ],
+      "branch": "nightshift/AaKPS-ZXgDY9Fuzk4y8q",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/data/resources/package.html at line 2. The page lacks a language declaration. Add a lang attribute (for example lang=\"en\") to the html or body element. Nothing else on the page should change.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/36",
+      "pullRequestNumber": 36,
+      "updatedAt": "2026-12-21T23:39:14.165Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bYgDY9Fuzk4y9t",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "line": 210,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:39:17.392Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java"],
+          "commitSha": "3d6fb78fdce96e57df2550090c9b882e4de00284"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bYgDY9Fuzk4y9t",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java at line 210. A floating-point value is compared with a primitive operator instead of Double.compare or Float.compare. Rewrite the comparison with Double.compare (or Float.compare, matching the operand type) so the branch logic stays the same. Do not change other lines.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/37",
+      "pullRequestNumber": 37,
+      "updatedAt": "2026-12-21T23:48:32.713Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bYgDY9Fuzk4y9u",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "line": 213,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-21T23:48:38.773Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java"],
+          "commitSha": "83c0c70d8a281130a683685eae6570314d1870ff"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bYgDY9Fuzk4y9u",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java at line 213. A floating-point value is compared with a primitive operator instead of Double.compare or Float.compare. Rewrite the comparison with Double.compare (or Float.compare, matching the operand type) so the branch logic stays the same. Do not change other lines.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/38",
+      "pullRequestNumber": 38,
+      "updatedAt": "2026-12-21T23:54:39.879Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bdgDY9Fuzk4y9z",
+        "rule": "Web:S5254",
+        "type": "BUG",
+        "severity": "MAJOR",
+        "component": "src/main/java/org/jfree/data/statistics/package.html",
+        "line": 2,
+        "message": "Add \"lang\" and/or \"xml:lang\" attributes to the \"<html>\" or \"<body>\" element",
+        "effortMinutes": 2,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "COMPLETE"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-22T00:05:52.634Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/statistics/package.html"],
+          "commitSha": "804074be83b3e4b05b0370e32ae49db6634e9b2f"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bdgDY9Fuzk4y9z",
+      "brief": "Rule Web:S5254 in src/main/java/org/jfree/data/statistics/package.html at line 2. The html or body element has no language attribute. Add a lang attribute (and xml:lang if the file already uses XHTML style) to the html or body element so the page declares its language. Change nothing else in the file.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/39",
+      "pullRequestNumber": 39,
+      "updatedAt": "2026-12-22T00:08:46.696Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bYgDY9Fuzk4y9w",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "line": 220,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-22T00:08:51.647Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java"],
+          "commitSha": "a488b44cce05e9f2564d03d711721f9c4b3272d7"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bYgDY9Fuzk4y9w",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java at line 220. A floating-point value is compared with a primitive operator where Double.compare or Float.compare should be used. Replace that comparison with the matching Double.compare or Float.compare call, keeping the same branch logic. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/40",
+      "pullRequestNumber": 40,
+      "updatedAt": "2026-12-22T00:18:03.414Z",
+      "maxAttempts": 2
+    },
+    {
+      "issue": {
+        "key": "AaKPS-bYgDY9Fuzk4y9v",
+        "rule": "java:S9148",
+        "type": "BUG",
+        "severity": "CRITICAL",
+        "component": "src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java",
+        "line": 217,
+        "message": "Use \"Double.compare\" or \"Float.compare\" to compare floating-point values.",
+        "effortMinutes": 5,
+        "hasSecurityImpact": false,
+        "cleanCodeAttribute": "LOGICAL"
+      },
+      "status": "READY",
+      "attempts": [
+        {
+          "number": 1,
+          "startedAt": "2026-12-22T00:18:07.612Z",
+          "outcome": "SUCCEEDED",
+          "changedFiles": ["src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java"],
+          "commitSha": "38dd7d29a15d9198c254f61701219885bc2299c0"
+        }
+      ],
+      "branch": "nightshift/AaKPS-bYgDY9Fuzk4y9v",
+      "brief": "Rule java:S9148 in src/main/java/org/jfree/data/statistics/SimpleHistogramBin.java at line 217. A floating-point value is compared with a primitive operator where Double.compare or Float.compare should be used. Replace that comparison with the matching Double.compare or Float.compare call, keeping the same branch logic. Change nothing else.",
+      "pullRequestUrl": "https://github.com/icemberg/jfreechart/pull/41",
+      "pullRequestNumber": 41,
+      "updatedAt": "2026-12-22T00:27:09.718Z",
+      "maxAttempts": 2
+    }
+  ]
+}

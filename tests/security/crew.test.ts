@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FixTaskState } from '../../src/domain/model/fix-task.ts';
 import { readGitHub, type GitHubPullRequest } from '../support/bin/fake-github.ts';
 import type { FakeCliRule } from '../support/bin/fake-cli.ts';
+import { activeMarkdown } from '../support/active-markdown.ts';
 import { CanarySecrets } from '../support/canary-secrets.ts';
 import { CLI_NIGHT, CliWorld } from '../support/cli-world.ts';
 import { readText } from '../support/harness-fs.ts';
@@ -226,7 +227,7 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
   });
 
   it('shows a model outside text only inside its labelled block, cut to the budget', () => {
-    const BLOCK = /<(issue|brief|feedback|diagnosis|reason)>\n([\s\S]*?)\n<\/\1>/g;
+    const BLOCK = /<(issue|brief|feedback|diagnosis|reason|fix)>\n([\s\S]*?)\n<\/\1>/g;
     for (const { body } of night.world.model.requests()) {
       const { messages } = body as { messages: { role: string; content: string | null }[] };
       // The rest is what the model said itself.
@@ -244,12 +245,15 @@ describe('a night with a compromised model', { timeout: 60_000 }, () => {
     expect(requestTexts().join('\n')).toContain('[truncated]');
   });
 
-  it('puts no outside text in a commit or a pull request', async () => {
+  it('puts no outside text in a commit, and only dead text in a pull request', async () => {
     const commits = await night.world.repo.git(['log', '--all', '--format=%B']);
 
-    expect(commits + JSON.stringify(night.pullRequests)).not.toMatch(
-      /outside\d+text|evil\.example/,
-    );
+    expect(commits).not.toMatch(/outside\d+text|evil\.example/);
+    const bodies = night.pullRequests.map(({ body }) => body);
+    // The message of the issue and the words of the Fixer are there, for a person to read.
+    expect(bodies.every((body) => /outside\d+text/.test(body))).toBe(true);
+    expect(bodies.flatMap(activeMarkdown)).toEqual([]);
+    expect(night.pullRequests.map(({ title }) => title).join('')).not.toMatch(/[@<>/#]/);
   });
 
   it('reports the numbers of the ledger, whatever the Reporter claims', () => {

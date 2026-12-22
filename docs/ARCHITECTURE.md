@@ -161,7 +161,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 
 `TaskStateMachine` owns the transition table. Any other transition throws
 `IllegalTransitionError`. Use cases never set `status` directly; they call
-`task.transition(event)`.
+`task.transition(event)`. `fix_described` keeps a task `FIXED`: it only adds what the Fixer says about the commit.
 
 ### 5.3 Policies
 
@@ -208,7 +208,7 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 | `IssueSource` | list open issues for the project | `SonarCloudIssueSource` |
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
 | `Workspace` | prepare branch, undo what the fixer changed beside the diff, read diff stats and files, commit, find the attempt's commit, push, reset, list the crew's branches on the remote | `GitCliWorkspace` |
-| `PullRequestHost` | find the open PR of a branch (read only), find or open one, merge its verified commit, close it | `GhCliPullRequestHost` |
+| `PullRequestHost` | find the open PR of a branch and show one (read only), find or open one, give it a title and body, comment once, label it, merge its verified commit, close it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
 | `TestRunner` | run the target's tests on one commit and count them | `CheckoutTestRunner` (a clean checkout) with `DockerMavenTestRunner` (sandbox, §14), or `MavenTestRunner` with `TEST_SANDBOX=local` |
 | `TestBaselines` | the test counts of base commits, kept across nights | `FileTestBaselines` |
@@ -238,7 +238,9 @@ result and no duplicate side effects.
 | `ListCandidates` | fetch issues and apply the safe-issue spec, the caps of the round and the night, and the budget; leave out what an earlier night published (§9) | read only: it gets no way to write to the ledger, the log, the remote or GitHub |
 | `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger, and issues with a branch or an open PR on GitHub |
 | `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check both caps and the budget again (`ROUND_FULL`, `CAP_REACHED`, `BUDGET_REACHED`) | skip keys already in the ledger |
-| `EscalateTask` | hand a task to a human with a reason | a task the crew is done with keeps its status |
+| `EscalateTask` | hand a task to a human with a reason; on its open pull request, comment the reason and add the label `needs-human` | a task the crew is done with keeps its status; the comment holds a marker per task and attempt, so it is written once |
+| `DescribeFix` | keep what the Fixer says about its commit, for the pull request | the same text again changes nothing; only a `FIXED` task can be described |
+| `DescribePullRequests` | give the pull requests of a past night the text of today (`describe-prs`); without `--apply` it only shows the changes | writes only what differs; leaves alone a pull request that is closed, from a fork or at a commit the ledger does not know |
 | `FixIssue` | create/reset branch, call `CodeFixer`, undo hidden changes, check `FixLimits`, `NoGamingPolicy` and `IssueLocality` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with the same policies and return it |
 | `VerifyFix` | run the tests of the recorded commit, compare their number with the base commit, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
@@ -255,7 +257,7 @@ goes to the shift loop.
 | Agent | Role | Tools | Hands off to |
 |---|---|---|---|
 | **Scout** | Picks the order of today's candidates (already filtered by policy) and writes a short fix brief per issue | `list_candidates`, `queue_task` | — (queues durable runs) |
-| **Fixer** | Turns the brief and any previous feedback into a precise Tirion task, then runs it | `fix_issue` | Verifier |
+| **Fixer** | Turns the brief and any previous feedback into a precise Tirion task, then runs it and describes the result for the reviewer | `fix_issue`, `describe_fix` | Verifier |
 | **Verifier** | Runs tests and the gate, reads failures, decides retry or escalate | `verify_fix`, `mark_needs_human` | Fixer (retry, with feedback) |
 | **Reporter** | Writes the morning report in plain language, honest about failures | `night_summary`, `publish_report` | — |
 
@@ -288,6 +290,17 @@ next one, so code links the runs:
    attempt. Started again before `SHIFT_END_TIME`, the shift goes on with what is left.
 5. Run Reporter, at once after an early stop. When it publishes nothing, code publishes the same
    numbers with a standard text. Then log `shift.ended`.
+
+**The text of a pull request** (`pullRequestText`, one domain function):
+- **Title:** `fix(<file>): <change> [<rule>]`. **Body:** the issue with its SonarQube link, why it matters, what
+  changed with every `file:lines`, and what was checked. The places come from the real diff.
+- The Fixer's words come through `describe_fix`, with a length limit on each part. Without them the text comes from
+  the issue and the diff alone, so a silent Fixer costs only detail.
+- Every text from SonarQube or a model goes through `inertMarkdown`: markup is escaped, and a word with a mention,
+  a link, HTML or a reference such as `closes #1` is put in a code span, which GitHub leaves alone. A title holds
+  letters, digits and `.,()'_-` only.
+- When GitHub refuses a new text, a comment or a label, the log says `pull_request.not_updated` and the work goes on.
+  `describe-prs` can write it later.
 
 **Dry run** (`shift --dry-run`): the same night, paid model and Tirion runs included, but `VerifyFix` stops
 after the tests, so nothing is pushed, opened or merged. Its ledger, log, trace, report and run store go in
@@ -534,7 +547,8 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
 - Agents cannot push to the default branch: `Workspace.publish` refuses it.
 - `GhCliPullRequestHost` uses gh's own stored login and runs outside the target repository. It merges
   only with `--match-head-commit <verified sha>`, never with `--admin` or `--auto`, and only GitHub
-  saying `MERGED` counts as merged. The text of a pull request is written by code alone.
+  saying `MERGED` counts as merged. The text of a pull request is built by code, and outside text in it is inert
+  (§8).
 - The fixer can run git in the target repository, so `GitCliWorkspace` trusts nothing it finds there:
   - It remembers the expected commit in memory. Before it reads or commits anything, it points HEAD,
     the branch and a new index back at that commit, so a commit, a branch switch or a hidden-file

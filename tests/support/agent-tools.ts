@@ -6,9 +6,11 @@ import {
   type ToolResult,
 } from '@future-agi/omega-core';
 
+import { DescribeFix } from '../../src/application/use-cases/describe-fix.ts';
 import { EscalateTask } from '../../src/application/use-cases/escalate-task.ts';
 import { QueueTask } from '../../src/application/use-cases/queue-task.ts';
 import { CandidateBoard } from '../../src/agents/candidate-board.ts';
+import { describeFixTool } from '../../src/agents/tools/describe-fix.ts';
 import { fixIssueTool } from '../../src/agents/tools/fix-issue.ts';
 import { listCandidatesTool } from '../../src/agents/tools/list-candidates.ts';
 import { markNeedsHumanTool } from '../../src/agents/tools/mark-needs-human.ts';
@@ -49,6 +51,7 @@ export function crewTools(world: World, { dryRun = false } = {}): CrewTools {
     listCandidatesTool(board, errors, TOOL_TEXT_CHARS),
     queueTaskTool(new QueueTask(world, options), board, errors),
     fixIssueTool(fixIssue(world), errors, TOOL_TEXT_CHARS),
+    describeFixTool(new DescribeFix(world), errors),
     verifyFixTool(verifyFix(world, { dryRun }), errors, TOOL_TEXT_CHARS),
     markNeedsHumanTool(new EscalateTask(world, options), errors),
     nightSummaryTool(buildNightSummary(world), errors, TOOL_TEXT_CHARS),

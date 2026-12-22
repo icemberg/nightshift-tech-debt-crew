@@ -215,6 +215,11 @@ function registerPullRequestHost(): void {
             change((state) => {
               Object.assign(prIn(state, number) ?? {}, { mergeStateStatus: 'BLOCKED' });
             }),
+          commentAsOther: (number, text) =>
+            change((state) => {
+              const pr = prIn(state, number);
+              Object.assign(pr ?? {}, { othersComments: [...(pr?.othersComments ?? []), text] });
+            }),
           pullRequestCount: (branch) =>
             Promise.resolve(
               readGitHub(fakes.dir).pullRequests.filter((pr) => pr.branch === branch).length,

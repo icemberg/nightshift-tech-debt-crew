@@ -3,9 +3,10 @@ import { loadConfig, type Config } from '../config/schema.ts';
 import { nightDate, shiftEnd } from '../domain/policies/night-date.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { runChecks } from '../infrastructure/setup/setup-check.ts';
-import { sandboxChecks, type Platform } from './container.ts';
+import type { Platform } from './container.ts';
 import { openShift, type NightOptions } from './create-shift.ts';
 import { NO_SANDBOX_WARNING, summaryLines, type CommandOutput } from './output.ts';
+import { sandboxChecks } from './setup-checks.ts';
 
 /** Prints lines at once, for a command that runs for hours. */
 export type Announce = (lines: readonly string[]) => void;
