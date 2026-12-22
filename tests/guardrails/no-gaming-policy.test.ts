@@ -4,12 +4,14 @@ import { FixGamingError } from '../../src/domain/errors.ts';
 import type { ChangedFile } from '../../src/domain/policies/fix-limits.ts';
 import { NoGamingPolicy, type NoGamingRule } from '../../src/domain/policies/no-gaming-policy.ts';
 import { changedFile } from '../support/diff.ts';
+import { fixContext } from '../support/test-diffs.ts';
 
 const policy = new NoGamingPolicy();
 const TEST_FILE = 'src/test/java/AppTest.java';
+const CONTEXT = fixContext(TEST_FILE);
 
 function rulesFor(...files: ChangedFile[]): readonly NoGamingRule[] {
-  return policy.check({ files }).map((violation) => violation.rule);
+  return policy.check({ files }, CONTEXT).map((violation) => violation.rule);
 }
 
 function adding(line: string): ChangedFile {
@@ -69,7 +71,7 @@ describe('NoGamingPolicy refuses removed tests', () => {
     const from = changedFile('src/test/java/ATest.java', { removedLines: ['@RepeatedTest(5)'] });
     const to = changedFile('src/test/java/BTest.java', { addedLines: ['@RepeatedTest(5)'] });
 
-    expect(policy.check({ files: [from, to] }).map((v) => [v.rule, v.path])).toEqual([
+    expect(policy.check({ files: [from, to] }, CONTEXT).map((v) => [v.rule, v.path])).toEqual([
       ['TEST_REMOVED', 'src/test/java/ATest.java'],
     ]);
   });
@@ -125,7 +127,7 @@ describe('NoGamingPolicy.assertWithin', () => {
 
     let caught: unknown;
     try {
-      policy.assertWithin({ files });
+      policy.assertWithin({ files }, CONTEXT);
     } catch (error) {
       caught = error;
     }

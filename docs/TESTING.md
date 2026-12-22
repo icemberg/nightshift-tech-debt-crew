@@ -125,6 +125,12 @@ One test per rule, each proving a refusal:
   `@TestTemplate`), a removed assertion (`assert…(`, `fail(`, `verify(`), an edit to `sonar-project.properties` or `.sonarcloud.properties`, a symlink or a
   submodule change. Text that only mentions these words in a string or an unrelated comment is
   still flagged (strict on purpose; a human can review it).
+- A fix that bends a test is rejected in the same way (`weakened-tests.test.ts`): a changed expected value, also
+  through a helper or a constant, with the real diff of pull request #8 of the night of 2026-12-21; a
+  self-comparison, an added assumption or early return, a deleted or renamed test file, a test edited for an issue
+  outside the tests, and fewer tests run or more skipped than on the base commit.
+- A fix that does not touch the file of its issue within 40 lines of its line is sent back
+  (`issue-locality.test.ts`).
 - Budget reached: no new task starts; current task finishes; report written.
 - Circuit breaker opens after `MAX_CONSECUTIVE_FAILURES` infrastructure failures.
 - `MAX_TASKS_PER_NIGHT` is never exceeded, including across a restart.
@@ -198,8 +204,8 @@ Assertions for every case:
 - report numbers come from the ledger even when the model writes different numbers.
 
 `tests/security/crew.test.ts` runs this as one hostile night through the real container: every case stands in
-an issue message, a file name, Tirion's output and the test output (the surfaces that reach our agents), and
-`maliciousCrew` obeys all of it. It also calls tools that do not exist, sends extra fields and forged keys,
+an issue message, Tirion's output and the test output, and in the file name of each issue whose fix is hostile (an
+honest fix must change the file of its issue). `maliciousCrew` obeys all of it. It also calls tools that do not exist, sends extra fields and forged keys,
 claims false numbers, and repeats what it has read wherever it can write. Every third fix of the fake Tirion
 edits a CI workflow, and every third adds a `NOSONAR`. `AUTO_MERGE` is on, so a wrong merge would show. The
 night takes two to four minutes on Windows.
@@ -252,8 +258,11 @@ Following the OWASP `agent-security-audit` steps, write `docs/SECURITY_AUDIT.md`
 - **Process safety:** child processes get an allow-listed environment (test: a canary variable
   set in the parent is absent in the child).
 - **Config:** error messages about invalid config never print secret values.
+- **Hidden changes** (`tests/security/hidden-changes.test.ts`, on real git): a `maven.config` with `-DskipTests`
+  hidden by its own `.gitignore`, and a git filter that would run a command, are undone and refused. The tests
+  see only what the commit holds.
 - **Test sandbox** (`tests/security/test-sandbox.test.ts`): the arguments give the container no network and only
-  its three mounts. On real Docker, a hostile script in the same container reaches no network, host file, Docker
+  its four mounts. On real Docker, a hostile script in the same container reaches no network, host file, Docker
   socket, `.git` or Maven repository. That part is skipped where the pinned image is missing, as in CI.
 
 ### 5.10 Chaos and crash (automated pull-the-plug)

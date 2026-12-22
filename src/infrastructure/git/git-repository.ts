@@ -5,6 +5,10 @@ import { parseTreeDiff } from './tree-diff.ts';
 export const REMOTE = 'origin';
 const HEADS = 'refs/heads/';
 const DIFF_OPTIONS = ['-r', '--find-renames', '--no-ext-diff', '--no-textconv', '--no-color'];
+// Maven's build output: ignored, large, and rebuilt by every test run in a checkout of its own.
+const NOT_BUILD_OUTPUT = ':(exclude,glob)**/target/**';
+// One command line must stay short enough for Windows.
+const PATHS_PER_CALL = 100;
 
 export interface CommitFacts {
   readonly parents: readonly string[];
@@ -44,6 +48,37 @@ export class GitRepository {
   public async hasUncommittedWork(): Promise<boolean> {
     const status = ['status', '--porcelain', '-z', '--untracked-files=all'];
     return (await this.#git.local(status)) !== '';
+  }
+
+  /** Every untracked file git ignores, one by one, apart from build output under `target/`. */
+  public async ignoredFiles(): Promise<readonly string[]> {
+    const list = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'];
+    const output = await this.#git.local([...list, '--', '.', NOT_BUILD_OUTPUT]);
+    return output.split('\0').filter((path) => path !== '');
+  }
+
+  /** Deletes these files, each only while git still ignores it. */
+  public async removeIgnored(paths: readonly string[]): Promise<void> {
+    for (let start = 0; start < paths.length; start += PATHS_PER_CALL) {
+      const batch = paths.slice(start, start + PATHS_PER_CALL).map((path) => `:(literal)${path}`);
+      await this.#git.local(['clean', '--quiet', '--force', '-X', '--', ...batch]);
+    }
+  }
+
+  /** The text of each path in a commit or tree; a path that is not a file there is left out. */
+  public async readFiles(
+    treeish: string,
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const texts = new Map<string, string>();
+    for (let start = 0; start < paths.length; start += PATHS_PER_CALL) {
+      const batch = paths.slice(start, start + PATHS_PER_CALL);
+      const listing = await this.#git.local(['ls-tree', '-z', treeish, '--', ...batch]);
+      for (const [path, blob] of blobsIn(listing)) {
+        texts.set(path, await this.#git.local(['cat-file', 'blob', blob]));
+      }
+    }
+    return texts;
   }
 
   /** Fetches the branch into its remote-tracking branch and returns its commit. */
@@ -168,4 +203,18 @@ export class GitRepository {
     await this.#git.local(['symbolic-ref', 'HEAD', name]);
     await this.#git.local(['read-tree', commit]);
   }
+}
+
+/** The regular files of `ls-tree -z` output, as [path, blob id]. */
+function blobsIn(listing: string): (readonly [string, string])[] {
+  return listing
+    .split('\0')
+    .filter((entry) => entry !== '')
+    .flatMap((entry) => {
+      // The path may itself hold a tab: only the first one ends the info.
+      const tab = entry.indexOf('\t');
+      const path = entry.slice(tab + 1);
+      const [mode, type, blob = ''] = entry.slice(0, Math.max(tab, 0)).split(' ');
+      return type === 'blob' && mode !== '120000' ? [[path, blob] as const] : [];
+    });
 }

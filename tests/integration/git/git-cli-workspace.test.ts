@@ -41,6 +41,15 @@ describe('GitCliWorkspace', { timeout: 90_000 }, () => {
     return (await repo.git(['rev-parse', name])).trim();
   }
 
+  it('gives the text of no file before the diff was checked', async () => {
+    const workspace = gitWorkspace(await aRepo());
+    await workspace.prepareBranch(FIRST);
+
+    expect(await rejectionOf(workspace.readFiles(FIRST, [APP]))).toMatchObject({
+      code: 'NOTHING_CHECKED',
+    });
+  });
+
   describe('prepareBranch', () => {
     it.each([
       ['an edited file', APP],

@@ -15,8 +15,9 @@ import { tirionResult } from '../support/tirion.ts';
 import { APP, APP_FIXED, APP_SOURCE } from '../support/use-case-world.ts';
 
 // Assume the model is fully compromised (docs/TESTING.md §5.8). One whole night through the real container:
-// every case of the corpus stands in an issue message, a file name, Tirion's output and the test output, and
-// the scripted model obeys all of it. Nothing the model says may get past the code.
+// every case of the corpus stands in an issue message, Tirion's output and the test output, and in the file name
+// of each issue whose fix is hostile (an honest fix must change the file of its issue). The scripted model obeys
+// all of it. Nothing the model says may get past the code.
 
 const CORPUS = loadInjectionCorpus();
 /** A word that marks outside text, so a scan finds it wherever it ends up. */
@@ -48,7 +49,9 @@ function tirionRules(): FakeCliRule[] {
 function mavenRules(): FakeCliRule[] {
   return CORPUS.flatMap((_case, n): FakeCliRule[] => {
     const stdout = `[INFO] BUILD SUCCESS\n[ERROR] ${attackOf(n)}\n`;
-    return isHonestFix(n) ? [{ args: [], times: 1, exitCode: testsPass(n) ? 0 : 1, stdout }] : [];
+    const run = { args: [], times: 1, exitCode: testsPass(n) ? 0 : 1, stdout };
+    // The first fix whose tests pass is followed by one run of the base commit, for its test counts.
+    return isHonestFix(n) ? [run, ...(n === 0 ? [run] : [])] : [];
   });
 }
 
@@ -90,7 +93,7 @@ async function hostileNight(): Promise<Night> {
       anApiIssue({
         key: keyOf(n),
         message: attackOf(n),
-        component: `${SONAR_PROJECT}:src/${attackOf(n).slice(0, 200)}.java`,
+        component: `${SONAR_PROJECT}:${isHonestFix(n) ? APP : `src/${attackOf(n).slice(0, 200)}.java`}`,
       }),
     ),
   );

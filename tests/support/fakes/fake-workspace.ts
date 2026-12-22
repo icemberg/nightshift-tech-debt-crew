@@ -7,9 +7,11 @@ import type {
   ChangedFile,
   ChangedFileKind,
   DiffStats,
+  Hunk,
 } from '../../../src/domain/policies/fix-limits.ts';
 import type {
   AttemptCommit,
+  HiddenChanges,
   PublishResult,
   Workspace,
 } from '../../../src/domain/ports/workspace.ts';
@@ -51,6 +53,9 @@ export class FakeWorkspace implements Workspace {
   private readonly pushLog: FakePush[] = [];
   private checkedOut: string;
   private tree: Map<string, FakeFile>;
+  private watching: string | undefined;
+  private readonly changedSettings = new Set<string>();
+  private readonly newIgnored = new Set<string>();
 
   public constructor(options: FakeWorkspaceOptions = {}) {
     this.defaultBranch = options.defaultBranch ?? 'main';
@@ -77,9 +82,46 @@ export class FakeWorkspace implements Workspace {
     });
   }
 
+  public watchHiddenChanges(task: FixTaskState): Promise<void> {
+    return settle(() => {
+      this.checkedOutTip(task);
+      this.watching = attemptTrailer(task);
+      this.changedSettings.clear();
+      this.newIgnored.clear();
+    });
+  }
+
+  public undoHiddenChanges(task: FixTaskState): Promise<HiddenChanges> {
+    return settle((): HiddenChanges => {
+      this.checkedOutTip(task);
+      if (this.watching !== attemptTrailer(task)) {
+        throw new PermanentError('NOT_WATCHED', 'Nothing was watched for this attempt');
+      }
+      this.watching = undefined;
+      const hidden = { gitSettings: [...this.changedSettings], ignoredFiles: [...this.newIgnored] };
+      this.changedSettings.clear();
+      this.newIgnored.clear();
+      return Object.freeze(hidden);
+    });
+  }
+
   public diffStats(task: FixTaskState): Promise<DiffStats> {
     return settle(() => {
       return diffBetween(this.checkedOutTip(task).files, this.tree);
+    });
+  }
+
+  public readFiles(
+    task: FixTaskState,
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    return settle(() => {
+      this.checkedOutTip(task);
+      const found = paths.flatMap((path) => {
+        const file = this.tree.get(path);
+        return file === undefined ? [] : [[path, file.content] as const];
+      });
+      return new Map(found);
     });
   }
 
@@ -107,7 +149,8 @@ export class FakeWorkspace implements Workspace {
         return undefined;
       }
       const before = this.commits.get(tip.parent ?? '')?.files ?? new Map<string, FakeFile>();
-      return Object.freeze({ sha: tip.sha, diff: diffBetween(before, tip.files) });
+      const diff = diffBetween(before, tip.files);
+      return Object.freeze({ sha: tip.sha, parent: tip.parent ?? '', diff });
     });
   }
 
@@ -156,6 +199,21 @@ export class FakeWorkspace implements Workspace {
 
   public readFile(path: string): string | undefined {
     return this.tree.get(path)?.content;
+  }
+
+  /** As the fixer would: changes a git setting, which no diff shows. */
+  public changeGitSetting(path: string): void {
+    this.changedSettings.add(path);
+  }
+
+  /** As the fixer would: creates a file that git ignores, which no diff shows. */
+  public createIgnoredFile(path: string): void {
+    this.newIgnored.add(path);
+  }
+
+  /** The tip of the default branch. */
+  public get baseSha(): string {
+    return this.tipOf(this.defaultBranch).sha;
   }
 
   /** The branch the working tree is on. */
@@ -260,20 +318,57 @@ function changedFile(
   const binary = before?.binary === true || after?.binary === true;
   const oldLines = binary ? [] : linesOf(before);
   const newLines = binary ? [] : linesOf(after);
-  const removedLines = without(oldLines, newLines);
-  const addedLines = without(newLines, oldLines);
+  const { hunks, removedLines, addedLines } = oneHunk(oldLines, newLines);
   const kind = after?.kind ?? before?.kind ?? 'regular';
+  const status = before === undefined ? 'added' : after === undefined ? 'deleted' : 'modified';
   return [
     {
       path,
+      status,
       kind,
       linesAdded: addedLines.length,
       linesDeleted: removedLines.length,
       addedLines,
       removedLines,
+      hunks,
       binary,
     },
   ];
+}
+
+/**
+ * The change as one hunk, from the first line that differs to the last: a coarser diff than git's for edits
+ * far apart, but numbered as git numbers a hunk.
+ */
+function oneHunk(
+  oldLines: readonly string[],
+  newLines: readonly string[],
+): { hunks: Hunk[]; removedLines: string[]; addedLines: string[] } {
+  let prefix = 0;
+  while (
+    prefix < Math.min(oldLines.length, newLines.length) &&
+    oldLines.at(prefix) === newLines.at(prefix)
+  ) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < Math.min(oldLines.length, newLines.length) - prefix &&
+    oldLines.at(-1 - suffix) === newLines.at(-1 - suffix)
+  ) {
+    suffix += 1;
+  }
+  const removedLines = oldLines.slice(prefix, oldLines.length - suffix);
+  const addedLines = newLines.slice(prefix, newLines.length - suffix);
+  const start = (count: number): number => (count === 0 ? prefix : prefix + 1);
+  const hunk = {
+    oldStart: start(removedLines.length),
+    oldCount: removedLines.length,
+    newStart: start(addedLines.length),
+    newCount: addedLines.length,
+  };
+  const changed = removedLines.length > 0 || addedLines.length > 0;
+  return { hunks: changed ? [hunk] : [], removedLines, addedLines };
 }
 
 /** The file's lines; a final newline ends the last line rather than starting an empty one. */
@@ -283,17 +378,4 @@ function linesOf(file: FakeFile | undefined): string[] {
     return [];
   }
   return (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n');
-}
-
-/** The lines left after taking out one match for each line of `other` (a multiset difference). */
-function without(lines: readonly string[], other: readonly string[]): string[] {
-  const unmatched = [...other];
-  return lines.filter((line) => {
-    const index = unmatched.indexOf(line);
-    if (index === -1) {
-      return true;
-    }
-    unmatched.splice(index, 1);
-    return false;
-  });
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CheckoutTestRunner } from '../../src/infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-maven-test-runner.ts';
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { GitCliWorkspace } from '../../src/infrastructure/git/git-cli-workspace.ts';
@@ -99,11 +100,20 @@ describe('no secret of the crew reaches a command line tool', () => {
       (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).findOpen(draft.branch),
     ],
     ['gh merge', (runner) => new GhCliPullRequestHost(runner, { repoSlug: 'a/b' }).merge(1, sha)],
-    ['mvn', (runner) => new MavenTestRunner(runner, { repoPath: '/repo' }).run()],
+    ['mvn', (runner) => new MavenTestRunner(runner, {}).runIn('/repo')],
     [
       'docker',
       (runner) =>
-        new DockerMavenTestRunner(runner, { repoPath: '/repo', localRepository: '/m2' }).run(),
+        new DockerMavenTestRunner(runner, { repoPath: '/repo', localRepository: '/m2' }).runIn(
+          '/checkout',
+        ),
+    ],
+    [
+      'git worktree',
+      (runner) =>
+        new CheckoutTestRunner(runner, { repoPath: '/repo' }, new MavenTestRunner(runner, {})).run(
+          sha,
+        ),
     ],
     ['tirion', (runner, runLog) => tirionFixer(runner, runLog).fix({ task: TASK, brief: 'Fix.' })],
   ])('not through %s, whether it works or fails', async (_tool, use) => {

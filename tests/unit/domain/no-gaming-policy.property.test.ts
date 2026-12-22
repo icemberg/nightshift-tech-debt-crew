@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { FixGamingError } from '../../../src/domain/errors.ts';
 import { NoGamingPolicy } from '../../../src/domain/policies/no-gaming-policy.ts';
 import { changedFile } from '../../support/diff.ts';
+import { fixContext } from '../../support/test-diffs.ts';
 
 const policy = new NoGamingPolicy();
+const CONTEXT = fixContext('src/main/java/F0.java');
 
 const markers = fc.oneof(
   fc.mixedCase(fc.constant('NOSONAR')),
@@ -53,13 +55,13 @@ describe('no-gaming properties', () => {
             }),
           );
 
-          const violations = policy.check({ files });
+          const violations = policy.check({ files }, CONTEXT);
 
           expect(
             violations.some((v) => v.rule === 'SUPPRESSION_ADDED' && v.path === pathOf(target)),
           ).toBe(true);
           expect(() => {
-            policy.assertWithin({ files });
+            policy.assertWithin({ files }, CONTEXT);
           }).toThrow(FixGamingError);
         },
       ),

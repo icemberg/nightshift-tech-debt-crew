@@ -14,6 +14,7 @@ import { FakeWorkspace } from '../support/fakes/fake-workspace.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from '../support/fakes/in-memory-task-ledger.ts';
+import { InMemoryTestBaselines } from '../support/fakes/in-memory-test-baselines.ts';
 import { listFileNames } from '../support/harness-fs.ts';
 import { clockContract } from './suites/clock-contract.ts';
 import { codeFixerContract } from './suites/code-fixer-contract.ts';
@@ -23,6 +24,7 @@ import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
+import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
 import { workspaceContract } from './suites/workspace-contract.ts';
 
@@ -43,6 +45,11 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   'pull-request-host': registerPullRequestHost,
   'quality-gate': registerQualityGate,
   'test-runner': registerTestRunner,
+  'test-baselines': () => {
+    testBaselinesContract('InMemoryTestBaselines', () =>
+      Promise.resolve({ port: new InMemoryTestBaselines(), driver: undefined }),
+    );
+  },
   'task-ledger': () => {
     taskLedgerContract('InMemoryTaskLedger', () =>
       Promise.resolve({ port: new InMemoryTaskLedger(), driver: undefined }),
@@ -125,6 +132,15 @@ function registerWorkspace(): void {
         },
         commitCount: (branch) => Promise.resolve(port.commitsOn(branch).length),
         remoteSha: (branch) => Promise.resolve(port.remoteSha(branch)),
+        changeGitSetting: () => {
+          port.changeGitSetting('.git/config');
+          return Promise.resolve('.git/config');
+        },
+        createIgnoredFile: (path) => {
+          port.createIgnoredFile(path);
+          return done();
+        },
+        fileExists: (path) => Promise.resolve(port.readFile(path) !== undefined),
       },
     });
   });
@@ -181,6 +197,7 @@ function registerTestRunner(): void {
           port.willReport(result);
           return done();
         },
+        commit: () => Promise.resolve('c'.repeat(40)),
       },
     });
   });

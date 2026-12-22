@@ -59,11 +59,13 @@ describe('the diff of two trees', { timeout: 60_000 }, () => {
       {
         path: 'New Name.java',
         previousPath: 'Old\tName.java',
+        status: 'renamed',
         kind: 'regular',
         linesAdded: 1,
         linesDeleted: 1,
         addedLines: ['line three'],
         removedLines: ['line 3'],
+        hunks: [{ oldStart: 4, oldCount: 1, newStart: 4, newCount: 1 }],
         binary: false,
       },
     ]);
@@ -75,12 +77,50 @@ describe('the diff of two trees', { timeout: 60_000 }, () => {
     expect(files).toEqual([
       {
         path: 'logo.png',
+        status: 'added',
         kind: 'regular',
         linesAdded: 0,
         linesDeleted: 0,
         addedLines: [],
         removedLines: [],
+        hunks: [],
         binary: true,
+      },
+    ]);
+  });
+
+  it('numbers each hunk as git does, and says which files were added, changed or deleted', async () => {
+    const lines = (...texts: string[]): string => `${texts.join('\n')}\n`;
+
+    const files = await diff(
+      [
+        { path: 'App.java', content: lines('a', 'b', 'c', 'd', 'e') },
+        { path: 'Gone.java', content: lines('x', 'y') },
+      ],
+      [
+        { path: 'App.java', content: lines('a', 'B', 'c', 'd', 'e', 'f') },
+        { path: 'New.java', content: lines('n') },
+      ],
+    );
+
+    expect(files.map(({ path, status, hunks }) => ({ path, status, hunks }))).toEqual([
+      {
+        path: 'App.java',
+        status: 'modified',
+        hunks: [
+          { oldStart: 2, oldCount: 1, newStart: 2, newCount: 1 },
+          { oldStart: 5, oldCount: 0, newStart: 6, newCount: 1 },
+        ],
+      },
+      {
+        path: 'Gone.java',
+        status: 'deleted',
+        hunks: [{ oldStart: 1, oldCount: 2, newStart: 0, newCount: 0 }],
+      },
+      {
+        path: 'New.java',
+        status: 'added',
+        hunks: [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: 1 }],
       },
     ]);
   });

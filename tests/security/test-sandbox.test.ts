@@ -8,27 +8,31 @@ import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-mav
 import { runInSandbox, SANDBOX_IMAGE } from '../../src/infrastructure/build/docker-sandbox.ts';
 import { withDockerDesktop } from '../../src/infrastructure/process/docker-desktop.ts';
 import { ProcessRunner } from '../../src/infrastructure/process/process-runner.ts';
-import { writeText } from '../support/harness-fs.ts';
+import { fileExists, writeText } from '../support/harness-fs.ts';
 import { ScriptedRunner } from '../support/scripted-runner.ts';
 import { TempFolders } from '../support/temp-folders.ts';
 
 // The target's tests run code the model changed. Assume that code is hostile.
 
 describe('the container for the tests of the target', () => {
-  it('gets no network, and nothing of this machine but its three mounts', async () => {
+  it('gets no network, and nothing of this machine but the checkout, the Maven repository and a folder for its reports', async () => {
     const runner = new ScriptedRunner({}, {});
     const options = { repoPath: resolve('/repo'), localRepository: resolve('/m2-host') };
 
-    await new DockerMavenTestRunner(runner, options).run();
+    await new DockerMavenTestRunner(runner, options).runIn(resolve('/checkout'));
 
     const args = runner.requests[1]?.args ?? [];
     const valuesOf = (flag: string) => args.filter((_arg, index) => args[index - 1] === flag);
     expect(valuesOf('--network')).toEqual(['none']);
-    expect(valuesOf('--mount').map((mount) => /target=.*$/.exec(mount)?.[0])).toEqual([
-      'target=/workspace',
-      'target=/workspace/.git,readonly',
-      'target=/m2,readonly',
+    expect(valuesOf('--mount').map((mount) => /source=(.*),target=.*$/.exec(mount)?.[0])).toEqual([
+      `source=${resolve('/checkout')},target=/workspace`,
+      `source=${join(resolve('/checkout'), '.git')},target=/workspace/.git,readonly`,
+      `source=${resolve('/m2-host')},target=/m2,readonly`,
+      expect.stringMatching(
+        /^source=.*nightshift-[^,]*,target=\/workspace\/target\/surefire-reports$/,
+      ),
     ]);
+    expect(args.join(' ')).not.toContain(resolve('/repo'));
     expect(valuesOf('--env')).toEqual(['HOME=/tmp']);
     const flags = args.slice(0, args.indexOf(SANDBOX_IMAGE)).join(' ');
     expect(flags).not.toMatch(/--privileged|--cap-add|--volume|-v |docker\.sock|--env-file|--pid /);
@@ -54,6 +58,7 @@ describe.skipIf(!hasImage)('the same container on real Docker', { timeout: 180_0
     writeText(join(root, secret), 'a sign-in');
     writeText(join(root, 'repo', '.git', 'config'), '[core]\n');
     writeText(join(root, 'm2', 'a.jar'), 'x');
+    writeText(join(root, 'reports', '.keep'), '');
     const script = [
       'can() { if "$@" >/dev/null 2>&1; then echo yes; else echo no; fi; }',
       'echo "is root: $(can test "$(id -u)" = 0)"',
@@ -68,11 +73,14 @@ describe.skipIf(!hasImage)('the same container on real Docker', { timeout: 180_0
       'echo "write Maven repository: $(can touch /m2/x)"',
       'echo "write repository: $(can touch /workspace/x)"',
       'echo "write target: $(can touch /workspace/target/x)"',
+      'echo "write reports: $(can touch /workspace/target/surefire-reports/TEST-x.xml)"',
     ].join('\n');
 
     const { exitCode, stdout } = await runInSandbox(docker, {
       purpose: 'tests',
       repoPath: join(root, 'repo'),
+      workTree: join(root, 'repo'),
+      reportsFolder: join(root, 'reports'),
       localRepository: join(root, 'm2'),
       timeoutSeconds: 60,
       command: ['sh', '-c', script],
@@ -91,7 +99,11 @@ describe.skipIf(!hasImage)('the same container on real Docker', { timeout: 180_0
       'write Maven repository: no',
       'write repository: yes',
       'write target: yes',
+      'write reports: yes',
     ]);
     expect(exitCode).toBe(0);
+    // The reports reach this machine through their own mount, inside the build output kept in memory.
+    expect(fileExists(join(root, 'reports', 'TEST-x.xml'))).toBe(true);
+    expect(fileExists(join(root, 'repo', 'target', 'x'))).toBe(false);
   });
 });

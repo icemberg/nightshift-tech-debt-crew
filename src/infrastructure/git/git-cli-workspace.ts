@@ -2,10 +2,16 @@ import { PermanentError } from '../../domain/errors.ts';
 import type { FixTaskState } from '../../domain/model/fix-task.ts';
 import { assertPublishable, BRANCH_PREFIX } from '../../domain/policies/branch-policy.ts';
 import type { DiffStats } from '../../domain/policies/fix-limits.ts';
-import type { AttemptCommit, PublishResult, Workspace } from '../../domain/ports/workspace.ts';
+import type {
+  AttemptCommit,
+  HiddenChanges,
+  PublishResult,
+  Workspace,
+} from '../../domain/ports/workspace.ts';
 import type { CommandRunner } from '../process/process-runner.ts';
 import { GitCli } from './git-cli.ts';
 import { GitRepository } from './git-repository.ts';
+import { readGitSettings, restoreGitSettings, type GitSettings } from './git-settings.ts';
 
 const ATTEMPT_TRAILER = 'Nightshift-Attempt';
 
@@ -26,6 +32,13 @@ interface PreparedBranch {
   readonly checkedTree: string | undefined;
 }
 
+/** What watchHiddenChanges noted for an attempt. */
+interface Watched {
+  readonly attempt: string;
+  readonly settings: GitSettings;
+  readonly ignored: ReadonlySet<string>;
+}
+
 /**
  * The target repository through the git command line. It trusts nothing the fixer could have changed
  * in the repository: before it reads or commits anything, it points HEAD, the branch and the index
@@ -33,12 +46,15 @@ interface PreparedBranch {
  */
 export class GitCliWorkspace implements Workspace {
   readonly #repository: GitRepository;
+  readonly #repoPath: string;
   readonly #defaultBranch: string;
   readonly #ownCommits = new Set<string>();
   #prepared: PreparedBranch | undefined;
+  #watched: Watched | undefined;
 
   public constructor(runner: CommandRunner, options: GitCliWorkspaceOptions) {
     this.#repository = new GitRepository(new GitCli({ runner, repoPath: options.repoPath }));
+    this.#repoPath = options.repoPath;
     this.#defaultBranch = options.defaultBranch;
   }
 
@@ -57,6 +73,32 @@ export class GitCliWorkspace implements Workspace {
     this.#prepared = { branch, attempt, base, commit, checkedTree: undefined };
   }
 
+  public async watchHiddenChanges(task: FixTaskState): Promise<void> {
+    const { attempt } = this.#preparedFor(task);
+    const settings = await readGitSettings(this.#repoPath);
+    const ignored = new Set(await this.#repository.ignoredFiles());
+    this.#watched = { attempt, settings, ignored };
+  }
+
+  /** Settings first: the git commands that list and remove ignored files must not read the fixer's. */
+  public async undoHiddenChanges(task: FixTaskState): Promise<HiddenChanges> {
+    const { attempt } = this.#preparedFor(task);
+    const watched = this.#watched;
+    if (watched?.attempt !== attempt) {
+      const detail = `Nothing was watched for attempt ${attempt}; call watchHiddenChanges first`;
+      throw new PermanentError('NOT_WATCHED', detail);
+    }
+    const gitSettings = await restoreGitSettings(this.#repoPath, watched.settings);
+    const now = await this.#repository.ignoredFiles();
+    const ignoredFiles = now.filter((path) => !watched.ignored.has(path));
+    await this.#repository.removeIgnored(ignoredFiles);
+    this.#watched = undefined;
+    return Object.freeze({
+      gitSettings: Object.freeze([...gitSettings]),
+      ignoredFiles: Object.freeze(ignoredFiles),
+    });
+  }
+
   public async diffStats(task: FixTaskState): Promise<DiffStats> {
     const prepared = this.#preparedFor(task);
     const expected = expectedCommit(prepared);
@@ -64,6 +106,19 @@ export class GitCliWorkspace implements Workspace {
     const diff = await this.#repository.diff(expected, checkedTree);
     this.#prepared = { ...prepared, checkedTree };
     return diff;
+  }
+
+  public async readFiles(
+    task: FixTaskState,
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const { checkedTree, commit, branch } = this.#preparedFor(task);
+    const tree = checkedTree ?? commit;
+    if (tree === undefined) {
+      const detail = `Nothing on ${branch} was checked yet; call diffStats first`;
+      throw new PermanentError('NOTHING_CHECKED', detail);
+    }
+    return this.#repository.readFiles(tree, paths);
   }
 
   public async commitFix(task: FixTaskState, message: string): Promise<string> {
@@ -97,8 +152,9 @@ export class GitCliWorkspace implements Workspace {
     }
     const { commit } = prepared;
     const { parents } = await this.#repository.factsOf(commit, ATTEMPT_TRAILER);
-    const diff = await this.#repository.diff(parents[0] ?? prepared.base, commit);
-    return Object.freeze({ sha: commit, diff });
+    const parent = parents[0] ?? prepared.base;
+    const diff = await this.#repository.diff(parent, commit);
+    return Object.freeze({ sha: commit, parent, diff });
   }
 
   public async reset(task: FixTaskState): Promise<void> {

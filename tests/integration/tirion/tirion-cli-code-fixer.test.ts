@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { PermanentError, TransientError } from '../../../src/domain/errors.ts';
 import { nightSpend } from '../../../src/domain/policies/budget.ts';
+import { MAX_LINES_FROM_ISSUE } from '../../../src/domain/policies/issue-locality.ts';
 import type { FixOutcome } from '../../../src/domain/ports/code-fixer.ts';
 import type { ProcessResult } from '../../../src/infrastructure/process/process-runner.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
@@ -90,9 +91,15 @@ describe('TirionCliCodeFixer with fake tirion', { timeout: 60_000 }, () => {
   });
 
   it('tells Tirion to run nothing, because the crew tests the change afterwards', () => {
-    expect(INSTRUCTIONS).toContain('Prompt version: 3\n');
+    expect(INSTRUCTIONS).toContain('Prompt version: 4\n');
     expect(INSTRUCTIONS).toContain('Do not run builds, tests or any other command');
     expect(INSTRUCTIONS).toMatch(/crew compiles and tests your change\s+afterwards/);
+  });
+
+  it('tells Tirion the limits that code checks, with the same number', () => {
+    expect(INSTRUCTIONS).toContain(`within ${String(MAX_LINES_FROM_ISSUE)} lines of the line`);
+    expect(INSTRUCTIONS).toContain('Never change a value that an assertion expects');
+    expect(INSTRUCTIONS).toContain('do not touch any file under `src/test`');
   });
 
   it.each([0, 75])('removes the prompt file after exit %i', async (exitCode) => {

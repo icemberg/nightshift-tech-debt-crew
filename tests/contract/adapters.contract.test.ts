@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import type { TestRunner } from '../../src/domain/ports/test-runner.ts';
+import {
+  CheckoutTestRunner,
+  type FolderTestRunner,
+} from '../../src/infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../../src/infrastructure/build/docker-maven-test-runner.ts';
 import { MavenTestRunner } from '../../src/infrastructure/build/maven-test-runner.ts';
 import { SystemClock } from '../../src/infrastructure/clock/system-clock.ts';
@@ -12,6 +15,7 @@ import { JsonlRunLog } from '../../src/infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../../src/infrastructure/logging/secret-redactor.ts';
 import type { CommandRunner } from '../../src/infrastructure/process/process-runner.ts';
 import { FileTaskLedger } from '../../src/infrastructure/persistence/file-task-ledger.ts';
+import { FileTestBaselines } from '../../src/infrastructure/persistence/file-test-baselines.ts';
 import { MarkdownReportPublisher } from '../../src/infrastructure/report/markdown-report-publisher.ts';
 import { SonarCloudIssueSource } from '../../src/infrastructure/sonar/sonar-cloud-issue-source.ts';
 import { SonarCloudQualityGate } from '../../src/infrastructure/sonar/sonar-cloud-quality-gate.ts';
@@ -27,7 +31,13 @@ import { runnerWith } from '../support/fake-tools.ts';
 import { FixedClock } from '../support/fakes/fixed-clock.ts';
 import { InMemoryRunLog } from '../support/fakes/in-memory-run-log.ts';
 import { gitWorkspace } from '../support/git-workspace.ts';
-import { fileExists, makeTempDir, readSourcesUnder, removeTree } from '../support/harness-fs.ts';
+import {
+  appendText,
+  fileExists,
+  makeTempDir,
+  readSourcesUnder,
+  removeTree,
+} from '../support/harness-fs.ts';
 import { connectionTo, retryingHttp, startStubSonar, toApiIssue } from '../support/sonar.ts';
 import { TempGitRepo } from '../support/temp-git-repo.ts';
 import { tirionFixer, tirionResult } from '../support/tirion.ts';
@@ -39,6 +49,7 @@ import { qualityGateContract } from './suites/quality-gate-contract.ts';
 import { reportPublisherContract } from './suites/report-publisher-contract.ts';
 import { runLogContract } from './suites/run-log-contract.ts';
 import { taskLedgerContract } from './suites/task-ledger-contract.ts';
+import { testBaselinesContract } from './suites/test-baselines-contract.ts';
 import { testRunnerContract } from './suites/test-runner-contract.ts';
 import { workspaceContract } from './suites/workspace-contract.ts';
 
@@ -53,6 +64,7 @@ const CONTRACTS: Readonly<Record<string, () => void>> = {
   workspace: registerWorkspace,
   'pull-request-host': registerPullRequestHost,
   'test-runner': registerTestRunners,
+  'test-baselines': registerTestBaselines,
   'code-fixer': registerCodeFixer,
   'run-log': registerRunLog,
   'issue-source': registerIssueSource,
@@ -121,6 +133,14 @@ function registerReportPublisher(): void {
   });
 }
 
+function registerTestBaselines(): void {
+  testBaselinesContract('FileTestBaselines', () => {
+    const folder = tempFolder();
+    const port = new FileTestBaselines(join(folder.path, 'test-baselines'), new FixedClock());
+    return Promise.resolve({ port, driver: undefined, cleanup: folder.cleanup });
+  });
+}
+
 function registerTaskLedger(): void {
   taskLedgerContract('FileTaskLedger', () => {
     const folder = tempFolder();
@@ -147,6 +167,15 @@ function registerWorkspace(): void {
           },
           commitCount: (branch) => repo.commitCount(`origin/${defaultBranch}..${branch}`),
           remoteSha: (branch) => repo.originSha(branch),
+          changeGitSetting: () => {
+            appendText(join(repo.workDir, '.git', 'config'), '[filter "x"]\n\tclean = cat\n');
+            return Promise.resolve('.git/config');
+          },
+          createIgnoredFile: (path) => {
+            repo.writeFile(path, 'built\n');
+            return Promise.resolve();
+          },
+          fileExists: (path) => Promise.resolve(fileExists(join(repo.workDir, path))),
         },
         cleanup: () => {
           repo.cleanup();
@@ -202,42 +231,46 @@ function registerPullRequestHost(): void {
 }
 
 function registerTestRunners(): void {
+  registerTestRunner('CheckoutTestRunner with MavenTestRunner', 'mvn', (runner) => {
+    return new MavenTestRunner(runner, {});
+  });
   registerTestRunner(
-    'MavenTestRunner',
-    'mvn',
-    (runner, repoPath) => new MavenTestRunner(runner, { repoPath }),
-  );
-  registerTestRunner(
-    'DockerMavenTestRunner',
+    'CheckoutTestRunner with DockerMavenTestRunner',
     'docker',
-    (runner, repoPath) =>
-      new DockerMavenTestRunner(runner, { repoPath, localRepository: repoPath }),
+    (runner, repoPath) => {
+      return new DockerMavenTestRunner(runner, { repoPath, localRepository: repoPath });
+    },
   );
 }
 
 function registerTestRunner(
   name: string,
   bin: 'mvn' | 'docker',
-  create: (runner: CommandRunner, repoPath: string) => TestRunner,
+  create: (runner: CommandRunner, repoPath: string) => FolderTestRunner,
 ): void {
   testRunnerContract(
     name,
-    () => {
+    async () => {
       const fakes = installFakeBinaries();
-      return Promise.resolve({
-        port: create(runnerWith(fakes), fakes.dir),
+      const repo = await TempGitRepo.create();
+      const runner = runnerWith(fakes);
+      const repoPath = repo.workDir;
+      return {
+        port: new CheckoutTestRunner(runner, { repoPath }, create(runner, repoPath)),
         driver: {
           willReport: ({ status, output }) => {
             const exitCode = status === 'PASSED' ? 0 : 1;
             fakes.setScenario(bin, { rules: [{ args: [], exitCode, stdout: output }] });
             return Promise.resolve();
           },
+          commit: async () => (await repo.git(['rev-parse', 'HEAD'])).trim(),
         },
         cleanup: () => {
           fakes.cleanup();
+          repo.cleanup();
           return Promise.resolve();
         },
-      });
+      };
     },
     { timeout: 60_000 },
   );

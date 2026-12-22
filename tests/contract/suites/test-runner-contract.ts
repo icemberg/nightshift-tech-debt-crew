@@ -9,6 +9,8 @@ export interface TestRunnerDriver {
     readonly status: 'PASSED' | 'FAILED';
     readonly output: string;
   }): Promise<void>;
+  /** A commit of the target to run the tests of. */
+  commit(): Promise<string>;
 }
 
 export function testRunnerContract(
@@ -24,7 +26,7 @@ export function testRunnerContract(
       const output = `Tests run: 3, verdict ${status}`;
       await driver.willReport({ status, output });
 
-      const result = await port.run();
+      const result = await port.run(await driver.commit());
 
       expect(result.status).toBe(status);
       expect(result.output).toContain(output);
@@ -33,10 +35,11 @@ export function testRunnerContract(
     it('gives the same verdict when run again', async () => {
       const { port, driver } = subject();
       await driver.willReport({ status: 'FAILED', output: 'Tests run: 3, Failures: 1' });
+      const commit = await driver.commit();
 
-      const first = await port.run();
+      const first = await port.run(commit);
 
-      expect((await port.run()).status).toBe(first.status);
+      expect((await port.run(commit)).status).toBe(first.status);
     });
   });
 }

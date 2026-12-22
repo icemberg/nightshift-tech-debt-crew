@@ -151,6 +151,38 @@ publish.
 > (§5.10) that kills the shift process at every event boundary on both Linux and Windows and
 > checks the final state equals an uninterrupted run. Add both to CI.
 
+## Step 8b: A crew that heals itself, explains itself, and a README to match
+
+Why: on the night of 2026-12-21 the network dropped for a few seconds, the three quick tries were used up and a
+Scout round was lost for 30 minutes. A review also showed that a fix could change an expected value and pass.
+
+Eight commits, in this order. Each has its tests, written first, and a green `npm run check`, and is reviewed before
+the next one starts.
+
+1. **H, loopholes in the checks of a fix.** Tests run on a clean checkout of the exact commit; new ignored files and
+   changed git settings are found and undone; `NoGamingPolicy` refuses weakened tests; the surefire counts are
+   compared with the base commit; a fix must be near its issue.
+2. **D, pull requests that explain the fix.** The Fixer describes the fix through a tool, and code builds the title and
+   body from inert text. A human hand-over gets a comment and the label `needs-human`.
+   `describe-prs --night <date>` shows what it would change on that night's pull requests, and writes only with
+   `--apply`.
+3. **A, wait out an outage.** When a service is down, the shift waits and takes the same task again, without using an
+   attempt or counting for the breaker. One retry layer for failures. A rate limit (HTTP 429 or `Retry-After`, from
+   SonarQube, GitHub or gh) is no failure: wait as long as asked, then go on. The gate deadline leaves waits out.
+4. **B, one shift at a time, and resume after a crash.** A lock with a token on a pipe or socket; `resume` goes on only
+   after a crash; `stop` asks the running shift to stop exactly as Ctrl+C does; `autostart install | remove | status`
+   registers a scheduled task that shows no window (`conhost.exe --headless`), with no stored password and no
+   administrator rights. The note of git's settings (H) must survive a crash too.
+5. **E, one answer per problem.** The Fixer and the Verifier see how earlier issues of the same rule ended tonight. A
+   claim that SonarQube is wrong is marked as unverified.
+6. **F, a morning report a person can act on.** Times, waits and spend from code; hand-overs grouped by rule; no numbers
+   or file names from the Reporter. A Tirion run of unknown cost is charged `TIRION_MAX_MODEL_REQUESTS` times
+   `TIRION_MAX_USD_PER_REQUEST` (default 0.005), as covered when tonight's last priced Tirion run was fully covered,
+   else as billable. The same evidence decides whether a run gets a cost cap.
+7. **C, learn from the results.** A rule that keeps failing is left out for the rest of the night. An issue handed to a
+   human stays out until SonarQube updates it. SonarQube is asked only for `ALLOWED_RULES`.
+8. **G, README.** It describes only what the code does, and tests check its links and its configuration table.
+
 ## Step 9: SonarQube CI analysis and nightly jobs
 
 > Add the sonar stage (SonarQube Cloud scan with lcov coverage) and sonar-project.properties, and

@@ -35,13 +35,21 @@ const IN_MEMORY = [
   ...['--tmpfs', '/workspace/target:rw,nosuid,nodev,mode=1777,size=512m'],
 ];
 
+/** Where surefire writes its reports in the container: inside the build output kept in memory. */
+const REPORTS_TARGET = '/workspace/target/surefire-reports';
+
 export interface SandboxRun {
   /**
    * `tests` runs code the model changed: no network, and a read-only Maven repository. `prefetch` fills that
    * repository with network, so it may only ever run code of the default branch.
    */
   readonly purpose: 'tests' | 'prefetch';
+  /** The target repository. It names the container, so a leftover of an earlier run is found again. */
   readonly repoPath: string;
+  /** The folder the container works in: a checkout or a clone of the target, never the target itself. */
+  readonly workTree: string;
+  /** A folder of this run where surefire may write its reports, beside the build output kept in memory. */
+  readonly reportsFolder?: string | undefined;
   readonly localRepository: string;
   readonly timeoutSeconds: number;
   readonly command: readonly string[];
@@ -82,17 +90,18 @@ function containerName({ purpose, repoPath }: SandboxRun): string {
 }
 
 function runArgs(name: string, run: SandboxRun): readonly string[] {
-  const { purpose, repoPath, localRepository, timeoutSeconds, command } = run;
+  const { purpose, workTree, reportsFolder, localRepository, timeoutSeconds, command } = run;
   const isPrefetch = purpose === 'prefetch';
   return [
     ...['run', '--rm', '--init', '--pull', 'never', '--name', name],
     ...['--network', isPrefetch ? 'bridge' : 'none', ...LIMITS],
     ...['--user', containerUser(process.getuid?.(), process.getgid?.())],
     ...['--env', 'HOME=/tmp', '--workdir', '/workspace', ...IN_MEMORY],
-    ...mount(repoPath, '/workspace', 'writable'),
+    ...mount(workTree, '/workspace', 'writable'),
     // Else a test could change the git settings that the crew's own git reads outside the container.
-    ...mount(join(repoPath, '.git'), '/workspace/.git', 'readonly'),
+    ...mount(join(workTree, '.git'), '/workspace/.git', 'readonly'),
     ...mount(localRepository, '/m2', isPrefetch ? 'writable' : 'readonly'),
+    ...(reportsFolder === undefined ? [] : mount(reportsFolder, REPORTS_TARGET, 'writable')),
     ...['--entrypoint', 'timeout', SANDBOX_IMAGE, '--kill-after=10', String(timeoutSeconds)],
     ...command,
   ];

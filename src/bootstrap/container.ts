@@ -18,6 +18,7 @@ import type { CodeFixer } from '../domain/ports/code-fixer.ts';
 import type { ReportPublisher } from '../domain/ports/report-publisher.ts';
 import type { RunLog } from '../domain/ports/run-log.ts';
 import type { TestRunner } from '../domain/ports/test-runner.ts';
+import { CheckoutTestRunner } from '../infrastructure/build/checkout-test-runner.ts';
 import { DockerMavenTestRunner } from '../infrastructure/build/docker-maven-test-runner.ts';
 import { MavenPrefetch } from '../infrastructure/build/maven-prefetch.ts';
 import { localRepositoryArgs, MavenTestRunner } from '../infrastructure/build/maven-test-runner.ts';
@@ -30,6 +31,7 @@ import { RetryingHttpClient } from '../infrastructure/http/retrying-http-client.
 import { JsonlRunLog } from '../infrastructure/logging/jsonl-run-log.ts';
 import { SecretRedactor } from '../infrastructure/logging/secret-redactor.ts';
 import { FileTaskLedger } from '../infrastructure/persistence/file-task-ledger.ts';
+import { FileTestBaselines } from '../infrastructure/persistence/file-test-baselines.ts';
 import type { Environment } from '../infrastructure/process/child-environment.ts';
 import { withDockerDesktop } from '../infrastructure/process/docker-desktop.ts';
 import { ProcessRunner, type CommandRunner } from '../infrastructure/process/process-runner.ts';
@@ -140,6 +142,7 @@ function createPorts(config: Config, platform: Platform, night: string): CrewPor
     }),
     fixer: createFixer(config, runner, runLog),
     testRunner: createTestRunner(config, runner),
+    testBaselines: new FileTestBaselines(join(config.STATE_DIR, 'test-baselines'), clock),
     pullRequests: new GhCliPullRequestHost(runner, { repoSlug }),
     publisher: createPublisher(config, clock, night),
   };
@@ -147,9 +150,11 @@ function createPorts(config: Config, platform: Platform, night: string): CrewPor
 
 function createTestRunner(config: Config, runner: CommandRunner): TestRunner {
   const { TARGET_REPO_PATH: repoPath, MAVEN_REPO_LOCAL: localRepository } = config;
-  return config.TEST_SANDBOX === 'local'
-    ? new MavenTestRunner(runner, { repoPath, localRepository })
-    : new DockerMavenTestRunner(runner, { repoPath, localRepository: sandboxRepository(config) });
+  const tests =
+    config.TEST_SANDBOX === 'local'
+      ? new MavenTestRunner(runner, { localRepository })
+      : new DockerMavenTestRunner(runner, { repoPath, localRepository: sandboxRepository(config) });
+  return new CheckoutTestRunner(runner, { repoPath }, tests);
 }
 
 /** Fetches what the sandbox needs offline; undefined when the tests run without it. */

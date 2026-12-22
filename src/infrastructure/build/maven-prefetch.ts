@@ -60,7 +60,8 @@ export class MavenPrefetch {
   async #fill(clone: string): Promise<void> {
     const result = await runInSandbox(this.#docker, {
       purpose: 'prefetch',
-      repoPath: clone,
+      repoPath: this.#options.repoPath,
+      workTree: clone,
       localRepository: this.#options.localRepository,
       timeoutSeconds: TIMEOUT_SECONDS,
       command: ['mvn', ...MAVEN_ARGS, LOCAL_REPOSITORY_ARG, 'test'],

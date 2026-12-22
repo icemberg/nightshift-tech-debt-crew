@@ -100,10 +100,13 @@ describe('FixIssue', () => {
   it('fails the attempt when the commit found after a crash changed no file', async () => {
     const world = aWorld();
     await world.ledger.save((await queueTask(world)).transition({ type: 'start_fix' }, NOW));
-    const found = { sha: 'a'.repeat(40), diff: { files: [] } };
+    const found = { sha: 'a'.repeat(40), parent: 'b'.repeat(40), diff: { files: [] } };
     const workspace: Workspace = {
       prepareBranch: (task) => world.workspace.prepareBranch(task),
+      watchHiddenChanges: (task) => world.workspace.watchHiddenChanges(task),
+      undoHiddenChanges: (task) => world.workspace.undoHiddenChanges(task),
       diffStats: (task) => world.workspace.diffStats(task),
+      readFiles: (task, paths) => world.workspace.readFiles(task, paths),
       commitFix: (task, message) => world.workspace.commitFix(task, message),
       attemptCommit: () => Promise.resolve(found),
       reset: (task) => world.workspace.reset(task),
@@ -201,6 +204,76 @@ describe('FixIssue', () => {
     expect(result.status).toBe('NEEDS_HUMAN');
     expect(result.reason).toContain('NoGamingPolicy: ');
     expect(result.reason).toContain('FixLimits: ".env"');
+  });
+
+  it('hands the task to a human when the fixer changed git settings, whatever it says', async () => {
+    const world = await fixedWorld();
+    world.fixer.willRun({
+      gitSettings: ['.git/config'],
+      ignoredFiles: ['a.log'],
+      outcome: { status: 'FAILED', summary: 'gave up' },
+    });
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+    expect(result).toMatchObject({ status: 'NEEDS_HUMAN', outcome: 'REJECTED' });
+    expect(result.reason).toContain(
+      'git\'s own settings, which a diff does not show: ".git/config"',
+    );
+    const rejected = (await world.runLog.readAll()).find(({ event }) => event === 'fix.rejected');
+    expect(rejected?.data).toMatchObject({ rules: ['GIT_TAMPERED'] });
+  });
+
+  it('sends a fix that made ignored files back, and names them', async () => {
+    const world = await fixedWorld();
+    const ignoredFiles = Array.from({ length: 12 }, (_, n) => `${String(n)}.log`);
+    world.fixer.willRun({ edits: { [APP]: APP_FIXED }, ignoredFiles });
+
+    const result = await fixIssue(world, { maxUntrustedTextChars: 1_000 }).execute({
+      key: 'AX-1',
+      brief: BRIEF,
+      attempt: 1,
+    });
+
+    expect(result).toMatchObject({ status: 'RETRYABLE', outcome: 'REJECTED' });
+    expect(result.reason).toContain('files that git ignores');
+    expect(result.reason).toContain('"0.log"');
+    expect(result.reason).toContain('"9.log" and 2 more');
+    expect(world.workspace.commitsOn('nightshift/AX-1')).toEqual([]);
+  });
+
+  it('remembers what a failed try of the fixer changed beside the diff', async () => {
+    const world = await fixedWorld();
+    world.fixer.willRun(
+      { error: transient(), gitSettings: ['.git/info/exclude'] },
+      { edits: { [APP]: APP_FIXED } },
+    );
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toContain('.git/info/exclude');
+  });
+
+  it('sends a fix that leaves the file of the issue alone back', async () => {
+    const world = await fixedWorld();
+    world.fixer.willRun({ edits: { 'src/main/java/Other.java': 'class Other {}\n' } });
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+    expect(result).toMatchObject({ status: 'RETRYABLE', outcome: 'REJECTED' });
+    expect(result.reason).toContain(`The fix does not change "${APP}", where the issue is`);
+  });
+
+  it('hands the task to a human when its last attempt is sent back', async () => {
+    const world = aWorld();
+    await queueTask(world, 'AX-1', 1);
+    world.fixer.willRun({ edits: { 'src/main/java/Other.java': 'class Other {}\n' } });
+
+    const result = await fixIssue(world).execute({ key: 'AX-1', brief: BRIEF, attempt: 1 });
+
+    expect(result.status).toBe('NEEDS_HUMAN');
+    expect(result.reason).toMatch(/^Attempts exhausted \(1 of 1\)/);
   });
 
   it('retries a transient fixer failure from a clean tree', async () => {

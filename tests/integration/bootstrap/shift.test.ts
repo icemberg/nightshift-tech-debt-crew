@@ -91,7 +91,8 @@ describe('the shift command', { timeout: 180_000 }, () => {
     expect(await target.repo.originBranches()).toEqual(['main']);
     const gh = target.fakes.calls().filter(({ bin }) => bin === 'gh');
     expect(new Set(gh.map(({ args }) => args.slice(0, 2).join(' ')))).toEqual(new Set(['pr list']));
-    expect(target.fakes.calls().filter(({ bin }) => bin === 'mvn')).toHaveLength(2);
+    // Two fixes, and once the commit both were made on, for its test counts.
+    expect(target.fakes.calls().filter(({ bin }) => bin === 'mvn')).toHaveLength(3);
     expect(fileExists(join(target.runsDir, CLI_NIGHT))).toBe(false);
     expect(fileExists(join(target.runsDir, `${CLI_NIGHT}-dry-run`, 'morning-report.md'))).toBe(
       true,
@@ -137,7 +138,8 @@ describe('the shift command', { timeout: 180_000 }, () => {
       const calls = target.fakes.calls();
       expect(calls.filter(({ bin }) => bin === 'mvn')).toEqual([]);
       const runs = calls.filter(({ bin, args }) => bin === 'docker' && args[0] === 'run');
-      expect(runs).toHaveLength(2);
+      // Two fixes, and once the commit both were made on, for its test counts.
+      expect(runs).toHaveLength(3);
       expect(runs.every(({ args }) => args.includes('none'))).toBe(true);
       expect(printed.join('\n')).not.toContain('Warning');
     });

@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { ChangedFile } from '../../../src/domain/policies/fix-limits.ts';
 import { NoGamingPolicy } from '../../../src/domain/policies/no-gaming-policy.ts';
 import { changedFile } from '../../support/diff.ts';
+import { fixContext } from '../../support/test-diffs.ts';
 
 const policy = new NoGamingPolicy();
+const CONTEXT = fixContext('src/test/java/AppTest.java');
 
 function violationsFor(...files: ChangedFile[]) {
-  return policy.check({ files });
+  return policy.check({ files }, CONTEXT);
 }
 
 function replacing(removed: readonly string[], added: readonly string[]): ChangedFile {
@@ -23,7 +25,7 @@ describe('NoGamingPolicy accepts fair fixes', () => {
 
     expect(violationsFor(fix)).toEqual([]);
     expect(() => {
-      policy.assertWithin({ files: [fix] });
+      policy.assertWithin({ files: [fix] }, CONTEXT);
     }).not.toThrow();
   });
 
@@ -39,8 +41,10 @@ describe('NoGamingPolicy accepts fair fixes', () => {
     ).toEqual([]);
   });
 
-  it('accepts editing an assertion line', () => {
-    expect(violationsFor(replacing(['assertEquals(1, x);'], ['assertEquals(2, x);']))).toEqual([]);
+  it('accepts editing an assertion line that keeps its values', () => {
+    expect(
+      violationsFor(replacing(['assertEquals(1, x);'], ['assertEquals(1, x, "the count");'])),
+    ).toEqual([]);
   });
 
   it('accepts replacing assertTrue(a == b) with assertEquals(a, b)', () => {

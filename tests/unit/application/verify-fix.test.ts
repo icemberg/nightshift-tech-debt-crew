@@ -12,6 +12,7 @@ import type { Workspace } from '../../../src/domain/ports/workspace.ts';
 import { rejectionOf } from '../../contract/suites/contract.ts';
 import { taskIn } from '../../support/domain.ts';
 import { FakePullRequestHost } from '../../support/fakes/fake-pull-request-host.ts';
+import { InMemoryTestBaselines } from '../../support/fakes/in-memory-test-baselines.ts';
 import {
   VERIFY_DEFAULTS,
   analysis,
@@ -31,7 +32,10 @@ function pushingOther(world: World): Workspace {
   const { workspace } = world;
   return {
     prepareBranch: (task) => workspace.prepareBranch(task),
+    watchHiddenChanges: (task) => workspace.watchHiddenChanges(task),
+    undoHiddenChanges: (task) => workspace.undoHiddenChanges(task),
     diffStats: (task) => workspace.diffStats(task),
+    readFiles: (task, paths) => workspace.readFiles(task, paths),
     commitFix: (task, message) => workspace.commitFix(task, message),
     attemptCommit: (task) => workspace.attemptCommit(task),
     reset: (task) => workspace.reset(task),
@@ -135,6 +139,67 @@ describe('VerifyFix', () => {
     expect(result.reason).toHaveLength(VERIFY_DEFAULTS.maxUntrustedTextChars);
     expect(world.workspace.pushes()).toEqual([]);
     expect(world.pullRequests.pullRequests()).toEqual([]);
+  });
+
+  describe('compares the test counts with the base commit', () => {
+    const passed = (tests: number, skipped: number) =>
+      ({ status: 'PASSED', output: '', counts: { tests, skipped } }) as const;
+
+    /** A fixed task whose base commit has no saved counts yet. */
+    async function uncounted(): Promise<{ world: World; sha: string; base: string }> {
+      const world = { ...aWorld(), testBaselines: new InMemoryTestBaselines() };
+      return { world, sha: await fixedTask(world), base: world.workspace.baseSha };
+    }
+
+    it.each([
+      ['fewer tests ran', passed(9, 2), 'FEWER_TESTS_RUN'],
+      ['more tests were skipped', passed(10, 3), 'MORE_TESTS_SKIPPED'],
+    ])('hands the task to a human when %s, and pushes nothing', async (_what, after, rule) => {
+      const { world, sha, base } = await uncounted();
+      world.testRunner.willReportFor(base, passed(10, 2));
+      world.testRunner.willReportFor(sha, after);
+
+      const result = await verifyFix(world).execute({ key: 'AX-1' });
+
+      expect(result.status).toBe('NEEDS_HUMAN');
+      expect(result.reason).toMatch(
+        /^NoGamingPolicy: .*on the base commit 10 ran and 2 were skipped/,
+      );
+      const events = await world.runLog.readAll();
+      expect(events.find(({ event }) => event === 'verify.tests_weakened')?.data).toMatchObject({
+        rules: [rule],
+      });
+      expect(world.workspace.pushes()).toEqual([]);
+    });
+
+    it('runs the tests of the recorded commit, and those of its base only once', async () => {
+      const { world, sha, base } = await uncounted();
+      const dryRun = verifyFix(world, { dryRun: true });
+
+      await dryRun.execute({ key: 'AX-1' });
+      await dryRun.execute({ key: 'AX-1' });
+
+      expect(world.testRunner.commits()).toEqual([sha, base, sha]);
+    });
+
+    it.each(['FAILED', 'TIMED_OUT'] as const)(
+      'saves no counts and blames no fix when the tests of the base end %s',
+      async (status) => {
+        const { world, base } = await uncounted();
+        world.testRunner.willReportFor(base, {
+          status,
+          output: '',
+          counts: { tests: 0, skipped: 0 },
+        });
+
+        const error = await rejectionOf(verifyFix(world).execute({ key: 'AX-1' }));
+
+        expect(error).toMatchObject({ name: 'PermanentError', code: 'BASELINE_FAILED' });
+        expect(await world.testBaselines.get(base)).toBeUndefined();
+        expect((await storedTask(world)).status).toBe('FIXED');
+        expect(world.workspace.pushes()).toEqual([]);
+      },
+    );
   });
 
   it('makes the task RETRYABLE with the failed conditions when the gate fails', async () => {

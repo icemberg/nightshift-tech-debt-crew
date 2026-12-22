@@ -5,6 +5,21 @@ export const CHANGED_FILE_KINDS = ['regular', 'symlink', 'submodule'] as const;
 
 export type ChangedFileKind = (typeof CHANGED_FILE_KINDS)[number];
 
+export const CHANGE_STATUSES = ['added', 'modified', 'deleted', 'renamed'] as const;
+
+export type ChangeStatus = (typeof CHANGE_STATUSES)[number];
+
+/**
+ * One hunk of a diff with no context lines, numbered as git numbers it. A side with no lines starts at the
+ * line before the gap, so `oldStart` of an insertion is the last old line above it (0 at the top).
+ */
+export interface Hunk {
+  readonly oldStart: number;
+  readonly oldCount: number;
+  readonly newStart: number;
+  readonly newCount: number;
+}
+
 /**
  * One file in the real diff after Tirion ran. The line texts are required, not optional, so an
  * adapter that leaves them out fails to compile instead of letting NoGamingPolicy pass unchecked.
@@ -13,6 +28,7 @@ export interface ChangedFile {
   readonly path: string;
   /** The old path when the file was renamed or moved. */
   readonly previousPath?: string | undefined;
+  readonly status: ChangeStatus;
   readonly kind: ChangedFileKind;
   readonly linesAdded: number;
   readonly linesDeleted: number;
@@ -20,6 +36,11 @@ export interface ChangedFile {
   readonly addedLines: readonly string[];
   /** Text of each removed line, without the diff's `-`. Empty for a binary file. */
   readonly removedLines: readonly string[];
+  /**
+   * Where the lines changed, in order. Hunk by hunk, the counts add up to `removedLines` and `addedLines`,
+   * so the lines of each hunk can be told apart. Empty for a binary file.
+   */
+  readonly hunks: readonly Hunk[];
   readonly binary: boolean;
 }
 
@@ -49,10 +70,13 @@ export interface FixLimitsOptions {
   readonly excludedPaths: readonly string[];
 }
 
-// Build files, CI config, git internals, SonarQube config and secrets: never changed by a fix,
-// in any directory. Names are lower case; paths compare without case.
+// Build files, CI config, git internals and settings, SonarQube config and secrets: never changed by a
+// fix, in any directory. Names are lower case; paths compare without case. A `.gitignore` could hide a
+// new file from the diff, and a `.gitattributes` could make git run a filter on the files.
 const FORBIDDEN_FILE_NAMES: ReadonlySet<string> = new Set([
   'pom.xml',
+  '.gitignore',
+  '.gitattributes',
   'sonar-project.properties',
   '.sonarcloud.properties',
   'mvnw',

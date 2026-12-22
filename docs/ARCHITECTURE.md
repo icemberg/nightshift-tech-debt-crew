@@ -176,17 +176,30 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
   - a `BLOCKER`: neither `MAX_SEVERITY` nor the type of the policy's options accepts it;
   - an issue with a security impact (`hasSecurityImpact`), whatever its type: no setting turns this off.
 - **`FixLimits`**: maximum changed files and changed lines per fix, forbidden paths (build files,
-  CI config, secrets, SonarQube config such as `sonar-project.properties` and
+  CI config, secrets, `.gitignore`, `.gitattributes`, SonarQube config such as `sonar-project.properties` and
   `.sonarcloud.properties`). Checked against the real diff after Tirion runs; a fix over the
   limits is rejected, not trimmed.
-- **`NoGamingPolicy`**: a fix must remove the problem, not hide it from the checks. Checked against
-  the added and removed lines of the real diff; any hit rejects and resets the fix and hands the
-  task to a human (`NEEDS_HUMAN`), since the fix tried to hide a problem:
+- **`NoGamingPolicy`**: a fix must remove the problem, not hide it from the checks or bend a test to it. Checked
+  against the added and removed lines of the real diff and the new text of the changed test files; any hit
+  rejects and resets the fix and hands the task to a human (`NEEDS_HUMAN`), since the fix tried to hide a problem:
   - added suppressions: `NOSONAR`, `@SuppressWarnings`, `@SuppressFBWarnings`;
   - weakened tests: added `@Disabled` / `@Ignore`, or fewer test annotations (`@Test`,
     `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`) or fewer assertion
     calls (`assert…(`, `fail(`, `verify(`) than before, counted per file;
-  - symlinks and submodule changes in the diff (they can point outside the repository).
+  - a changed expected value (`ASSERTION_VALUE_CHANGED`): a literal on an assertion line, in the call of a helper
+    of the same file that asserts, or in a constant that an assertion uses; also a removed call of such a helper;
+  - an assertion that compares a value with itself, an added assumption or `@Enabled…` condition, an added early
+    `return;` in a test, and a deleted or renamed test file;
+  - any edit under `src/test` for an issue that is not in a test;
+  - symlinks and submodule changes in the diff (they can point outside the repository);
+  - fewer tests run, or more skipped, than on the base commit (`testCountViolations`, from the surefire reports).
+    `VerifyFix` checks this after the tests passed. The counts of a base commit come from one test run of it and
+    are kept in `STATE_DIR/test-baselines/`. When that run does not pass, the error is `BASELINE_FAILED`.
+
+  It reads Java line by line, as text. An assertion or a method header that spans lines can escape the value
+  rules, so they come on top of the tests, the gate and the review of the pull request, not in their place.
+- **`IssueLocality`**: the fix must change the file of the issue, at most 40 lines from the line SonarQube names. An
+  issue without a line only needs its file. A fix elsewhere fails the attempt, with feedback for the next one.
 
 ## 6. Ports (interfaces in `domain/ports`)
 
@@ -194,10 +207,11 @@ QUEUED ──fix──▶ FIXING ──committed──▶ FIXED ──tests+PR�
 |---|---|---|
 | `IssueSource` | list open issues for the project | `SonarCloudIssueSource` |
 | `CodeFixer` | change the working tree to fix one issue, given a brief | `TirionCliCodeFixer` |
-| `Workspace` | prepare branch, read diff stats, commit, find the attempt's commit, push, reset, list the crew's branches on the remote | `GitCliWorkspace` |
+| `Workspace` | prepare branch, undo what the fixer changed beside the diff, read diff stats and files, commit, find the attempt's commit, push, reset, list the crew's branches on the remote | `GitCliWorkspace` |
 | `PullRequestHost` | find the open PR of a branch (read only), find or open one, merge its verified commit, close it | `GhCliPullRequestHost` |
 | `QualityGate` | gate status for a PR's exact commit | `SonarCloudQualityGate` |
-| `TestRunner` | run the target's tests | `DockerMavenTestRunner` (sandbox, §14); `MavenTestRunner` with `TEST_SANDBOX=local` |
+| `TestRunner` | run the target's tests on one commit and count them | `CheckoutTestRunner` (a clean checkout) with `DockerMavenTestRunner` (sandbox, §14), or `MavenTestRunner` with `TEST_SANDBOX=local` |
+| `TestBaselines` | the test counts of base commits, kept across nights | `FileTestBaselines` |
 | `TaskLedger` | load/save `FixTask`s (the domain's memory) | `FileTaskLedger` |
 | `RunLog` | append a structured event | `JsonlRunLog` |
 | `ReportPublisher` | deliver the morning report | `MarkdownReportPublisher`; Step 7 adds HTML and Discord |
@@ -225,8 +239,8 @@ result and no duplicate side effects.
 | `ScoutIssues` | create `QUEUED` tasks for exactly what `ListCandidates` selects, so a dry run shows what a real run would queue | skip keys already in the ledger, and issues with a branch or an open PR on GitHub |
 | `QueueTask` | queue one candidate the Scout chose, with its brief; refuse a key that is no candidate, and check both caps and the budget again (`ROUND_FULL`, `CAP_REACHED`, `BUDGET_REACHED`) | skip keys already in the ledger |
 | `EscalateTask` | hand a task to a human with a reason | a task the crew is done with keeps its status |
-| `FixIssue` | create/reset branch, call `CodeFixer`, check `FixLimits` and `NoGamingPolicy` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with both policies and return it |
-| `VerifyFix` | run tests, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
+| `FixIssue` | create/reset branch, call `CodeFixer`, undo hidden changes, check `FixLimits`, `NoGamingPolicy` and `IssueLocality` on the real diff, commit | the caller names the attempt, so a replay never starts another; if the branch already has a commit for this attempt, check it with the same policies and return it |
+| `VerifyFix` | run the tests of the recorded commit, compare their number with the base commit, push, open PR, poll the gate with a timeout, set `READY`/`RETRYABLE`; a dry run stops after the tests and leaves the task `FIXED` | reuse an existing PR for the branch; never push twice the same commit; merge only the commit whose gate passed, else ask a human |
 | `BuildNightSummary` | fold the ledger and run log into a `NightSummary` | pure |
 | `PublishReport` | render and send the report | report id = shift date; skip if already sent |
 
@@ -525,6 +539,11 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
   - It remembers the expected commit in memory. Before it reads or commits anything, it points HEAD,
     the branch and a new index back at that commit, so a commit, a branch switch or a hidden-file
     flag cannot hide a change.
+  - Before the fixer runs, it notes `.git/config`, `.git/info/*`, every `.gitattributes` and the ignored files.
+    After it, and before any other git command, changed settings are put back: a filter in them would run a
+    command on the next `git add`. The task goes to a human (`GIT_TAMPERED`). New ignored files, apart from
+    `target/`, are removed and fail the attempt (`IGNORED_FILES_ADDED`). The note is in memory, so a crash while
+    the fixer runs loses it.
   - Git hooks and replacement objects are off. Only the tree that was checked can be committed
     (`TREE_CHANGED`), and only that exact commit is pushed, with a lease.
   - A remote branch holding a commit the crew did not make is never overwritten
@@ -535,14 +554,17 @@ workflow engine), multiple build tools (Maven only until a target needs Gradle),
   are replaced, so a file name or a tool's output cannot add a line or send commands to the terminal.
 - Tokens are read from the environment only, never logged, never committed (`.env` is ignored).
 - The target repo must be one we are allowed to change (own project or fork).
+- The tests run in a detached git worktree of the exact commit, made in a temp folder and removed afterwards, with
+  either `TEST_SANDBOX`. A file that is not in the commit, such as a `.mvn/maven.config` hidden by a `.gitignore`,
+  cannot switch them off.
 - The target's tests execute code the model changed, so they run in a sandbox (`TEST_SANDBOX=docker`): a
   throwaway Docker container (`docker-sandbox.ts`) of an image pinned by digest.
   - **Limits:** no network, a read-only root, no capabilities, `no-new-privileges`, a user that is not root,
     4 CPUs, 3 GB of memory and 512 processes. `timeout` in the container ends Maven after 10 minutes, also
     when the crew is gone. A container left behind is removed before the next run.
-  - **Mounts:** the repository (writable), its `.git` (read-only, so a test cannot change the settings that
-    the crew's git reads) and `MAVEN_REPO_LOCAL` (read-only; Maven runs with `-o`). `/tmp` and `target/` are
-    in memory. Nothing else of the host is there.
+  - **Mounts:** the checkout (writable), its `.git` (read-only, so a test cannot change the settings that
+    the crew's git reads), `MAVEN_REPO_LOCAL` (read-only; Maven runs with `-o`) and a temp folder for the surefire
+    reports. `/tmp` and `target/` are in memory. Nothing else of the host is there.
   - **Verdicts:** exit 0 is `PASSED`, 124 `TIMED_OUT`, and 125 to 127 `DOCKER_FAILED`, an error and never a
     failed test. When Maven misses a file offline, the output says to run `prefetch`.
   - **`npm start -- prefetch`** is the only step with network. It downloads the image and fills
@@ -628,7 +650,7 @@ Defences, in layers:
 |---|---|
 | Before | `IssueSpecification`, `MAX_TASKS_PER_NIGHT`, `MAX_TASKS_PER_SCOUT`, budget check |
 | During | Tirion: Workspace access, no command tools, `fail-on-ask`, `--timeout`, `--max-model-requests`, Vortex checks |
-| After | `FixLimits` and `NoGamingPolicy` on the real diff, tests, SonarQube PR gate, retry cap |
+| After | git settings and ignored files put back, `FixLimits`, `NoGamingPolicy` and `IssueLocality` on the real diff, tests on a clean checkout, test counts, SonarQube PR gate, retry cap |
 | Always | default branch protected in code, no auto-merge unless `AUTO_MERGE=true` |
 
 ## 18. Models and prompts

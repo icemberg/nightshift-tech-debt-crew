@@ -8,13 +8,15 @@ import {
   type GateResult,
 } from '../../domain/policies/gate-result.ts';
 import { mayMerge } from '../../domain/policies/merge-policy.ts';
+import type { NoGamingViolation } from '../../domain/policies/no-gaming-policy.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
 import type { PullRequestDraft, PullRequestHost } from '../../domain/ports/pull-request-host.ts';
 import type { QualityGate } from '../../domain/ports/quality-gate.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
-import type { TestResult, TestRunner } from '../../domain/ports/test-runner.ts';
-import type { Workspace } from '../../domain/ports/workspace.ts';
+import type { TestResult } from '../../domain/ports/test-runner.ts';
+import type { AttemptCommit, Workspace } from '../../domain/ports/workspace.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
+import { fewerTestsThanBase, type TestCountPorts } from '../test-counts.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
 /** Logged by a dry run once the tests have passed, with the commit it would have pushed. */
@@ -34,10 +36,9 @@ const MERGE_REFUSALS: ReadonlySet<string> = new Set([
 // A path comes from SonarQube, so only a plain one, with no space or markdown, goes in public text.
 const PLAIN_PATH = /^[\w./$+-]+$/;
 
-export interface VerifyFixPorts extends RetryContext {
+export interface VerifyFixPorts extends RetryContext, TestCountPorts {
   readonly ledger: TaskLedger;
   readonly workspace: Workspace;
-  readonly testRunner: TestRunner;
   readonly pullRequests: PullRequestHost;
   readonly gate: QualityGate;
 }
@@ -59,7 +60,8 @@ export interface VerifyFixResult {
 }
 
 /**
- * Verifies a committed fix (ARCHITECTURE.md §7): runs the tests, pushes the recorded commit, opens
+ * Verifies a committed fix (ARCHITECTURE.md §7): runs the tests of the recorded commit, and hands the task to
+ * a person when fewer of them ran than on its base commit. Then it pushes the commit, opens
  * (or reuses) its pull request, and waits for the quality gate of that exact commit until
  * GATE_TIMEOUT_MINUTES. Merges only when mayMerge allows it. A dry run stops after the tests. Idempotent:
  * every step checks what the ledger already records, and the push and the pull request are no-ops when
@@ -92,13 +94,17 @@ export class VerifyFix {
   async #testAndOpen(task: FixTask): Promise<FixTask> {
     const { workspace, testRunner } = this.#ports;
     await this.#retry('workspace.prepareBranch', task, () => workspace.prepareBranch(task));
-    const commit = await workspace.attemptCommit(task);
-    assertCommit(task, commit?.sha);
-    const tests = await testRunner.run();
+    const commit = requireCommit(task, await workspace.attemptCommit(task));
+    const tests = await testRunner.run(commit.sha);
     if (tests.status !== 'PASSED') {
       return this.#testsFailed(task, tests);
     }
-    await this.#log(task, 'verify.tests_passed', {});
+    const run = { taskKey: task.key, base: commit.parent, counts: tests.counts };
+    const fewer = await fewerTestsThanBase(this.#ports, run);
+    if (fewer.length > 0) {
+      return this.#testsWeakened(task, fewer);
+    }
+    await this.#log(task, 'verify.tests_passed', { ...tests.counts });
     if (this.#options.dryRun) {
       await this.#log(task, NOT_PUBLISHED_EVENT, { sha: task.commitSha });
       return task;
@@ -130,6 +136,20 @@ export class VerifyFix {
     const feedback = untrusted(text, this.#options.maxUntrustedTextChars);
     const next = advance(task, { type: 'tests_failed', feedback }, this.#ports.clock.now());
     await record(this.#ports, next, { event: 'verify.tests_failed', level: 'warn' });
+    return next;
+  }
+
+  /** Tests kept from running are a test made weaker, which a person looks at (NoGamingPolicy). */
+  async #testsWeakened(task: FixTask, violations: readonly NoGamingViolation[]): Promise<FixTask> {
+    const details = violations.map((violation) => violation.detail).join('; ');
+    const reason = `NoGamingPolicy: ${details}`;
+    const next = task.transition({ type: 'escalate', reason }, this.#ports.clock.now());
+    const rules = violations.map((violation) => violation.rule);
+    await record(this.#ports, next, {
+      event: 'verify.tests_weakened',
+      level: 'warn',
+      data: { rules },
+    });
     return next;
   }
 
@@ -231,6 +251,14 @@ export class VerifyFix {
   ): Promise<void> {
     await this.#ports.runLog.append({ level, event, taskKey: task.key, data });
   }
+}
+
+/** @throws AttemptCommitMismatchError when the branch does not hold the commit the task recorded. */
+function requireCommit(task: FixTask, found: AttemptCommit | undefined): AttemptCommit {
+  if (found === undefined || !isSameCommit(found.sha, task.commitSha)) {
+    throw new AttemptCommitMismatchError(task.key, task.commitSha, found?.sha);
+  }
+  return found;
 }
 
 /** @throws AttemptCommitMismatchError when `found` is not the commit the task recorded. */

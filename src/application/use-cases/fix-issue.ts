@@ -1,12 +1,18 @@
 import type { FixTask } from '../../domain/model/fix-task.ts';
 import type { TaskStatus } from '../../domain/model/task-status.ts';
 import { isBudgetReached, nightSpend } from '../../domain/policies/budget.ts';
-import type { DiffStats, FixLimitViolation, FixLimits } from '../../domain/policies/fix-limits.ts';
-import type { NoGamingPolicy, NoGamingViolation } from '../../domain/policies/no-gaming-policy.ts';
+import type { DiffStats } from '../../domain/policies/fix-limits.ts';
 import type { TaskEvent } from '../../domain/policies/task-state-machine.ts';
+import { testFilePaths } from '../../domain/policies/test-weakening.ts';
 import type { CodeFixer, FixOutcome } from '../../domain/ports/code-fixer.ts';
 import type { TaskLedger } from '../../domain/ports/task-ledger.ts';
-import type { AttemptCommit, Workspace } from '../../domain/ports/workspace.ts';
+import type { AttemptCommit, HiddenChanges, Workspace } from '../../domain/ports/workspace.ts';
+import {
+  reviewFix,
+  reviewHiddenChanges,
+  type FixPolicies,
+  type FixVerdict,
+} from '../fix-review.ts';
 import { retryTransient, type RetryContext } from '../retry.ts';
 import { advance, fixTitle, loadTask, record, untrusted } from '../task-flow.ts';
 
@@ -16,9 +22,7 @@ export interface FixIssuePorts extends RetryContext {
   readonly fixer: CodeFixer;
 }
 
-export interface FixIssueOptions {
-  readonly fixLimits: FixLimits;
-  readonly noGaming: NoGamingPolicy;
+export interface FixIssueOptions extends FixPolicies {
   readonly maxRunUsd: number;
   readonly maxUntrustedTextChars: number;
 }
@@ -43,9 +47,9 @@ export interface FixIssueResult {
 }
 
 /**
- * Runs one fix attempt (ARCHITECTURE.md §7): prepares the branch, calls the fixer, checks the real
- * diff with FixLimits and NoGamingPolicy, and commits only a fix both accept. A rejected or failed
- * fix is reset. Idempotent: a replay finds the attempt's commit by its trailer, checks it the same
+ * Runs one fix attempt (ARCHITECTURE.md §7): prepares the branch, calls the fixer, undoes what it changed
+ * beside the diff, checks the real diff (reviewFix), and commits only a fix that passes. A rejected or
+ * failed fix is reset. Idempotent: a replay finds the attempt's commit by its trailer, checks it the same
  * way and returns it, and an attempt that has already ended is never started again.
  */
 export class FixIssue {
@@ -94,7 +98,11 @@ export class FixIssue {
     if (existing !== undefined) {
       return this.#resume(task, existing);
     }
-    const outcome = await this.#runFixer(task, brief);
+    const { outcome, hidden } = await this.#runFixer(task, brief);
+    const hiddenVerdict = reviewHiddenChanges(hidden);
+    if (hiddenVerdict.kind === 'rejected') {
+      return this.#rejected(task, hiddenVerdict);
+    }
     if (outcome.status === 'REFUSED') {
       return this.#refused(task, outcome.summary);
     }
@@ -119,15 +127,36 @@ export class FixIssue {
     return this.#acceptIfClean(task, commit.diff, () => Promise.resolve(commit.sha));
   }
 
-  #runFixer(task: FixTask, brief: string): Promise<FixOutcome> {
+  /**
+   * Runs the fixer between watchHiddenChanges and undoHiddenChanges, on every try, so that nothing it
+   * changed beside the diff is left for the next git command; returns what all tries changed so.
+   */
+  async #runFixer(
+    task: FixTask,
+    brief: string,
+  ): Promise<{ readonly outcome: FixOutcome; readonly hidden: HiddenChanges }> {
+    const { workspace, fixer } = this.#ports;
     const max = this.#options.maxUntrustedTextChars;
     const feedback =
       task.lastFeedback === undefined ? undefined : untrusted(task.lastFeedback, max);
     const request = { task, brief: untrusted(brief, max), feedback };
+    const found = { gitSettings: new Set<string>(), ignoredFiles: new Set<string>() };
+    const tryOnce = async (): Promise<FixOutcome> => {
+      await workspace.watchHiddenChanges(task);
+      try {
+        return await fixer.fix(request);
+      } finally {
+        const hidden = await workspace.undoHiddenChanges(task);
+        hidden.gitSettings.forEach((path) => found.gitSettings.add(path));
+        hidden.ignoredFiles.forEach((path) => found.ignoredFiles.add(path));
+      }
+    };
     // A failed try may have left half an edit behind: start each new try from a clean tree.
-    const beforeRetry = (): Promise<void> => this.#ports.workspace.reset(task);
+    const beforeRetry = (): Promise<void> => workspace.reset(task);
     const step = { name: 'fixer.fix', taskKey: task.key, beforeRetry };
-    return retryTransient(this.#ports, step, () => this.#ports.fixer.fix(request));
+    const outcome = await retryTransient(this.#ports, step, tryOnce);
+    const hidden = { gitSettings: [...found.gitSettings], ignoredFiles: [...found.ignoredFiles] };
+    return { outcome, hidden };
   }
 
   async #acceptIfClean(
@@ -135,30 +164,24 @@ export class FixIssue {
     diff: DiffStats,
     commit: () => Promise<string>,
   ): Promise<FixIssueResult> {
-    const gaming = this.#options.noGaming.check(diff);
-    const limits = this.#options.fixLimits.check(diff);
-    if (gaming.length > 0 || limits.length > 0) {
-      return this.#rejected(task, gaming, limits);
+    const testFileTexts = await this.#ports.workspace.readFiles(task, testFilePaths(diff));
+    const verdict = reviewFix({ issue: task.issue, diff, testFileTexts }, this.#options);
+    if (verdict.kind === 'rejected') {
+      return this.#rejected(task, verdict);
     }
     const changedFiles = diff.files.map((file) => file.path);
     return this.#committed(task, await commit(), changedFiles);
   }
 
-  /** Gaming goes to a human (it tried to hide a problem); a fix over the limits is skipped. */
   async #rejected(
     task: FixTask,
-    gaming: readonly NoGamingViolation[],
-    limits: readonly FixLimitViolation[],
+    verdict: Extract<FixVerdict, { kind: 'rejected' }>,
   ): Promise<FixIssueResult> {
     await this.#ports.workspace.reset(task);
-    const reason = rejectionReason(gaming, limits);
-    const event: TaskEvent =
-      gaming.length > 0
-        ? { type: 'escalate', reason }
-        : { type: 'limits_exceeded', feedback: reason };
-    const next = task.transition(event, this.#ports.clock.now());
-    const rules = [...gaming, ...limits].map((violation) => violation.rule);
-    await record(this.#ports, next, { event: 'fix.rejected', level: 'warn', data: { rules } });
+    const reason = untrusted(verdict.reason, this.#options.maxUntrustedTextChars);
+    const next = advance(task, eventOf(verdict.event, reason), this.#ports.clock.now());
+    const data = { rules: verdict.rules };
+    await record(this.#ports, next, { event: 'fix.rejected', level: 'warn', data });
     return resultOf(next, 'REJECTED');
   }
 
@@ -195,19 +218,16 @@ export class FixIssue {
   }
 }
 
-function rejectionReason(
-  gaming: readonly NoGamingViolation[],
-  limits: readonly FixLimitViolation[],
-): string {
-  const parts = [
-    gaming.length > 0 ? `NoGamingPolicy: ${details(gaming)}` : '',
-    limits.length > 0 ? `FixLimits: ${details(limits)}` : '',
-  ];
-  return parts.filter((part) => part !== '').join('. ');
-}
-
-function details(violations: readonly { readonly detail: string }[]): string {
-  return violations.map((violation) => violation.detail).join('; ');
+function eventOf(
+  event: Extract<FixVerdict, { kind: 'rejected' }>['event'],
+  reason: string,
+): TaskEvent {
+  if (event === 'escalate') {
+    return { type: 'escalate', reason };
+  }
+  return event === 'limits_exceeded'
+    ? { type: 'limits_exceeded', feedback: reason }
+    : { type: 'fix_failed', feedback: reason };
 }
 
 function resultOf(task: FixTask, outcome: FixIssueOutcome): FixIssueResult {

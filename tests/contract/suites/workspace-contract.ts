@@ -19,6 +19,11 @@ export interface WorkspaceDriver {
   commitCount(branch: string): Promise<number>;
   /** The commit the remote branch points at, or undefined when the remote has no such branch. */
   remoteSha(branch: string): Promise<string | undefined>;
+  /** As the fixer could: adds a filter to git's config. Returns the path of the changed file. */
+  changeGitSetting(): Promise<string>;
+  /** As the fixer could: creates a file that git ignores. */
+  createIgnoredFile(path: string): Promise<void>;
+  fileExists(path: string): Promise<boolean>;
 }
 
 export interface WorkspaceSetup {
@@ -31,7 +36,23 @@ const README = 'README.md';
 
 export const WORKSPACE_SETUP: WorkspaceSetup = {
   defaultBranch: 'main',
-  files: { [APP]: 'class App {\n  int count;\n}\n', [README]: '# Sample\n' },
+  files: {
+    [APP]: 'class App {\n  int count;\n}\n',
+    [README]: '# Sample\n',
+    '.gitignore': '*.log\n',
+  },
+};
+
+const EDITED_APP = {
+  path: APP,
+  status: 'modified',
+  kind: 'regular',
+  linesAdded: 1,
+  linesDeleted: 1,
+  addedLines: ['  long count;'],
+  removedLines: ['  int count;'],
+  hunks: [{ oldStart: 2, oldCount: 1, newStart: 2, newCount: 1 }],
+  binary: false,
 };
 
 const FIRST: FixTaskState = taskIn('FIXING');
@@ -98,17 +119,7 @@ export function workspaceContract(
         await port.prepareBranch(FIRST);
         await driver.writeFile(APP, 'class App {\n  long count;\n}\n');
 
-        expect((await port.diffStats(FIRST)).files).toEqual([
-          {
-            path: APP,
-            kind: 'regular',
-            linesAdded: 1,
-            linesDeleted: 1,
-            addedLines: ['  long count;'],
-            removedLines: ['  int count;'],
-            binary: false,
-          },
-        ]);
+        expect((await port.diffStats(FIRST)).files).toEqual([EDITED_APP]);
       });
 
       it('reports the lines of a new file and of a deleted file', async () => {
@@ -120,16 +131,70 @@ export function workspaceContract(
         const files = (await port.diffStats(FIRST)).files;
 
         expect(files.find((file) => file.path === 'src/main/java/Util.java')).toMatchObject({
+          status: 'added',
           kind: 'regular',
           addedLines: ['class Util {}'],
           removedLines: [],
+          hunks: [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: 1 }],
         });
         expect(files.find((file) => file.path === README)).toMatchObject({
+          status: 'deleted',
           kind: 'regular',
           addedLines: [],
           removedLines: ['# Sample'],
+          hunks: [{ oldStart: 1, oldCount: 1, newStart: 0, newCount: 0 }],
         });
         expect(files).toHaveLength(2);
+      });
+    });
+
+    describe('readFiles', () => {
+      it('reads the files as diffStats checked them, and leaves out a missing one', async () => {
+        const { port, driver } = subject();
+        await port.prepareBranch(FIRST);
+        await driver.writeFile(APP, 'class App {\n  long count;\n}\n');
+        await port.diffStats(FIRST);
+
+        const texts = await port.readFiles(FIRST, [APP, 'src/main/java/Missing.java']);
+
+        expect([...texts]).toEqual([[APP, 'class App {\n  long count;\n}\n']]);
+      });
+    });
+
+    describe('hidden changes', () => {
+      it('puts back a git setting the fixer changed, and says which', async () => {
+        const { port, driver } = subject();
+        await port.prepareBranch(FIRST);
+        await port.watchHiddenChanges(FIRST);
+        const changed = await driver.changeGitSetting();
+
+        const first = await port.undoHiddenChanges(FIRST);
+        await port.watchHiddenChanges(FIRST);
+        const second = await port.undoHiddenChanges(FIRST);
+
+        expect(first).toEqual({ gitSettings: [changed], ignoredFiles: [] });
+        expect(second).toEqual({ gitSettings: [], ignoredFiles: [] });
+      });
+
+      it('removes a new file that git ignores, and says which', async () => {
+        const { port, driver } = subject();
+        await port.prepareBranch(FIRST);
+        await port.watchHiddenChanges(FIRST);
+        await driver.createIgnoredFile('build.log');
+
+        const hidden = await port.undoHiddenChanges(FIRST);
+
+        expect(hidden).toEqual({ gitSettings: [], ignoredFiles: ['build.log'] });
+        expect(await driver.fileExists('build.log')).toBe(false);
+      });
+
+      it('refuses to undo what it did not watch', async () => {
+        const { port } = subject();
+        await port.prepareBranch(FIRST);
+
+        expect(await rejectionOf(port.undoHiddenChanges(FIRST))).toMatchObject({
+          code: 'NOT_WATCHED',
+        });
       });
     });
 
@@ -154,25 +219,14 @@ export function workspaceContract(
     });
 
     describe('attemptCommit', () => {
-      it('finds the commit of the current attempt and its diff', async () => {
-        const { port } = subject();
+      it('finds the commit of the current attempt, its parent and its diff', async () => {
+        const { port, driver } = subject();
         const sha = await commitEdit(FIRST, 'class App {\n  long count;\n}\n');
 
         expect(await port.attemptCommit(FIRST)).toEqual({
           sha,
-          diff: {
-            files: [
-              {
-                path: APP,
-                kind: 'regular',
-                linesAdded: 1,
-                linesDeleted: 1,
-                addedLines: ['  long count;'],
-                removedLines: ['  int count;'],
-                binary: false,
-              },
-            ],
-          },
+          parent: await driver.remoteSha('main'),
+          diff: { files: [EDITED_APP] },
         });
       });
 

@@ -9,6 +9,10 @@ export interface ScriptedFix {
   readonly edits?: Readonly<Record<string, string | null>>;
   /** Rejects with this error instead of returning an outcome. */
   readonly error?: Error;
+  /** Git settings it changes, which no diff shows. */
+  readonly gitSettings?: readonly string[];
+  /** Files it creates that git ignores, which no diff shows. */
+  readonly ignoredFiles?: readonly string[];
 }
 
 const COMPLETED: FixOutcome = Object.freeze({ status: 'COMPLETED', summary: 'Fixed the issue.' });
@@ -30,6 +34,8 @@ export class FakeCodeFixer implements CodeFixer {
       if (next === undefined) {
         throw new Error('FakeCodeFixer was called with no scripted fix left');
       }
+      next.gitSettings?.forEach((path) => this.workspace?.changeGitSetting(path));
+      next.ignoredFiles?.forEach((path) => this.workspace?.createIgnoredFile(path));
       if (next.error !== undefined) {
         throw next.error;
       }

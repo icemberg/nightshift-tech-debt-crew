@@ -12,11 +12,13 @@ const limits = new FixLimits({ maxFiles: 3, maxLines: 50, excludedPaths: ['src/g
 function change(path: string, extra: Partial<ChangedFile> = {}): ChangedFile {
   return {
     path,
+    status: 'modified',
     kind: 'regular',
     linesAdded: 1,
     linesDeleted: 0,
     addedLines: [],
     removedLines: [],
+    hunks: [],
     binary: false,
     ...extra,
   };
@@ -43,6 +45,10 @@ describe('FixLimits refuses forbidden paths', () => {
     'Jenkinsfile',
     '.git/config',
     '.gitmodules',
+    '.gitignore',
+    'src/main/resources/.gitignore',
+    '.gitattributes',
+    'docs/.GITATTRIBUTES',
     '.env',
     'config/.env.local',
     '.ENV.production',

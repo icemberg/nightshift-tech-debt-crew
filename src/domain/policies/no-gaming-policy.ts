@@ -1,22 +1,20 @@
 import { FixGamingError } from '../errors.ts';
 import type { ChangedFile, DiffStats } from './fix-limits.ts';
+import {
+  gamingViolation,
+  type FixContext,
+  type NoGamingRule,
+  type NoGamingViolation,
+} from './gaming-violation.ts';
+import { annotationNames } from './java-text.ts';
+import { testWeakeningViolations } from './test-weakening.ts';
 
-export const NO_GAMING_RULES = [
-  'SUPPRESSION_ADDED',
-  'TEST_DISABLED',
-  'TEST_REMOVED',
-  'ASSERTION_REMOVED',
-  'SYMLINK',
-  'SUBMODULE',
-] as const;
-
-export type NoGamingRule = (typeof NO_GAMING_RULES)[number];
-
-export interface NoGamingViolation {
-  readonly rule: NoGamingRule;
-  readonly path: string;
-  readonly detail: string;
-}
+export {
+  NO_GAMING_RULES,
+  type FixContext,
+  type NoGamingRule,
+  type NoGamingViolation,
+} from './gaming-violation.ts';
 
 interface SuppressionMarker {
   readonly name: string;
@@ -30,10 +28,6 @@ const SUPPRESSION_MARKERS: readonly SuppressionMarker[] = [
   { name: '@SuppressWarnings', pattern: /suppresswarnings/i },
   { name: '@SuppressFBWarnings', pattern: /suppressfbwarnings/i },
 ];
-
-// An annotation and its (possibly qualified) name, e.g. `@org.junit.Ignore`. The two character
-// classes do not overlap, so matching is linear.
-const ANNOTATION = /@\s*([\w.]+)/g;
 
 // JUnit 4/5 annotations that each declare a test: `@Test`, `@ParameterizedTest`, `@RepeatedTest`,
 // `@TestFactory`, `@TestTemplate`. Lower case, as annotationNames returns them.
@@ -50,31 +44,33 @@ const TEST_ANNOTATIONS: ReadonlySet<string> = new Set([
 const ASSERTION_CALLS: readonly RegExp[] = [/\bassert\w*\s*\(/g, /\bfail\s*\(/g, /\bverify\s*\(/g];
 
 /**
- * A fix must remove the problem, not hide it from the checks (ARCHITECTURE.md §5.3). Checked
- * against the added and removed lines of the real diff; any hit rejects the fix. Details name the
- * path, the marker and the line number, never the line's own (untrusted) text.
+ * A fix must remove the problem, not hide it from the checks or bend a test to it (ARCHITECTURE.md
+ * §5.3). Checked against the added and removed lines of the real diff and the new text of the changed
+ * test files; any hit rejects the fix. Details name the path, the marker and the line number, never the
+ * line's own (untrusted) text.
  */
 export class NoGamingPolicy {
   /** Every violation in the diff, in file order; empty when the fix plays fair. */
-  public check(diff: DiffStats): readonly NoGamingViolation[] {
-    return Object.freeze(diff.files.flatMap(fileViolations));
+  public check(diff: DiffStats, context: FixContext): readonly NoGamingViolation[] {
+    return Object.freeze(diff.files.flatMap((file) => fileViolations(file, context)));
   }
 
   /** @throws FixGamingError listing every violation, when there is any. */
-  public assertWithin(diff: DiffStats): void {
-    const violations = this.check(diff);
+  public assertWithin(diff: DiffStats, context: FixContext): void {
+    const violations = this.check(diff, context);
     if (violations.length > 0) {
       throw new FixGamingError(violations);
     }
   }
 }
 
-function fileViolations(file: ChangedFile): NoGamingViolation[] {
+function fileViolations(file: ChangedFile, context: FixContext): NoGamingViolation[] {
   return [
     ...kindViolations(file),
     ...file.addedLines.flatMap((line, index) => addedLineViolations(file, line, index + 1)),
     ...countDrop(file, 'TEST_REMOVED', 'test annotations', testAnnotationCount),
     ...countDrop(file, 'ASSERTION_REMOVED', 'assertion calls', assertionCallCount),
+    ...testWeakeningViolations(file, context),
   ];
 }
 
@@ -139,19 +135,11 @@ function assertionCallCount(lines: readonly string[]): number {
   );
 }
 
-/** The simple names of the annotations in a line, lower case: `@org.junit.Ignore` -> `ignore`. */
-function annotationNames(line: string): string[] {
-  return [...line.matchAll(ANNOTATION)].map((match) => {
-    const name = match[1] ?? '';
-    return name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  });
-}
-
 /** `@Disabled`, JUnit 5's `@DisabledOnOs`, `@DisabledIf…` and the like, or JUnit 4's `@Ignore`. */
 function isTestDisabling(name: string): boolean {
   return name.startsWith('disabled') || name === 'ignore';
 }
 
 function violation(rule: NoGamingRule, file: ChangedFile, text: string): NoGamingViolation {
-  return Object.freeze({ rule, path: file.path, detail: `${JSON.stringify(file.path)} ${text}` });
+  return gamingViolation(rule, file, text);
 }

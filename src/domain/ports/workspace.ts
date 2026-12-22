@@ -11,8 +11,18 @@ export interface PublishResult {
 /** A commit an attempt made, found again by its trailer. */
 export interface AttemptCommit {
   readonly sha: string;
+  /** The commit it was made on: the tip of the default branch when the attempt began. */
+  readonly parent: string;
   /** What the commit changed. The fixer can forge a trailer, so the caller checks this diff too. */
   readonly diff: DiffStats;
+}
+
+/** What the fixer changed that a diff of the tracked files does not show. */
+export interface HiddenChanges {
+  /** Git's own settings (`.git/config`, `.git/info/*`) and `.gitattributes` files that changed. */
+  readonly gitSettings: readonly string[];
+  /** New files git ignores, apart from build output under `target/`. */
+  readonly ignoredFiles: readonly string[];
 }
 
 /**
@@ -32,8 +42,20 @@ export interface Workspace {
    * reset to it. A branch whose tip is already the current attempt's commit is kept as it is.
    */
   prepareBranch(task: FixTaskState): Promise<void>;
+  /** Notes git's settings and the ignored files, before the fixer runs on the prepared branch. */
+  watchHiddenChanges(task: FixTaskState): Promise<void>;
+  /**
+   * After the fixer: restores the git settings noted by watchHiddenChanges and removes the new ignored
+   * files, before anything else runs git, and says what it found.
+   */
+  undoHiddenChanges(task: FixTaskState): Promise<HiddenChanges>;
   /** The uncommitted changes on `task.branch`, untracked files included. */
   diffStats(task: FixTaskState): Promise<DiffStats>;
+  /**
+   * The text of each path as diffStats last checked it, or else as the attempt's commit holds it. A path
+   * that is not there is left out.
+   */
+  readFiles(task: FixTaskState, paths: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /** Commits every change for the current attempt and returns its SHA; a repeat returns the same. */
   commitFix(task: FixTaskState, message: string): Promise<string>;
   /**

@@ -28,11 +28,12 @@ import { FakeIssueSource } from './fakes/fake-issue-source.ts';
 import { FakePullRequestHost } from './fakes/fake-pull-request-host.ts';
 import { FakeQualityGate } from './fakes/fake-quality-gate.ts';
 import { FakeReportPublisher } from './fakes/fake-report-publisher.ts';
-import { FakeTestRunner } from './fakes/fake-test-runner.ts';
+import { DEFAULT_COUNTS, FakeTestRunner } from './fakes/fake-test-runner.ts';
 import { FakeWorkspace } from './fakes/fake-workspace.ts';
 import { FixedClock } from './fakes/fixed-clock.ts';
 import { InMemoryRunLog } from './fakes/in-memory-run-log.ts';
 import { InMemoryTaskLedger } from './fakes/in-memory-task-ledger.ts';
+import { InMemoryTestBaselines } from './fakes/in-memory-test-baselines.ts';
 
 // Every fake a use case can need, wired together, plus factories for the use cases with the
 // defaults the tests assume. Tests override only the options they are about.
@@ -55,6 +56,7 @@ export interface World {
   readonly workspace: FakeWorkspace;
   readonly fixer: FakeCodeFixer;
   readonly testRunner: FakeTestRunner;
+  readonly testBaselines: InMemoryTestBaselines;
   readonly pullRequests: FakePullRequestHost;
   readonly gate: FakeQualityGate;
   readonly publisher: FakeReportPublisher;
@@ -72,6 +74,7 @@ export function aWorld(files = DEFAULT_FILES): World {
     workspace,
     fixer: new FakeCodeFixer(workspace),
     testRunner: new FakeTestRunner(),
+    testBaselines: new InMemoryTestBaselines({ [workspace.baseSha]: DEFAULT_COUNTS }),
     pullRequests: new FakePullRequestHost((branch) => workspace.remoteSha(branch)),
     gate: new FakeQualityGate(),
     publisher: new FakeReportPublisher(),

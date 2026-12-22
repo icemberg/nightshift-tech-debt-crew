@@ -18,8 +18,8 @@ import { INSTRUCTIONS, tirionResult } from '../../support/tirion.ts';
 import { APP, APP_FIXED } from '../../support/use-case-world.ts';
 
 function aFile(path: string, linesAdded: number): ChangedFile {
-  const lines = { linesAdded, linesDeleted: 0, addedLines: [], removedLines: [] };
-  return { path, kind: 'regular', binary: false, ...lines };
+  const lines = { linesAdded, linesDeleted: 0, addedLines: [], removedLines: [], hunks: [] };
+  return { path, status: 'added', kind: 'regular', binary: false, ...lines };
 }
 
 describe('the options of the use cases', () => {
