@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-Dk/Dl9wsZokwIcwMdQWeYb1Tp02nvrQ6B4bh/eKEpRs='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tech Debt Night Crew, 2026-12-22</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --card: #f5f5f5; --text: #1c1c1c; --muted: #5f5f5f; --line: #dddddd;
+  --link: #1d4ed8; --ok: #1a7f37; --warn: #8a5a00; --bad: #b91c26; --info: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151515; --card: #1f1f1f; --text: #ededed; --muted: #a8a8a8; --line: #3a3a3a;
+    --link: #8ab0f7; --ok: #3fb950; --warn: #d9a32c; --bad: #ff7b72; --info: #6ea0ff;
+  }
+}
+html { background: var(--bg); color: var(--text); }
+body { margin: 0; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 1000px; margin: 0 auto; padding: 32px 24px 56px; }
+h1 { margin: 0 0 12px; font-size: clamp(26px, 4.4vw, 40px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { margin: 0 0 14px; font-size: 21px; line-height: 1.25; }
+h3 { margin: 0 0 6px; font-size: 16px; }
+p { margin: 0 0 12px; }
+a { color: var(--link); text-underline-offset: 2px; }
+header { padding-bottom: 20px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+section { margin-bottom: 40px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+li:last-child { border-bottom: 0; }
+details { padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+summary { padding: 10px 0; font-weight: 600; cursor: pointer; }
+.over { margin-bottom: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--info); }
+.small { font-size: 13px; color: var(--muted); }
+.card { padding: 16px 18px; border-radius: 12px; background: var(--card); margin-bottom: 14px; }
+.badge { display: inline-block; padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.numbers div { padding: 12px; border-radius: 12px; background: var(--card); }
+.numbers dt { font-size: 13px; color: var(--muted); }
+.numbers dd { margin: 0; font-size: 20px; font-weight: 700; white-space: nowrap; }
+.ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.night { padding: 0 6px; }
+svg { display: block; overflow: visible; font: 11px system-ui, sans-serif; }
+text { fill: var(--muted); }
+text.bad { fill: var(--bad); } text.warn { fill: var(--warn); }
+.grid { stroke: var(--line); }
+.mark { stroke: var(--bad); stroke-dasharray: 3 3; }
+.shade { fill: var(--muted); fill-opacity: 0.2; }
+.round { fill: var(--info); } .round.lost { fill: var(--bad); }
+.bar { fill: var(--muted); stroke: var(--muted); stroke-width: 2px; }
+.bar.ready { fill: var(--ok); stroke: var(--ok); }
+.bar.human { fill: var(--bad); stroke: var(--bad); }
+footer { padding-top: 16px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  main { padding: 20px 16px 40px; }
+  .numbers { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<p class="over">Tech Debt Night Crew, night of 2026-12-22</p>
+<h1>Nothing needs a decision, 15 pull requests are ready for review</h1>
+<p class="small">22:30 to 06:00 IST, UTC+05:30</p>
+</header>
+<section>
+<h2>Needs you</h2>
+<p>Nothing.</p>
+</section>
+<section>
+<h2>The night in numbers</h2>
+<dl class="numbers">
+<div><dt>Unattended</dt> <dd class="">7 h 30 min</dd></div>
+<div><dt>Issues taken</dt> <dd class="">15</dd></div>
+<div><dt>Ready for review</dt> <dd class="ok">15</dd></div>
+<div><dt>Needs a human</dt> <dd class="bad">0</dd></div>
+<div><dt>Merged</dt> <dd class="">0</dd></div>
+<div><dt>Billable cost</dt> <dd class="">$0.04</dd></div>
+<div><dt>Covered cost</dt> <dd class="">$1.43</dd></div>
+</dl>
+</section>
+<section>
+<h2>What went wrong</h2>
+<ul>
+<li><strong>1 outage, 47 s:</strong> 22:40 IST for 47 s (internet).</li>
+</ul>
+</section>
+<section>
+<h2>Timeline</h2>
+<p class="small">22:30 to 06:00 IST, UTC+05:30. Each dot is a Scout round, each bar one issue from its first step to its last. An outage is shaded.</p>
+<div class="night">
+<svg width="100%" height="334" role="img" aria-label="Timeline, 22:30 to 06:00 IST, UTC+05:30: 15 Scout rounds, 15 issues, 1 outage">
+<rect class="shade" x="2.25%" y="36" width="0.18%" height="298"/>
+<line class="grid" x1="6.66%" x2="6.66%" y1="36" y2="334"/>
+<text class="hour" x="6.66%" y="12" text-anchor="middle">23:00</text>
+<line class="grid" x1="19.99%" x2="19.99%" y1="36" y2="334"/>
+<text class="hour" x="19.99%" y="12" text-anchor="middle">00:00</text>
+<line class="grid" x1="33.32%" x2="33.32%" y1="36" y2="334"/>
+<text class="hour" x="33.32%" y="12" text-anchor="middle">01:00</text>
+<line class="grid" x1="46.66%" x2="46.66%" y1="36" y2="334"/>
+<text class="hour" x="46.66%" y="12" text-anchor="middle">02:00</text>
+<line class="grid" x1="59.99%" x2="59.99%" y1="36" y2="334"/>
+<text class="hour" x="59.99%" y="12" text-anchor="middle">03:00</text>
+<line class="grid" x1="73.32%" x2="73.32%" y1="36" y2="334"/>
+<text class="hour" x="73.32%" y="12" text-anchor="middle">04:00</text>
+<line class="grid" x1="86.65%" x2="86.65%" y1="36" y2="334"/>
+<text class="hour" x="86.65%" y="12" text-anchor="middle">05:00</text>
+<circle class="round" cx="0.00%" cy="26" r="4"/>
+<circle class="round" cx="6.67%" cy="26" r="4"/>
+<circle class="round" cx="13.33%" cy="26" r="4"/>
+<circle class="round" cx="20.51%" cy="26" r="4"/>
+<circle class="round" cx="27.18%" cy="26" r="4"/>
+<circle class="round" cx="33.84%" cy="26" r="4"/>
+<circle class="round" cx="40.51%" cy="26" r="4"/>
+<circle class="round" cx="47.17%" cy="26" r="4"/>
+<circle class="round" cx="53.84%" cy="26" r="4"/>
+<circle class="round" cx="60.51%" cy="26" r="4"/>
+<circle class="round" cx="67.17%" cy="26" r="4"/>
+<circle class="round" cx="73.84%" cy="26" r="4"/>
+<circle class="round" cx="80.50%" cy="26" r="4"/>
+<circle class="round" cx="87.17%" cy="26" r="4"/>
+<circle class="round" cx="93.84%" cy="26" r="4"/>
+<rect class="bar ready" x="0.04%" y="44" width="1.66%" height="8"/>
+<text class="" x="1.70%" dx="6" y="52" text-anchor="start">package.html, ready #42</text>
+<rect class="bar ready" x="1.70%" y="62" width="2.73%" height="8"/>
+<text class="" x="4.43%" dx="6" y="70" text-anchor="start">Minute, ready #43</text>
+<rect class="bar ready" x="4.43%" y="80" width="1.99%" height="8"/>
+<text class="" x="6.42%" dx="6" y="88" text-anchor="start">TimeSeriesCollection, ready #44</text>
+<rect class="bar ready" x="6.74%" y="98" width="0.83%" height="8"/>
+<text class="" x="7.58%" dx="6" y="106" text-anchor="start">package.html, ready #45</text>
+<rect class="bar ready" x="7.58%" y="116" width="2.66%" height="8"/>
+<text class="" x="10.24%" dx="6" y="124" text-anchor="start">DefaultTableXYDataset, ready #46</text>
+<rect class="bar ready" x="10.24%" y="134" width="1.23%" height="8"/>
+<text class="" x="11.47%" dx="6" y="142" text-anchor="start">package.html, ready #47</text>
+<rect class="bar ready" x="13.38%" y="152" width="2.51%" height="8"/>
+<text class="" x="15.89%" dx="6" y="160" text-anchor="start">DefaultWindDataset, ready #48</text>
+<rect class="bar ready" x="15.89%" y="170" width="2.42%" height="8"/>
+<text class="" x="18.31%" dx="6" y="178" text-anchor="start">XYCoordinate, ready #49</text>
+<rect class="bar ready" x="18.31%" y="188" width="2.20%" height="8"/>
+<text class="" x="20.51%" dx="6" y="196" text-anchor="start">XYCoordinate, ready #50</text>
+<rect class="bar ready" x="20.54%" y="206" width="2.16%" height="8"/>
+<text class="" x="22.71%" dx="6" y="214" text-anchor="start">XYCoordinate, ready #51</text>
+<rect class="bar ready" x="22.71%" y="224" width="2.11%" height="8"/>
+<text class="" x="24.82%" dx="6" y="232" text-anchor="start">XYCoordinate, ready #52</text>
+<rect class="bar ready" x="24.82%" y="242" width="2.32%" height="8"/>
+<text class="" x="27.14%" dx="6" y="250" text-anchor="start">XYDataItem, ready #53</text>
+<rect class="bar ready" x="27.21%" y="260" width="1.04%" height="8"/>
+<text class="" x="28.25%" dx="6" y="268" text-anchor="start">package.html, ready #54</text>
+<rect class="bar ready" x="28.25%" y="278" width="0.77%" height="8"/>
+<text class="" x="29.01%" dx="6" y="286" text-anchor="start">overview.html, ready #55</text>
+<rect class="bar ready" x="29.01%" y="296" width="2.20%" height="8"/>
+<text class="" x="31.22%" dx="6" y="304" text-anchor="start">XYDataItem, ready #56</text>
+<text class="" x="2.43%" dx="6" y="322" text-anchor="start">Outage, 47 s (internet)</text>
+</svg>
+</div>
+</section>
+<section>
+<h2>Ready for review, 15</h2>
+<ul>
+<li><a href="https://github.com/icemberg/jfreechart/pull/42">#42</a> fix(package.html): add lang attribute to html element in package.html [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/43">#43</a> fix(Minute): make Minute equals also compare the day [java:S9362]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/44">#44</a> fix(TimeSeriesCollection): drop workingCalendar from TimeSeriesCollection hashCode [java:S9362]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/45">#45</a> fix(package.html): add lang attribute to html element in package.html [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/46">#46</a> fix(DefaultTableXYDataset): drop xPoints from DefaultTableXYDataset hashCode [java:S9362]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/47">#47</a> fix(package.html): add lang attribute to html element in package.html [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/48">#48</a> fix(DefaultWindDataset): compare wind item x values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/49">#49</a> fix(XYCoordinate): compare XYCoordinate values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/50">#50</a> fix(XYCoordinate): compare XYCoordinate x values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/51">#51</a> fix(XYCoordinate): compare XYCoordinate y values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/52">#52</a> fix(XYCoordinate): compare XYCoordinate y values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/53">#53</a> fix(XYDataItem): compare XYDataItem x values with Double.compare [java:S9148]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/54">#54</a> fix(package.html): add lang attribute to html element in package.html [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/55">#55</a> fix(overview.html): add lang attribute to html element in overview.html [Web:S5254]</li>
+<li><a href="https://github.com/icemberg/jfreechart/pull/56">#56</a> fix(XYDataItem): compare XYDataItem x values with Double.compare [java:S9148]</li>
+</ul>
+</section>
+<section>
+<h2>In the Reporter&#39;s words</h2>
+<p>No issue needs a fix from you this morning. The one decision left is review: every pull request from the night is ready and waits for a person to review it before anything is merged. Tests and the quality gate passed on all of them, but nothing has been merged yet. The night was calm and ran as planned, with no crashes and no failed fixes.</p>
+</section>
+<footer class="small">
+<p><strong>Crew:</strong> scout: aicredits:anthropic/claude-haiku-5.5, prompt version 3; fixer: aicredits:anthropic/claude-haiku-5.5, prompt version 3; verifier: aicredits:anthropic/claude-haiku-5.5, prompt version 2; reporter: aicredits:anthropic/claude-haiku-5.5, prompt version 2</p>
+<p><strong>Spend:</strong> $1.48 at API prices, of which $1.43 was covered by a subscription and $0.04 is billable.</p>
+</footer>
+</main>
+</body>
+</html>
