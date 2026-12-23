@@ -151,6 +151,45 @@ describe('the agent tools', () => {
     expect((await world.ledger.get('AX-1'))?.attempts[0]?.description).toEqual(A_DESCRIPTION);
   });
 
+  describe('describe_fix keeps the risk about the issue', () => {
+    // What PR #43 said on 2026-12-22, while the Checks section said that the crew had run the tests.
+    const PR_43 =
+      'Minute objects on different days with the same time were treated as equal, and code relying on that would change behaviour. Tests were not compiled or run.';
+
+    async function describedWith(risk: string) {
+      const world = aWorld();
+      await fixedTask(world);
+      const result = await crewTools(world).run('describe_fix', { ...A_DESCRIPTION, risk });
+      return { result, description: (await world.ledger.get('AX-1'))?.attempts[0]?.description };
+    }
+
+    it.each([
+      PR_43,
+      'Unit tests may fail after this change.',
+      'It was not tested.',
+      'Nobody compiled it.',
+      'The checks did not run.',
+      'The build was not checked.',
+    ])('refuses %j, and says why, so that the Fixer writes it again', async (risk) => {
+      const { result, description } = await describedWith(risk);
+
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).toContain(
+        'only what can go wrong in the code because of the issue',
+      );
+      expect(description).toBeUndefined();
+    });
+
+    it('takes the same risk without its words about the tests', async () => {
+      const risk = PR_43.replace(' Tests were not compiled or run.', '');
+
+      const { result, description } = await describedWith(risk);
+
+      expect(result.ok).toBe(true);
+      expect(description?.risk).toBe(risk);
+    });
+  });
+
   it('run each attempt only once, however often the model calls', async () => {
     const world = aWorld();
     await queueTask(world);

@@ -331,6 +331,9 @@ time was left, the crew crashed) or `outage`. Only `fix` says something about th
   changed with every `file:lines`, and what was checked. The places come from the real diff.
 - The Fixer's words come through `describe_fix`, with a length limit on each part. Without them the text comes from
   the issue and the diff alone, so a silent Fixer costs only detail.
+- Its `risk` says only what can go wrong in the code because of the issue. `describe_fix` refuses one that talks about
+  tests, compiling, running or checks (`ABOUT_CHECKS`): the crew runs them, and the Checks section says so. On
+  2026-12-22 PR #43 said "Tests were not compiled or run." under a Checks section that said they had passed.
 - Every text from SonarQube or a model goes through `inertMarkdown`: markup is escaped, and a word with a mention,
   a link, HTML or a reference such as `closes #1` is put in a code span, which GitHub leaves alone. A title holds
   letters, digits and `.,()'_-` only.

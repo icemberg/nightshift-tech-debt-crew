@@ -40,6 +40,17 @@ describe('the prompts', () => {
     expect(named.filter((name) => !tools.has(name) && name !== 'rule_history')).toEqual([]);
   });
 
+  it('tell the Fixer that the risk is about the issue, and never about the tests or their checks', () => {
+    const { version, instructions } = loadPrompt('fixer');
+
+    expect(version).toBe('4');
+    const plain = instructions.replaceAll(/\s+/g, ' ');
+    expect(plain).toContain(
+      '`risk`: only what can go wrong in the code because of the issue, in one sentence.',
+    );
+    expect(plain).toContain('Nothing about tests, compiling, running or checks');
+  });
+
   it.each(['fixer', 'verifier'] as const)(
     'ask the %s for the same decision on the same pattern, and to mark what it cannot check',
     (name) => {

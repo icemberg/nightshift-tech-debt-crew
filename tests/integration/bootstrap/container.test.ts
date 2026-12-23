@@ -148,7 +148,7 @@ describe('the wired crew', { timeout: 120_000 }, () => {
     expect(summary).toMatchObject({ totalTasks: 1, spend: { billableUsd: 0.00351 } });
     const report = readText(join(world.runsDir, CLI_NIGHT, 'morning-report.md'));
     expect(report).toContain('| READY | 1 |');
-    expect(report).toContain('- fixer: openai:gpt-4.1, prompt version 3');
+    expect(report).toContain('- fixer: openai:gpt-4.1, prompt version 4');
     const calls = world.fakes.calls();
     const tirion = calls.find(({ bin }) => bin === 'tirion');
     const mvn = calls.find(({ bin }) => bin === 'mvn');
