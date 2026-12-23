@@ -11,6 +11,8 @@ import { InMemoryTaskLedger } from './fakes/in-memory-task-ledger.ts';
 import { nightFixes, nightTasks } from './night-fixture.ts';
 
 export const SPEND = { estimatedUsd: 1.5, coveredUsd: 1.25, billableUsd: 0.25 };
+/** A night without a crash, and with this spend. */
+const QUIET_NIGHT: NightExtras = { recoveredCrashes: 0, spend: SPEND };
 export const CREW = ['scout: openai:gpt-4.1, prompt version 1'];
 /** The time zone of every test, whatever the machine has. */
 export const TIME_ZONE = 'Asia/Kolkata';
@@ -20,7 +22,7 @@ export const PROJECT = { baseUrl: 'https://sonarcloud.io', projectKey: 'icemberg
 export function reportOf(
   tasks: readonly FixTaskState[],
   parts: Partial<Report> = {},
-  extras: NightExtras = { recoveredCrashes: 0, spend: SPEND },
+  extras: NightExtras = QUIET_NIGHT,
 ): Report {
   return {
     id: '2026-01-01',
