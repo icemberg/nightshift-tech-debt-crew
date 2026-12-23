@@ -11,11 +11,11 @@ requests and a short report in the morning.**
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Node.js 22.18+](https://img.shields.io/badge/node-22.18%2B-339933.svg)
 
-> **The first night:** 7 h 54 min alone, 45 issues, 40 pull requests ready for review, $0.07 billed.
+> **Two real nights:** 15 h 24 min alone, 60 issues, 55 pull requests ready for review, $0.11 billed.
 
-[Watch the demo](https://youtu.be/qJxP3sBOjnk) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it survives](#what-it-survives) · [Known limits](#known-limits)
+[Watch the demo](https://youtu.be/maqDG9LghlM) · [First cut of the demo, night one only](https://youtu.be/qJxP3sBOjnk) · [Quick start](#quick-start) · [How it works](#how-it-works) · [What it survives](#what-it-survives) · [Known limits](#known-limits)
 
-[![Watch the 3-minute demo](https://img.youtube.com/vi/qJxP3sBOjnk/maxresdefault.jpg)](https://youtu.be/qJxP3sBOjnk)
+[![Watch the demo](https://img.youtube.com/vi/maqDG9LghlM/maxresdefault.jpg)](https://youtu.be/maqDG9LghlM)
 
 ## Why
 
@@ -127,8 +127,7 @@ Every agent has two tools and no others. A tool checks its input against a stric
 | **Verifier** | Reads why something failed, and decides: again, or a human | One fix, and the history of its rule | `verify_fix`, `mark_needs_human` | A verdict from code, or a reason for a person | Tests and gate decide what passed. One handoff back. A claim that SonarQube is wrong is marked unverified | `VERIFIER_MODEL`, prompt version 2 |
 | **Reporter** | Says what the numbers cannot | The summary that code made | `night_summary`, `publish_report` | At most 600 characters | Every number, name and link comes from the ledger and the log. Its text may hold no digits or file names | `REPORTER_MODEL`, prompt version 2 |
 
-You choose the model of each agent. On the first night all four ran on `aicredits:anthropic/claude-haiku-5.5`, with
-earlier versions of these prompts.
+You choose the model of each agent. On both nights all four ran on `aicredits:anthropic/claude-haiku-5.5`.
 
 ## Safety
 
@@ -198,27 +197,35 @@ flowchart TD
 | The model wallet runs empty | Parks the task and reports; the next shift goes on | [test](tests/integration/bootstrap/shift-aicredits.test.ts) |
 | A model is fully compromised | The code still holds the limits its tests cover | [test](tests/security/crew.test.ts) |
 
-## The first night
+## Two real nights
 
-On 2026-12-21 the crew worked on a fork of [JFreeChart](https://github.com/icemberg/jfreechart/pulls), with nobody watching.
+The crew worked on a fork of [JFreeChart](https://github.com/icemberg/jfreechart/pulls), with nobody watching.
 
-| Result | |
-|---|---|
-| Ran unattended | 7 h 54 min |
-| Scout rounds | 16, 1 of them lost |
-| Issues taken | 45 |
-| Ready, tests and quality gate passed | 40 |
-| Handed to a human | 5 |
-| Merged | 0 |
-| Billable cost | $0.07 |
-| Cost covered by a Tirion subscription | $5.09 |
+| Result | Night one (2026-12-21) | Night two (2026-12-22, the current version) | Both |
+|---|---|---|---|
+| Ran unattended | 7 h 54 min | 7 h 30 min | 15 h 24 min |
+| Scout rounds | 16, 1 of them lost | 15 | 31, 1 of them lost |
+| Outages waited out | none | 1, 47 s | 1, 47 s |
+| Issues taken | 45 | 15 | 60 |
+| Ready, tests and quality gate passed | 40 | 15 | 55 |
+| Handed to a human | 5 | 0 | 5 |
+| Merged | 0 | 0 | 0 |
+| Billable cost | $0.07 | $0.04 | $0.11 |
+| Cost covered by a Tirion subscription | $5.09 | $1.43 | $6.53 |
 
-**What it got wrong.** Three of the 40 pull requests changed an expected value in a test, and the checks of that night
-missed it. The crew now refuses such a fix. One Scout round was lost to a network failure of a few seconds, which the crew
-now waits out. The full [event log](runs/2026-12-21/events.jsonl) and [report](runs/2026-12-21/morning-report.md) are here.
-The [page below](runs/2026-12-21/morning-report.html) was built afterwards from that log. GitHub shows its source, so download it to read it.
+**What it got wrong on night one.** Three of the 40 pull requests changed an expected value in a test, and the checks of that night missed it. The crew now refuses such a fix. Night one's [log](runs/2026-12-21/events.jsonl), [report](runs/2026-12-21/morning-report.md) and [page](runs/2026-12-21/morning-report.html), built afterwards, are here.
 
-[![The morning report of the first night: what needs a person, the numbers, and what went wrong](docs/assets/morning-report.png)](runs/2026-12-21/morning-report.html)
+Below is the page the crew wrote by itself at the end of night two. GitHub shows the [page](runs/2026-12-22/morning-report.html) as source, so download it to read it.
+
+[![The morning report of night two: nothing to decide, 15 pull requests to review, the numbers and the night](docs/assets/morning-report.png)](runs/2026-12-22/morning-report.html)
+
+### What changed between the nights
+
+- A 47-second internet outage was waited out with no attempt lost, where night one lost a Scout round to the network.
+- Every pull request explains the issue, the risk and the change: the Fixer described all 15 fixes.
+- The page and the Discord message came by themselves at 06:00, when the shift ended.
+- Night one's three changes of expected values are now refused, and night two's pull requests have none.
+- The nights had different issues: night two took no `java:S9363`, the rule of all five hand-overs of night one, so its 0 handed to a human is not a like-for-like comparison.
 
 ## Quick start
 
@@ -347,12 +354,7 @@ flowchart TD
   application --> domain
 ```
 
-| Read | For |
-|---|---|
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, ports, agents, recovery, security and trade-offs |
-| [TESTING.md](docs/TESTING.md) | The test strategy and what each suite proves |
-| [BUILD_PLAN.md](docs/BUILD_PLAN.md) | The steps in which it was built, and what comes next |
-| [AGENTS.md](AGENTS.md) | The rules every coding agent follows here |
+Read [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the layers, ports, agents, recovery, security and trade-offs, [TESTING.md](docs/TESTING.md) for what each suite proves, [BUILD_PLAN.md](docs/BUILD_PLAN.md) for the steps in which it was built and what comes next, and [AGENTS.md](AGENTS.md) for the rules every coding agent follows here.
 
 ## Tests
 
@@ -370,7 +372,7 @@ npm run check        # format, lint, types and all suites, with coverage floors
 ## Known limits
 
 - It works on Java with Maven, SonarQube Cloud and GitHub only.
-- It has run one real night. What has changed since then is tested, but has not had a real night yet.
+- It has run two real nights, the second on the current version. Two nights on one repository prove little about others.
 - The check for weakened tests reads Java line by line, so an unusual layout can escape it. Read each pull request.
 - The number of tests that ran comes from report files that the code under test could write, so a hostile fix could fake it.
 - An agent cannot look up facts. It marks what it could not check, and a person has to.
@@ -383,11 +385,8 @@ npm run check        # format, lint, types and all suites, with coverage floors
 
 - **[Tirion](https://www.tirioncode.com/)**, Sonar's coding agent, wrote this project and writes every fix of the crew.
 - **[SonarQube Cloud](https://www.sonarsource.com/products/sonarqube/cloud/)** finds the issues and judges every fix, and this repository too.
-
-The other AI tools:
-
 - **[Omega](https://github.com/future-agi/omega)**, Future AGI's agent framework, runs the four agents and resumes them after a crash.
-- **[aicredits](https://aicredits.in)** served the models of the agents on the first night.
+- **[aicredits](https://aicredits.in)** served the models of the agents on both nights.
 - **Claude** (Anthropic) helped with planning and review.
 
 ## Acknowledgements

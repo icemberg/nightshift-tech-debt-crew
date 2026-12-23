@@ -5,16 +5,18 @@ import type { DiffStats } from '../../src/domain/policies/fix-limits.ts';
 import { parseLedger } from '../../src/infrastructure/persistence/ledger-format.ts';
 import { readText } from './harness-fs.ts';
 
-// The real night of 2026-12-21: its ledger, and the diff of each of its 40 pull requests by issue key.
+// The real nights: the ledger of each, and the diff of each of the 40 pull requests of the first by issue key.
 
-const FOLDER = new URL('./fixtures/night-2026-12-21/', import.meta.url);
+export const FIRST_NIGHT = '2026-12-21';
+export const SECOND_NIGHT = '2026-12-22';
 
-function textOf(name: string): string {
-  return readText(fileURLToPath(new URL(name, FOLDER)));
+function textOf(name: string, night = FIRST_NIGHT): string {
+  const folder = new URL(`./fixtures/night-${night}/`, import.meta.url);
+  return readText(fileURLToPath(new URL(name, folder)));
 }
 
-export function nightTasks(): readonly FixTask[] {
-  const ledger = parseLedger(textOf('ledger.json'));
+export function nightTasks(night = FIRST_NIGHT): readonly FixTask[] {
+  const ledger = parseLedger(textOf('ledger.json', night));
   if (!ledger.ok) {
     throw new Error(`The ledger fixture cannot be read: ${ledger.problem}`);
   }

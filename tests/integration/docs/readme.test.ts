@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { InMemoryTraceSink } from '@future-agi/omega-core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { CrewAgents } from '../../../src/agents/crew-agents.ts';
 import { AGENT_NAMES, loadPrompt } from '../../../src/agents/prompts.ts';
@@ -11,28 +11,33 @@ import { runCli } from '../../../src/bootstrap/cli.ts';
 import { createPlatform } from '../../../src/bootstrap/container.ts';
 import { CONFIG_KEYS, loadConfig } from '../../../src/config/schema.ts';
 import { NEEDS_HUMAN_LABEL } from '../../../src/domain/policies/handover-note.ts';
+import type { TaskStatus } from '../../../src/domain/model/task-status.ts';
+import { nightTroubles } from '../../../src/domain/policies/night-troubles.ts';
 import { NoGamingPolicy } from '../../../src/domain/policies/no-gaming-policy.ts';
 import { MAX_NIGHT_RESUMES } from '../../../src/domain/policies/shift-history.ts';
 import { TRANSITION_TABLE } from '../../../src/domain/policies/task-state-machine.ts';
 import { compareCodeUnits } from '../../../src/infrastructure/compare-code-units.ts';
 import { JsonlRunLog } from '../../../src/infrastructure/logging/jsonl-run-log.ts';
-import { timeRows } from '../../../src/infrastructure/report/night-rows.ts';
+import { localTimes } from '../../../src/infrastructure/report/local-time.ts';
+import { duration, timeRows } from '../../../src/infrastructure/report/night-rows.ts';
 import { validConfigEnv } from '../../support/config-env.ts';
 import { FixedClock } from '../../support/fakes/fixed-clock.ts';
 import { InMemoryTaskLedger } from '../../support/fakes/in-memory-task-ledger.ts';
 import { fileExists, readText } from '../../support/harness-fs.ts';
-import { nightFixes, nightTasks } from '../../support/night-fixture.ts';
+import { FIRST_NIGHT, nightFixes, nightTasks, SECOND_NIGHT } from '../../support/night-fixture.ts';
 
 // The README says what the code does, so the code checks it.
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const README = readText(join(ROOT, 'README.md')).replaceAll('\r\n', '\n');
-const NIGHT = join(ROOT, 'runs', '2026-12-21');
 const NAME = 'Tech Debt Night Crew';
 /** The event, and its name, which is not the name of this project. */
 const BANNED = /hackathon|wemakedevs|\bnight\s+shift\b/i;
-const DEMO = 'https://youtu.be/qJxP3sBOjnk';
-const THUMBNAIL = 'https://img.youtube.com/vi/qJxP3sBOjnk/maxresdefault.jpg';
+const DEMO = 'https://youtu.be/maqDG9LghlM';
+const THUMBNAIL = 'https://img.youtube.com/vi/maqDG9LghlM/maxresdefault.jpg';
+const FIRST_CUT = 'https://youtu.be/qJxP3sBOjnk';
+/** The time zone of the machine both nights ran on. */
+const NIGHT_ZONE = 'Asia/Kolkata';
 
 /** The text from a heading, or from the summary of a folded part, to the next one. */
 function sectionOf(title: string): string {
@@ -89,14 +94,55 @@ function documentedDefaults(): ReadonlyMap<string, string | undefined> {
   return defaults;
 }
 
-async function nightSummary() {
-  const path = join(NIGHT, 'events.jsonl');
+/** A real night as its log and its ledger tell it. */
+async function realNight(night: string) {
+  const path = join(ROOT, 'runs', night, 'events.jsonl');
   const runLog = new JsonlRunLog({ path, clock: new FixedClock(), secrets: [] });
+  const tasks = nightTasks(night);
   const ledger = new InMemoryTaskLedger();
-  for (const task of nightTasks()) {
+  for (const task of tasks) {
     await ledger.save(task);
   }
-  return new BuildNightSummary({ ledger, runLog }).execute();
+  const summary = await new BuildNightSummary({ ledger, runLog }).execute();
+  const events = await runLog.readAll();
+  return { night, tasks, events, summary, troubles: nightTroubles(tasks, events) };
+}
+
+type RealNight = Awaited<ReturnType<typeof realNight>>;
+
+/** The cells of the README's table for one night, or for several together. */
+function cellsOf(nights: readonly RealNight[]): Readonly<Record<string, string>> {
+  const sum = (part: (night: RealNight) => number): number =>
+    nights.reduce((total, night) => total + part(night), 0);
+  const span = ({ from, to }: { from: string; to: string }): number =>
+    Date.parse(to) - Date.parse(from);
+  const rounds = sum(({ summary }) => summary.times?.scoutRounds ?? 0);
+  const lost = sum(({ summary }) => summary.times?.lostScoutRounds ?? 0);
+  const outages = nights.flatMap(({ troubles }) => troubles.outages);
+  const down = outages.reduce((total, outage) => total + span(outage), 0);
+  const count = (status: TaskStatus): string =>
+    String(sum(({ summary }) => new Map(Object.entries(summary.countsByStatus)).get(status) ?? 0));
+  const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
+  return {
+    'Ran unattended': duration(
+      sum(({ summary }) =>
+        summary.times === undefined
+          ? 0
+          : span({ from: summary.times.startedAt, to: summary.times.endedAt }),
+      ),
+    ),
+    'Scout rounds': lost === 0 ? String(rounds) : `${String(rounds)}, ${String(lost)} of them lost`,
+    'Outages waited out':
+      outages.length === 0 ? 'none' : `${String(outages.length)}, ${duration(down)}`,
+    'Issues taken': String(sum(({ summary }) => summary.totalTasks)),
+    'Ready, tests and quality gate passed': count('READY'),
+    'Handed to a human': count('NEEDS_HUMAN'),
+    Merged: count('MERGED'),
+    'Billable cost': dollars(sum(({ summary }) => summary.spend.billableUsd)),
+    'Cost covered by a Tirion subscription': dollars(
+      sum(({ summary }) => summary.spend.coveredUsd),
+    ),
+  };
 }
 
 describe('README.md', () => {
@@ -114,12 +160,13 @@ describe('README.md', () => {
     expect(banner).toContain(`>${NAME}</text>`);
   });
 
-  it('links to the demo video, by name and by picture, and has no placeholder left', () => {
+  it('links to the demo video, by name and by picture, and to its first cut, and has no placeholder left', () => {
     const videos = linksIn(README).filter((link) => /youtu/i.test(link));
 
     expect(README).toContain(`[Watch the demo](${DEMO})`);
-    expect(README).toContain(`[![Watch the 3-minute demo](${THUMBNAIL})](${DEMO})`);
-    expect(new Set(videos)).toEqual(new Set([DEMO, THUMBNAIL]));
+    expect(README).toContain(`[![Watch the demo](${THUMBNAIL})](${DEMO})`);
+    expect(README).toContain(`[First cut of the demo, night one only](${FIRST_CUT})`);
+    expect(new Set(videos)).toEqual(new Set([DEMO, THUMBNAIL, FIRST_CUT]));
     expect(README).not.toMatch(/\b(?:DEMO_VIDEO_URL|TODO|TBD|FIXME|XXX)\b/);
   });
 
@@ -254,27 +301,113 @@ describe('README.md', () => {
     }
   });
 
-  describe('the first night', () => {
-    it('has the numbers of its log and its ledger', async () => {
-      const summary = await nightSummary();
-      const { countsByStatus, spend } = summary;
-      const times = new Map(timeRows(summary));
+  describe('two real nights', () => {
+    let one: RealNight;
+    let two: RealNight;
 
-      expect(Object.fromEntries(tableIn('The first night'))).toEqual({
-        'Ran unattended': times.get('Duration'),
-        'Scout rounds': times.get('Scout rounds'),
-        'Issues taken': String(summary.totalTasks),
-        'Ready, tests and quality gate passed': String(countsByStatus.READY),
-        'Handed to a human': String(countsByStatus.NEEDS_HUMAN),
-        Merged: String(countsByStatus.MERGED),
-        'Billable cost': `$${spend.billableUsd.toFixed(2)}`,
-        'Cost covered by a Tirion subscription': `$${spend.coveredUsd.toFixed(2)}`,
-      });
+    beforeAll(async () => {
+      [one, two] = await Promise.all([realNight(FIRST_NIGHT), realNight(SECOND_NIGHT)]);
+    });
+
+    it('has the numbers of their logs and their ledgers, each night and both together', () => {
+      const columns = [cellsOf([one]), cellsOf([two]), cellsOf([one, two])];
+      const rows = tableIn('Two real nights');
+
+      expect(sectionOf('Two real nights')).toContain(
+        `| Result | Night one (${FIRST_NIGHT}) | Night two (${SECOND_NIGHT}, the current version) | Both |`,
+      );
+      expect(Object.fromEntries(rows.map(([label = '', ...cells]) => [label, cells]))).toEqual(
+        Object.fromEntries(
+          Object.keys(columns[0] ?? {}).map((label) => [
+            label,
+            columns.map((cells) => new Map(Object.entries(cells)).get(label)),
+          ]),
+        ),
+      );
+      // The same rows as the report of each night.
+      for (const night of [one, two]) {
+        const times = new Map(timeRows(night.summary));
+        expect(cellsOf([night])['Ran unattended']).toBe(times.get('Duration'));
+        expect(cellsOf([night])['Scout rounds']).toBe(times.get('Scout rounds'));
+      }
+    });
+
+    it('sums both nights up at the top', () => {
+      const both = cellsOf([one, two]);
       const [top = ''] = README.split('\n## ');
-      expect(top).toContain(times.get('Duration') ?? '?');
-      expect(top).toContain(`${String(summary.totalTasks)} issues`);
-      expect(top).toContain(`${String(countsByStatus.READY)} pull requests`);
-      expect(top).toContain(`$${spend.billableUsd.toFixed(2)}`);
+
+      expect(top).toContain(
+        `> **Two real nights:** ${both['Ran unattended'] ?? '?'} alone, ${both['Issues taken'] ?? '?'} issues, ${both['Ready, tests and quality gate passed'] ?? '?'} pull requests ready for review, ${both['Billable cost'] ?? '?'} billed.`,
+      );
+    });
+
+    it('says in at most five lines what changed, and only what the logs show', () => {
+      const lines = sectionOf('What changed between the nights')
+        .split('\n')
+        .filter((line) => line.startsWith('- '));
+      const text = lines.join('\n');
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.length).toBeLessThanOrEqual(5);
+
+      // An outage waited out, where a network failure had cost a Scout round.
+      const [outage] = two.troubles.outages;
+      const seconds = Math.floor(
+        (Date.parse(outage?.to ?? '') - Date.parse(outage?.from ?? '')) / 1_000,
+      );
+      expect(two.troubles.outages).toHaveLength(1);
+      expect(outage?.services).toEqual(['internet']);
+      expect(two.events.filter(({ event }) => event === 'shift.continued')).toHaveLength(1);
+      expect(two.troubles.failedAttempts).toEqual([]);
+      expect(two.tasks.every(({ attempts }) => attempts.length === 1)).toBe(true);
+      expect([one.troubles.lostRounds.length, two.troubles.lostRounds.length]).toEqual([1, 0]);
+      expect(text).toContain(
+        `- A ${String(seconds)}-second internet outage was waited out with no attempt lost`,
+      );
+
+      // Pull requests that explain themselves.
+      const described = two.tasks.filter(
+        ({ attempts }) => attempts.at(-1)?.description !== undefined,
+      );
+      expect(described).toHaveLength(two.tasks.length);
+      expect(text).toContain(`the Fixer described all ${String(described.length)} fixes`);
+
+      // The page and the message, by themselves at the end of the shift.
+      const page = readText(join(ROOT, 'runs', SECOND_NIGHT, 'morning-report.html'));
+      const times = localTimes(NIGHT_ZONE);
+      for (const name of ['report.discord_sent', 'report.published']) {
+        const at = two.events.find(({ event }) => event === name)?.ts ?? '';
+        expect([name, times.clock(at)]).toEqual([name, '06:00']);
+      }
+      expect(page).not.toContain('Built afterwards');
+      expect(text).toContain('came by themselves at 06:00');
+
+      // Today's checks flag nothing of night two, and refused nothing in it.
+      expect(page).not.toMatch(/Look closely|could not be checked/);
+      expect(two.events.filter(({ event }) => /^fix\.(?:rejected|refused)$/.test(event))).toEqual(
+        [],
+      );
+      expect(text).toContain('now refused, and night two');
+
+      // Not a like-for-like comparison: night two had none of the rule that went to a human.
+      const handedOver = new Set(
+        one.tasks.filter(({ status }) => status === 'NEEDS_HUMAN').map(({ issue }) => issue.rule),
+      );
+      expect([...handedOver]).toEqual(['java:S9363']);
+      expect(two.tasks.some(({ issue }) => handedOver.has(issue.rule))).toBe(false);
+      expect(text).toContain('took no `java:S9363`');
+      expect(text).toContain('like-for-like');
+    });
+
+    it('names two real nights among its limits, and what served the models on both', () => {
+      expect(sectionOf('Known limits')).toContain(
+        '- It has run two real nights, the second on the current version.',
+      );
+      expect(README).not.toContain('one real night');
+      expect(sectionOf('Built with')).toContain('served the models of the agents on both nights');
+      for (const { events } of [one, two]) {
+        const spent = events.filter(({ event }) => event === 'spend.recorded');
+        expect(spent.some(({ data }) => String(data.model).startsWith('aicredits:'))).toBe(true);
+      }
     });
 
     it('says how many pull requests changed an expected value', () => {
@@ -288,20 +421,22 @@ describe('README.md', () => {
       });
 
       expect(changed).toHaveLength(3);
-      expect(sectionOf('The first night').replaceAll(/\s+/g, ' ')).toContain(
+      expect(sectionOf('Two real nights').replaceAll(/\s+/g, ' ')).toContain(
         `Three of the ${String(fixes.size)} pull requests changed an expected value in a test`,
       );
     });
 
-    it('shows its page as a picture that leads to the page itself', () => {
-      const section = sectionOf('The first night');
+    it('shows the page of night two as a picture that leads to it, and links the page of night one', () => {
+      const section = sectionOf('Two real nights');
       const picture = 'docs/assets/morning-report.png';
-      const page = 'runs/2026-12-21/morning-report.html';
+      const pages = [FIRST_NIGHT, SECOND_NIGHT].map((night) => `runs/${night}/morning-report.html`);
 
-      expect(section).toMatch(/\[!\[[^\]]{20,}\]\(docs\/assets\/morning-report\.png\)\]\(runs\//);
-      expect(linksIn(section)).toEqual(expect.arrayContaining([picture, page]));
-      expect(fileExists(join(ROOT, picture))).toBe(true);
-      expect(fileExists(join(ROOT, page))).toBe(true);
+      expect(section).toContain(`](${picture})](${pages[1] ?? ''})`);
+      expect(section).toMatch(/\[!\[[^\]]{20,}\]\(docs\/assets\/morning-report\.png\)\]/);
+      expect(linksIn(section)).toEqual(expect.arrayContaining([picture, ...pages]));
+      for (const file of [picture, ...pages]) {
+        expect(fileExists(join(ROOT, file))).toBe(true);
+      }
     });
 
     it('says how to get the page and the message of a night, and no longer that they are missing', () => {
@@ -316,13 +451,17 @@ describe('README.md', () => {
       );
     });
 
-    it('names the model that every agent used', () => {
-      const report = readText(join(NIGHT, 'morning-report.md'));
-      const models = [...report.matchAll(/^- (?:scout|fixer|verifier|reporter): (\S+),/gm)];
+    it('names the model that every agent used on both nights', () => {
+      const report = readText(join(ROOT, 'runs', FIRST_NIGHT, 'morning-report.md'));
+      const first = [...report.matchAll(/^- (?:scout|fixer|verifier|reporter): (\S+),/gm)];
+      const crew = two.events.findLast(({ event }) => event === 'report.published')?.data.crew;
+      const second = (Array.isArray(crew) ? crew : []).map((line) =>
+        /^\w+: (\S+),/.exec(String(line)),
+      );
 
-      expect(models).toHaveLength(4);
-      for (const [, model = ''] of models) {
-        expect(sectionOf('The crew')).toContain(`\`${model}\``);
+      expect([first.length, second.length]).toEqual([4, 4]);
+      for (const [, model = ''] of [...first, ...second.map((match) => match ?? [])]) {
+        expect(sectionOf('The crew')).toContain(`On both nights all four ran on \`${model}\``);
       }
     });
   });
